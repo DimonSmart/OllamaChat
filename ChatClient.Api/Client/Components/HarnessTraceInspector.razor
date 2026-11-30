@@ -4,8 +4,7 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Rendering
 @implements IDisposable
-@inject HarnessTraceSession TraceSession
-@inject ContextCaptureStore CaptureStore
+
 
 <div class="session-state-drawer-layout">
     <div class="session-state-drawer-header">
@@ -50,7 +49,7 @@
             }
             @if (activeTab == "Context")
             {
-                <ContextTimeline RunId="@selectedRunId" SelectedInvocationId="@selectedInvocationId"
+                <ContextTimeline Store="CaptureStore" RunId="@selectedRunId" SelectedInvocationId="@selectedInvocationId"
                                  SelectedInvocationIdChanged="SelectInvocation"
                                  AgentFilter="@selectedAgent" AgentFilterChanged="SelectAgent"
                                  PercentageScale="@percentageScale" PercentageScaleChanged="SelectScale"
@@ -68,6 +67,9 @@
 </div>
 
 @code {
+    [Parameter, EditorRequired] public HarnessTraceSession TraceSession { get; set; } = null!;
+    [Parameter, EditorRequired] public ContextCaptureStore CaptureStore { get; set; } = null!;
+
     [Parameter]
     public EventCallback OnClose { get; set; }
 

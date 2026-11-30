@@ -11,6 +11,7 @@ using ChatClient.Domain.Models;
 using ChatClient.Infrastructure.Repositories;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -665,14 +666,26 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     [Fact]
     public async Task AgenticChatPageDispose_DoesNotCancelOrResetActiveSession()
     {
-        var chatService = new Mock<IChatEngineSessionService>();
-        var viewModelService = new Mock<IAgenticChatViewModelService>();
-        var page = new TestAgenticChatPage(chatService.Object, viewModelService.Object);
+        var identity = new ChatSessionIdentity();
+        var fixture = CreateDirectFixture(sessionIdentity: identity);
+        fixture.ChatClient.BlockFirstCall = true;
+        await using var provider = CreateManagerProvider((identity, fixture));
+        await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+        var session = await manager.CreateAsync(fixture.Request, TestContext.Current.CancellationToken);
+        var selection = new ChatSelection(manager);
+        selection.Select(session);
+        var page = new TestAgenticChatPage(selection);
+        var run = manager.SendAsync(session.Id, "survive navigation", cancellationToken: TestContext.Current.CancellationToken);
+        await fixture.ChatClient.FirstCallStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
+        page.Attach();
 
         await page.DisposeAsync();
 
-        chatService.Verify(service => service.CancelAsync(), Times.Never);
-        chatService.Verify(service => service.ResetAsync(It.IsAny<CancellationToken>()), Times.Never);
+        Assert.False(run.IsCompleted);
+        Assert.Same(session, manager.GetSession(session.Id));
+        fixture.ChatClient.ReleaseFirstCall.TrySetResult();
+        Assert.Equal(ChatSendResult.Completed, await run);
+        Assert.Contains(session.View.Messages, message => message.RawContent == "answer-1");
     }
 
     [Fact]
@@ -1313,6 +1326,164 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         return Assert.IsType<FileMemoryState>(state);
     }
 
+    [Fact]
+    public async Task ChatManager_ParallelSessionsRejectBusyAndCancelIndependently()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var firstIdentity = new ChatSessionIdentity();
+        var secondIdentity = new ChatSessionIdentity();
+        var first = CreateDirectFixture(sessionIdentity: firstIdentity);
+        var second = CreateDirectFixture(sessionIdentity: secondIdentity);
+        first.ChatClient.BlockFirstCall = second.ChatClient.BlockFirstCall = true;
+        await using var provider = CreateManagerProvider((firstIdentity, first), (secondIdentity, second));
+        await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+        var a = await manager.CreateAsync(first.Request, token);
+        var b = await manager.CreateAsync(second.Request, token);
+        Assert.NotEqual(a.Id, b.Id);
+        Assert.NotSame(a.Trace, b.Trace);
+        Assert.NotSame(a.Capture, b.Capture);
+        Assert.NotSame(a.Elicitation, b.Elicitation);
+        a.View.MessageAdded += _ => throw new InvalidOperationException("disconnected view");
+        var observed = new List<string>();
+        a.View.MessageAdded += message => { observed.Add(message.RawContent); return Task.CompletedTask; };
+        var runA = manager.SendAsync(a.Id, "first session", cancellationToken: token);
+        var runB = manager.SendAsync(b.Id, "second session", cancellationToken: token);
+        await Task.WhenAll(first.ChatClient.FirstCallStarted.Task, second.ChatClient.FirstCallStarted.Task).WaitAsync(token);
+        Assert.Equal(ChatSendResult.Busy, await manager.SendAsync(a.Id, "busy", cancellationToken: token));
+        Assert.Contains("first session", observed);
+        Assert.DoesNotContain(b.View.Messages, m => m.RawContent == "first session");
+        Assert.DoesNotContain(a.View.Messages, m => m.RawContent == "second session");
+
+        await manager.CancelAsync(a.Id);
+        await runA;
+        await manager.CloseAsync(a.Id);
+        Assert.Null(manager.GetSession(a.Id));
+        Assert.True(b.IsBusy);
+        Assert.False(runB.IsCompleted);
+        second.ChatClient.ReleaseFirstCall.TrySetResult();
+        Assert.Equal(ChatSendResult.Completed, await runB);
+        Assert.Contains(b.View.Messages, m => m.RawContent == "answer-1");
+        await manager.StopAsync(token);
+        Assert.Empty(manager.GetSessions());
+        Assert.Equal(ChatSendResult.NotFound, await manager.SendAsync(b.Id, "closed", cancellationToken: token));
+    }
+
+    [Fact]
+    public async Task ChatManager_RestoreReusesStableIdentityAndTranscript()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var identity = new ChatSessionIdentity();
+        var restoredIdentity = new ChatSessionIdentity();
+        var templateId = Guid.NewGuid();
+        var serverId = Guid.NewGuid();
+        var savedChats = new Mock<ISavedChatService>(MockBehavior.Strict);
+        savedChats.Setup(service => service.IsAutoSaveEnabledAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        SavedChatDocument? checkpoint = null;
+        savedChats.Setup(service => service.SaveCheckpointAsync(It.IsAny<SavedChatDocument>(), It.IsAny<CancellationToken>()))
+            .Callback<SavedChatDocument, CancellationToken>((document, _) =>
+            {
+                document.StorageRoot = Path.GetTempPath();
+                checkpoint = document;
+            })
+            .Returns(Task.CompletedTask);
+        var title = new Mock<IChatTitleGenerator>();
+        title.Setup(generator => generator.Generate(It.IsAny<string>())).Returns("Saved");
+        var fixture = CreateDirectFixture(savedChatService: savedChats.Object, chatTitleGenerator: title.Object,
+            sessionIdentity: identity, fixedTemplateId: templateId, fixedServerId: serverId);
+        var restoredFixture = CreateDirectFixture(sessionIdentity: restoredIdentity, fixedTemplateId: templateId, fixedServerId: serverId);
+        await using var provider = CreateManagerProvider((identity, fixture), (restoredIdentity, restoredFixture));
+        await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+        var session = await manager.CreateAsync(fixture.Request, token);
+        await manager.SendAsync(session.Id, "saved question", cancellationToken: token);
+        var saved = Assert.IsType<SavedChatDocument>(checkpoint);
+        Assert.Equal(session.Id, saved.Id);
+        await manager.CloseAsync(session.Id);
+        var restored = await manager.RestoreAsync(saved, token);
+        Assert.Equal(saved.Id, restored.Id);
+        Assert.Same(restored, await manager.RestoreAsync(saved, token));
+        Assert.Contains(restored.View.Messages, m => m.RawContent == "saved question");
+        Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(restored.Id, "next question", cancellationToken: token));
+        Assert.Contains(restoredFixture.ChatClient.Requests[^1].Messages, m => m.Text == "saved question");
+    }
+
+    [Fact]
+    public async Task ChatElicitationMailbox_RoutesOnlyToOwningSessionAndSurvivesObserverRemoval()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var a = new ChatElicitationMailbox();
+        var b = new ChatElicitationMailbox();
+        var prompt = new McpElicitationPrompt("server", "form", "input", null, null, []);
+        Action disconnected = () => throw new InvalidOperationException("UI disconnected");
+        a.Changed += disconnected;
+        var first = a.RequestAsync(prompt, token);
+        var second = b.RequestAsync(prompt, token);
+        a.Changed -= disconnected;
+        var requestA = Assert.Single(a.Pending);
+        var requestB = Assert.Single(b.Pending);
+        Assert.False(b.Respond(requestA.Id, McpElicitationResponse.Cancel));
+        Assert.True(a.Respond(requestA.Id, McpElicitationResponse.Accept()));
+        Assert.Equal("accept", (await first).Action);
+        Assert.False(second.IsCompleted);
+        Assert.True(b.Respond(requestB.Id, McpElicitationResponse.Decline));
+        Assert.Equal("decline", (await second).Action);
+        Assert.Empty(a.Pending);
+        Assert.Empty(b.Pending);
+        var outstanding = a.RequestAsync(prompt, token);
+        a.Dispose();
+        Assert.Equal("cancel", (await outstanding).Action);
+        Assert.Empty(a.Pending);
+        Assert.Equal("cancel", (await a.RequestAsync(prompt, token)).Action);
+    }
+
+    [Fact]
+    public async Task ChatManager_ErrorAndShutdownReleaseResourcesWithoutAffectingOtherRun()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var aIdentity = new ChatSessionIdentity();
+        var bIdentity = new ChatSessionIdentity();
+        var aFixture = CreateDirectFixture(sessionIdentity: aIdentity);
+        var bFixture = CreateDirectFixture(sessionIdentity: bIdentity);
+        aFixture.ChatClient.FailFirstCall = true;
+        aFixture.ChatClient.BlockFirstCall = bFixture.ChatClient.BlockFirstCall = true;
+        await using var provider = CreateManagerProvider((aIdentity, aFixture), (bIdentity, bFixture));
+        await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+        var a = await manager.CreateAsync(aFixture.Request, token);
+        var b = await manager.CreateAsync(bFixture.Request, token);
+        var runA = manager.SendAsync(a.Id, "will fail", cancellationToken: token);
+        var runB = manager.SendAsync(b.Id, "still working", cancellationToken: token);
+        await Task.WhenAll(aFixture.ChatClient.FirstCallStarted.Task, bFixture.ChatClient.FirstCallStarted.Task).WaitAsync(token);
+        aFixture.ChatClient.ReleaseFirstCall.TrySetResult();
+        await runA;
+        Assert.True(a.Runtime.RequiresReset);
+        Assert.False(runB.IsCompleted);
+        Assert.False(b.Runtime.RequiresReset);
+        await manager.CloseAsync(a.Id).WaitAsync(token);
+        Assert.False(a.Runtime.HasActiveSession);
+        Assert.True(b.IsBusy);
+        var prompt = new McpElicitationPrompt("server", "form", "input", null, null, []);
+        var pending = b.Elicitation.RequestAsync(prompt, token);
+        await manager.StopAsync(token).WaitAsync(token);
+        await runB;
+        Assert.Equal("cancel", (await pending).Action);
+        Assert.False(b.Runtime.HasActiveSession);
+        Assert.Empty(manager.GetSessions());
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => manager.CreateAsync(bFixture.Request, token));
+    }
+
+    private static ServiceProvider CreateManagerProvider(params (ChatSessionIdentity Identity, DirectFixture Fixture)[] fixtures)
+    {
+        var queue = new Queue<ChatSessionIdentity>(fixtures.Select(x => x.Identity));
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<HarnessTelemetryListenerHub>();
+        services.AddScoped(_ => queue.Dequeue());
+        services.AddScoped(sp => fixtures.Single(x => ReferenceEquals(x.Identity, sp.GetRequiredService<ChatSessionIdentity>())).Fixture.Service);
+        services.AddScoped<ChatElicitationMailbox>();
+        services.AddScoped<HarnessTraceSession>();
+        services.AddScoped<ContextCaptureStore>();
+        return services.BuildServiceProvider();
+    }
+
     private static DirectFixture CreateDirectFixture(
         bool withSessionStateProviders = false,
         IReadOnlyList<string>? availableModes = null,
@@ -1324,14 +1495,18 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         IConfiguration? configuration = null,
         ISavedChatService? savedChatService = null,
         IChatTitleGenerator? chatTitleGenerator = null,
-        HarnessTraceSession? harnessTraceSession = null)
+        HarnessTraceSession? harnessTraceSession = null,
+        ChatSessionIdentity? sessionIdentity = null,
+        Guid? fixedTemplateId = null,
+        Guid? fixedServerId = null)
     {
-        var templateId = Guid.NewGuid();
-        var serverId = Guid.NewGuid();
+        var templateId = fixedTemplateId ?? Guid.NewGuid();
+        var serverId = fixedServerId ?? Guid.NewGuid();
         var template = new AgentTemplateDefinition
         {
             Id = templateId,
             AgentName = "Test Agent",
+            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             Content = "Answer deterministically.",
             Temperature = 0.35,
             RepeatPenalty = 1.15,
@@ -1434,7 +1609,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             savedChatService,
             chatTitleGenerator,
             harnessTraceSession,
-            definitionResolver: resolver.Object);
+            definitionResolver: resolver.Object,
+            sessionIdentity: sessionIdentity);
         var request = new ChatEngineSessionStartRequest
         {
             Configuration = new AppChatConfiguration("test-model", []),
@@ -1550,13 +1726,13 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
 
     private sealed class TestAgenticChatPage : AgenticChatPageBase
     {
-        public TestAgenticChatPage(
-            IChatEngineSessionService chatService,
-            IAgenticChatViewModelService viewModelService)
+        public TestAgenticChatPage(ChatSelection selection)
         {
-            ChatService = chatService;
-            ChatViewModelService = viewModelService;
+            ChatSelection = selection;
+            LoggerFactory = NullLoggerFactory.Instance;
         }
+
+        public void Attach() => AttachSelectedSession();
 
         protected override Task LoadAgentsAsync() => Task.CompletedTask;
 
@@ -1567,6 +1743,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     {
         public List<RecordedChatRequest> Requests { get; } = [];
         public bool BlockFirstCall { get; set; }
+        public bool FailFirstCall { get; set; }
         public TaskCompletionSource FirstCallStarted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseFirstCall { get; } =
@@ -1602,6 +1779,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 FirstCallStarted.TrySetResult();
                 if (BlockFirstCall)
                     await ReleaseFirstCall.Task.WaitAsync(cancellationToken);
+                if (FailFirstCall) throw new InvalidOperationException("test model failure");
             }
             await Task.Yield();
             yield return new ChatResponseUpdate(ChatRole.Assistant, $"answer-{Requests.Count}");

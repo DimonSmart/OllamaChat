@@ -14,7 +14,9 @@ public class McpClientService(
     McpSamplingService mcpSamplingService,
     IMcpUserInteractionService mcpUserInteractionService,
     ILogger<McpClientService> logger,
-    ILoggerFactory loggerFactory) : IMcpClientService
+    ILoggerFactory loggerFactory,
+    ChatClient.Api.Client.Services.Agentic.ChatSessionIdentity? chatIdentity = null,
+    ChatClient.Api.Client.Services.Agentic.ChatElicitationMailbox? chatElicitation = null) : IMcpClientService
 {
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly Dictionary<string, CachedClientSet> _clientSets = new(StringComparer.Ordinal);
@@ -38,6 +40,8 @@ public class McpClientService(
         var fingerprint = BuildFingerprint(mcpServerDescriptors, normalizedContext);
 
         await _syncLock.WaitAsync(cancellationToken);
+        var newClients = new List<McpClientHandle>();
+        var cached = false;
         try
         {
             if (_clientSets.TryGetValue(fingerprint, out var cachedClientSet))
@@ -45,8 +49,6 @@ public class McpClientService(
                 cachedClientSet.LastAccessUtc = DateTime.UtcNow;
                 return cachedClientSet.Clients;
             }
-
-            var newClients = new List<McpClientHandle>();
 
             if (mcpServerDescriptors.Count == 0)
             {
@@ -100,19 +102,29 @@ public class McpClientService(
 
                     logger.LogInformation("MCP client created successfully for server: {ServerName}", serverDescriptor.Name);
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     logger.LogError(ex, "Failed to create MCP client for server: {ServerName}", serverDescriptor.Name);
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             _clientSets[fingerprint] = new CachedClientSet(newClients);
+            cached = true;
             await EvictIfNeededAsync(fingerprint);
             return newClients;
         }
         finally
         {
-            _syncLock.Release();
+            try
+            {
+                if (!cached) await DisposeClientsAsync(newClients);
+            }
+            finally { _syncLock.Release(); }
         }
     }
 
@@ -434,10 +446,10 @@ public class McpClientService(
                             serverName,
                             request.Mode ?? "form");
 
-                        var result = await mcpUserInteractionService.HandleElicitationAsync(
-                            serverName,
-                            request,
-                            cancellationToken);
+                        var result = chatIdentity?.Id is not null && chatElicitation is not null
+                            ? McpElicitResultFactory.Create(await chatElicitation.RequestAsync(
+                                McpElicitationPromptFactory.Build(serverName, request), cancellationToken))
+                            : await mcpUserInteractionService.HandleElicitationAsync(serverName, request, cancellationToken);
 
                         logger.LogInformation(
                             "Elicitation request completed for server: {ServerName}",

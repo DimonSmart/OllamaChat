@@ -5,7 +5,9 @@
 @using ChatClient.Domain.Models
 @using System.Diagnostics
 @inject ISavedChatService SavedChatService
-@inject IChatEngineSessionService ChatService
+@using ChatClient.Api.Client.Services.Agentic
+@inject ChatManager ChatManager
+@inject ChatSelection ChatSelection
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
 @inject ILogger<SavedChats> Logger
@@ -109,6 +111,8 @@
         if (_chatToDelete is null) return;
         try
         {
+            await ChatManager.CloseAsync(_chatToDelete.Id);
+            if (ChatSelection.Current?.Id == _chatToDelete.Id) ChatSelection.Select(null);
             await SavedChatService.DeleteAsync(_chatToDelete.Id);
             _deleting = false;
             _chatToDelete = null;
@@ -136,7 +140,8 @@
                 _openStatus = value.Message;
                 _ = InvokeAsync(StateHasChanged);
             });
-            await ChatService.RestoreSavedChatAsync(chat, progress: progress);
+            var session = await ChatManager.RestoreAsync(chat, progress: progress);
+            ChatSelection.Select(session);
             Navigation.NavigateTo("/chat");
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }

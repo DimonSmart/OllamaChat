@@ -204,7 +204,9 @@
     }
     else
     {
-        <AgenticChatSession @ref="chatSessionView"
+        <AgenticChatSession @key="SelectedSession!.Id" @ref="chatSessionView"
+                            TraceSession="SelectedSession.Trace"
+                            CaptureStore="SelectedSession.Capture"
                             Messages="ChatViewModelService.Messages"
                             Agents="DisplayedAgents"
                             IsLlmAnswering="isLLMAnswering"
@@ -280,19 +282,19 @@
     private bool CanStartChat => launchValidation.CanLaunch && !isValidatingLaunch && !isStartingChat;
 
     private IReadOnlyCollection<AgentExecutionSpec> DisplayedAgents =>
-        selectedDefinition is null && ChatService.HasActiveSession
+        selectedDefinition is null && SelectedSession?.Runtime.HasActiveSession == true
             ? ChatService.Agents.Select(static agent =>
             {
                 var displayAgent = agent.Clone();
                 displayAgent.AgentName = "Active session";
                 return displayAgent;
             }).ToList()
-            : ChatService.Agents;
+            : SelectedSession?.Runtime.Agents ?? [];
 
-    protected override bool CanSendMessages => ChatService.HasActiveSession;
+    protected override bool CanSendMessages => SelectedSession?.Runtime.HasActiveSession == true;
 
     protected override AgentDefinitionReference? CurrentRuntimeReference =>
-        ChatService.ActiveSession?.RuntimeReference ?? selectedDefinition?.Reference;
+        SelectedSession?.Runtime.ActiveSession?.RuntimeReference ?? selectedDefinition?.Reference;
 
     protected override async Task LoadAgentsAsync()
     {
@@ -300,7 +302,7 @@
         sandboxProfiles = (await SandboxProfileService.GetAllAsync())
             .OrderBy(static profile => profile.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (ChatService.ActiveSession is { } activeSession)
+        if (SelectedSession?.Runtime.ActiveSession is { } activeSession)
         {
             selectedDefinition = catalogItems.FirstOrDefault(item => item.Reference == activeSession.RuntimeReference);
             if (selectedDefinition is null)
@@ -322,6 +324,12 @@
 
     protected override async Task OnChatResetCoreAsync()
     {
+        if (SelectedSession?.Runtime.ActiveSession is { } activeSession)
+        {
+            selectedDefinition = catalogItems.FirstOrDefault(item => item.Reference == activeSession.RuntimeReference);
+            RestoreActiveSession(activeSession);
+            return;
+        }
         SetSelectedDefinition(GetDefaultDefinition());
         await RefreshLaunchValidationAsync();
     }
@@ -386,11 +394,13 @@
                 _ = InvokeAsync(StateHasChanged);
             });
 
-            await ChatService.StartAsync(request, progress: progress);
+            var session = await ChatManager.CreateAsync(request, progress: progress);
+            ChatSelection.Select(session);
+            AttachSelectedSession();
             chatStarted = true;
             if (resolved.Descriptor.LaunchBehavior == AgentLaunchBehavior.RunOnStart)
             {
-                await ChatService.RunOnStartAsync();
+                await ChatManager.RunOnStartAsync(session.Id);
             }
         }
         catch (OperationCanceledException)

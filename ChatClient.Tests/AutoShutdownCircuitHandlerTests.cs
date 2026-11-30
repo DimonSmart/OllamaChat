@@ -14,8 +14,8 @@ public class AutoShutdownCircuitHandlerTests
 {
     [Theory]
     [InlineData("Development", false)]
-    [InlineData("Production", true)]
-    public void AddApplicationServices_RegistersAutoShutdownOnlyOutsideDevelopment(
+    [InlineData("Production", false)]
+    public void AddApplicationServices_DoesNotStopHostOnCircuitDisconnect(
         string environmentName,
         bool expectedRegistration)
     {

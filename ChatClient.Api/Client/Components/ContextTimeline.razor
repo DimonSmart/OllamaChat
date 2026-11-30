@@ -1,7 +1,7 @@
 @using ChatClient.Api.Client.Services.Agentic
 @using Microsoft.AspNetCore.Components.Web.Virtualization
 @implements IDisposable
-@inject ContextCaptureStore Store
+
 
 <div class="context-toolbar">
     <MudSelect T="string" Dense="true" Label="Agent" Value="@agentFilter" ValueChanged="SetAgent" Class="context-agent-filter">
@@ -86,10 +86,11 @@ else
 
 @if (Selected is { } selected)
 {
-    <ContextInvocationDetails Invocation="@selected" CallNumber="@CallNumber(selected)" OnShowTrace="OnShowTrace" />
+    <ContextInvocationDetails Store="Store" Invocation="@selected" CallNumber="@CallNumber(selected)" OnShowTrace="OnShowTrace" />
 }
 
 @code {
+    [Parameter, EditorRequired] public ContextCaptureStore Store { get; set; } = null!;
     [Parameter] public string? RunId { get; set; }
     [Parameter] public string AgentFilter { get; set; } = "*";
     [Parameter] public EventCallback<string> AgentFilterChanged { get; set; }

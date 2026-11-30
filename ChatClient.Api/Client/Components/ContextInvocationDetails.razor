@@ -1,5 +1,4 @@
 @using ChatClient.Api.Client.Services.Agentic
-@inject ContextCaptureStore Store
 @inject IJSRuntime JS
 
 <section class="context-details">
@@ -94,6 +93,7 @@
 </section>
 
 @code {
+    [Parameter, EditorRequired] public ContextCaptureStore Store { get; set; } = null!;
     [Parameter, EditorRequired] public ContextInvocationSnapshot Invocation { get; set; } = default!;
     [Parameter] public int CallNumber { get; set; }
     [Parameter] public EventCallback<ContextInvocationSnapshot> OnShowTrace { get; set; }

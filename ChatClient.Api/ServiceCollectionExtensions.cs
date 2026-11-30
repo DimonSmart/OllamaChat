@@ -79,11 +79,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(new McpServerSessionContext(null));
         services.AddSingleton<IMcpServerConfigService, McpServerConfigService>();
         services.AddSingleton<ILlmServerConfigService, LlmServerConfigService>();
-        services.AddSingleton<IMcpClientService, McpClientService>();
-        services.AddSingleton<IAppToolCatalog, AppToolCatalog>();
+        services.AddScoped<IMcpClientService, McpClientService>();
+        services.AddScoped<IAppToolCatalog, AppToolCatalog>();
         services.AddSingleton<McpSamplingService>();
         services.AddSingleton<IMcpUserInteractionService, McpUserInteractionService>();
-        services.AddSingleton<UserProfileEditorService>();
+        services.AddScoped<UserProfileEditorService>();
         services.AddSingleton<TaskSessionStore>();
         services.AddSingleton<MarkdownDocumentIntakeService>();
         services.AddSingleton<IOllamaClientService, OllamaService>();
@@ -241,9 +241,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IWorkflowParticipantInvoker, WorkflowParticipantInvoker>();
         services.AddScoped<IChatEngineOrchestrator>(sp => sp.GetRequiredService<AgenticChatEngineOrchestrator>());
         services.AddScoped<IChatEngineStreamingBridge>(sp => sp.GetRequiredService<AgenticChatEngineStreamingBridge>());
+        services.AddScoped<ChatSessionIdentity>();
+        services.AddScoped<ChatElicitationMailbox>();
         services.AddScoped<UnifiedAgentRuntimeChatSessionService>();
-        services.AddScoped<IChatEngineSessionService>(sp => sp.GetRequiredService<UnifiedAgentRuntimeChatSessionService>());
-        services.AddScoped<IAgenticChatViewModelService, AgenticChatViewModelService>();
+        
+        
         services.AddScoped<ILlmChatClientFactory, LlmChatClientFactory>();
         services.AddOptions<AgenticToolInvocationPolicyOptions>()
             .BindConfiguration("ChatEngine:ToolPolicy")
@@ -303,10 +305,9 @@ public static class ServiceCollectionExtensions
         services.AddMudServices();
         services.AddSingleton<IMcpServerInternalEditorRegistry, McpServerInternalEditorRegistry>();
 
-        if (!environment.IsDevelopment())
-        {
-            services.AddSingleton<CircuitHandler, AutoShutdownCircuitHandler>();
-        }
+        services.AddSingleton<ChatManager>();
+        services.AddHostedService(sp => sp.GetRequiredService<ChatManager>());
+        services.AddSingleton<ChatSelection>();
 
         return services;
     }

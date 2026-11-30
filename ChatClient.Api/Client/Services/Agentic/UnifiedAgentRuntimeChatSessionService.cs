@@ -6,7 +6,6 @@ using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using MudBlazor;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
@@ -30,8 +29,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
     IChatTitleGenerator? chatTitleGenerator = null,
     HarnessTraceSession? harnessTraceSession = null,
     IAgentSessionDefinitionResolver? definitionResolver = null,
-    ISnackbar? snackbar = null,
-    ContextCaptureStore? contextCaptureStore = null) : IChatEngineSessionService, IAsyncDisposable
+    ContextCaptureStore? contextCaptureStore = null,
+    ChatSessionIdentity? sessionIdentity = null) : IChatEngineSessionService, IAsyncDisposable
 {
     private readonly AppChat _chat = new();
     private readonly Dictionary<string, StreamingAppChatMessage> _activeStreamsByRuntimeMessageId =
@@ -80,6 +79,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
     public event Func<IAppChatMessage, Task>? MessageAdded;
     public event Func<IAppChatMessage, bool, Task>? MessageUpdated;
     public event Action? SessionStateChanged;
+    public event Action? PersistenceFailed;
 
     public bool IsAnswering { get; private set; }
 
@@ -195,7 +195,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             lock (_lifecycleLock)
                 _steeringSubmissionResults[submissionId] = accepted;
             await AddMessageAsync(message);
-            SessionStateChanged?.Invoke();
+            Notify(SessionStateChanged);
             return accepted;
         }
         finally
@@ -230,7 +230,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
     {
         try
         {
-            await (MessageUpdated?.Invoke(message, true) ?? Task.CompletedTask);
+            await NotifyAsync(MessageUpdated, message, true);
         }
         catch (Exception ex)
         {
@@ -262,7 +262,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             }
             foreach (var message in changed)
                 await PublishSteeringUpdateAsync(message);
-            SessionStateChanged?.Invoke();
+            Notify(SessionStateChanged);
         }
         finally
         {
@@ -270,7 +270,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         }
     }
 
-    public Guid Id => _chat.Id;
+    public Guid Id => sessionIdentity?.Id ?? _chat.Id;
 
     public IReadOnlyCollection<AgentExecutionSpec> Agents => _chat.Agents;
 
@@ -308,7 +308,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 ChatSessionStartStage.PreparingRuntime,
                 "Preparing runtime..."));
             _parameters = request.Snapshot();
-            _chat.Reset();
+            _chat.Reset(sessionIdentity?.Id);
             var sessionId = _chat.Id.ToString("N");
             ClearRunLocalState();
             _toolApprovalCoordinator = new SessionToolApprovalCoordinator();
@@ -324,7 +324,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                     ShortName = participant.AvatarText
                 }]
                 : request.Agents.Select(static agent => agent.Agent.Clone()));
-            ChatReset?.Invoke();
+            Notify(ChatReset);
 
             if (request.RuntimeReference is { } runtimeReference)
             {
@@ -466,7 +466,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 await _directFileMemoryStore.DeleteAsync(CombineMemoryPath(state.WorkingFolder, entry.Name), cancellationToken);
         }
 
-        SessionStateChanged?.Invoke();
+        Notify(SessionStateChanged);
     }
 
     public async Task SetAgentModeAsync(string mode, CancellationToken cancellationToken = default)
@@ -508,7 +508,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             var modeProvider = agent.GetService<AgentModeProvider>()
                 ?? throw new InvalidOperationException("The direct agent does not have an Agent Mode Provider.");
             await modeProvider.SetModeAsync(session, requestedMode, cancellationToken);
-            SessionStateChanged?.Invoke();
+            Notify(SessionStateChanged);
         }
         finally
         {
@@ -581,7 +581,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             _toolApprovalCoordinator = null;
             _toolApprovalPolicy = null;
             PendingToolApproval = null;
-            _chat.Reset();
+            _chat.Reset(sessionIdentity?.Id);
             ClearRunLocalState();
             _parameters = null;
             _activeSession = null;
@@ -607,18 +607,26 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         }
 
         UpdateAnsweringState(false);
-        ChatReset?.Invoke();
-        SessionStateChanged?.Invoke();
+        Notify(ChatReset);
+        Notify(SessionStateChanged);
     }
 
     public async Task CancelAsync()
     {
-        _cancellationTokenSource?.Cancel();
-        _toolApprovalCoordinator?.CancelPending();
         Task? activeRun;
-        lock (_lifecycleLock)
+        await _runSetupGate.WaitAsync();
+        try
         {
-            activeRun = _activeRunCompletion?.Task;
+            lock (_lifecycleLock)
+            {
+                _cancellationTokenSource?.Cancel();
+                _toolApprovalCoordinator?.CancelPending();
+                activeRun = _activeRunCompletion?.Task;
+            }
+        }
+        finally
+        {
+            _runSetupGate.Release();
         }
 
         if (activeRun is not null)
@@ -647,10 +655,12 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             throw new InvalidOperationException("Chat session not started.");
         }
 
-        if ((includeUserMessage && string.IsNullOrWhiteSpace(text)) || IsAnswering || _resetting || PendingToolApproval is not null)
-        {
-            return;
-        }
+        if (includeUserMessage && string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("A message is required.", nameof(text));
+
+        if (IsAnswering || _resetting || PendingToolApproval is not null ||
+            _activeRunCompletion is { Task.IsCompleted: false })
+            throw new ChatSessionBusyException();
 
         if (RequiresReset)
         {
@@ -676,10 +686,12 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         long generation;
         try
         {
-            if (_resetting || IsAnswering)
-            {
-                return;
-            }
+            if (_resetting || IsAnswering || PendingToolApproval is not null ||
+                _activeRunCompletion is { Task.IsCompleted: false })
+                throw new ChatSessionBusyException();
+
+            if (_parameters is null || _activeSession is null)
+                throw new InvalidOperationException("Chat session not started.");
 
             if (RequiresReset)
             {
@@ -693,9 +705,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             }
 
             if (generation != Interlocked.Read(ref _generation))
-            {
-                return;
-            }
+                throw new ChatSessionBusyException();
 
             if (includeUserMessage)
             {
@@ -810,8 +820,11 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             {
                 await CheckpointCurrentAsync();
                 ClearRunLocalState();
-                _cancellationTokenSource?.Dispose();
-                _cancellationTokenSource = null;
+                lock (_lifecycleLock)
+                {
+                    _cancellationTokenSource?.Dispose();
+                    _cancellationTokenSource = null;
+                }
                 UpdateAnsweringState(false);
             }
 
@@ -864,7 +877,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _activeRunCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             UpdateAnsweringState(true);
-            SessionStateChanged?.Invoke();
+            Notify(SessionStateChanged);
         }
         finally
         {
@@ -882,6 +895,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         IProgress<ChatSessionRestoreProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(chat);
+        if (sessionIdentity?.Id is { } managedId && managedId != chat.Id)
+            throw new InvalidOperationException("The saved chat belongs to a different session.");
         var restoreStartedAt = Stopwatch.GetTimestamp();
         logger.LogInformation("Saved chat restore started. ChatId={ChatId}", chat.Id);
         progress?.Report(new ChatSessionRestoreProgress(
@@ -1012,7 +1027,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         ISessionToolApprovalCoordinator? coordinator = null;
         try
         {
-            sandbox = await CreateSandboxSessionAsync(request, descriptor, Guid.NewGuid().ToString("N"), cancellationToken, CreateRestoreSandboxProgress(progress));
+            sandbox = await CreateSandboxSessionAsync(request, descriptor, chat.Id.ToString("N"), cancellationToken, CreateRestoreSandboxProgress(progress));
             if (sandbox is not null)
                 logger.LogInformation("Saved chat sandbox prepared. ChatId={ChatId}, ElapsedMs={ElapsedMs}", chat.Id, Stopwatch.GetElapsedTime(restoreStartedAt).TotalMilliseconds);
             if (kind == AgentDefinitionKind.SavedAgent)
@@ -1100,7 +1115,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         _savedChatPersistenceSuppressed = false;
         prepared.TransferOwnership();
 
-        _chat.Reset();
+        _chat.Reset(prepared.Chat.Id);
         _chat.SetAgents(_parameters.RuntimeParticipant is { } participant
             ? [new AgentExecutionSpec { RuntimeAgentId = participant.Id, AgentName = participant.Name, Summary = participant.Description, ShortName = participant.AvatarText }]
             : _parameters.Agents.Select(static agent => agent.Agent.Clone()));
@@ -1117,8 +1132,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         catch (Exception ex) { logger.LogWarning(ex, "Could not dispose the previous Harness runtime after saved chat restore."); }
         if (previousSandbox is not null)
             _ = DisposeSandboxAfterRestoreFailureAsync(previousSandbox);
-        ChatReset?.Invoke();
-        SessionStateChanged?.Invoke();
+        Notify(ChatReset);
+        Notify(SessionStateChanged);
     }
 
     private async Task CreateDirectConversationAsync(
@@ -1156,7 +1171,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         _directSkillDiagnostics = build.SkillDiagnostics;
         _directBackgroundAgents = build.BackgroundAgents;
         _directToolMetadata = build.ToolSet.MetadataByName;
-        SessionStateChanged?.Invoke();
+        Notify(SessionStateChanged);
     }
 
     private async Task<HarnessAgentRuntimeDefinition> CreateDirectRuntimeAsync(
@@ -1283,7 +1298,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             _pendingSteering.Clear();
             _steeringSubmissionResults.Clear();
         }
-        SessionStateChanged?.Invoke();
+        Notify(SessionStateChanged);
         var messageId = $"direct-harness-response-{Guid.NewGuid():N}";
         StreamingAppChatMessage? stream = null;
         var projection = responseEventProjector.CreateProjection();
@@ -1311,7 +1326,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                     stream ??= await GetOrCreateStreamAsync(messageId, _chat.Agents.FirstOrDefault()?.AgentName ?? "Agent");
                     foreach (var trace in traces)
                         stream.AddOrUpdateRagRetrieval(trace);
-                    await (MessageUpdated?.Invoke(stream, false) ?? Task.CompletedTask);
+                    await NotifyAsync(MessageUpdated, stream, false);
                 }
 
                 foreach (var responseEvent in projection.Project(update, _directToolMetadata))
@@ -1332,7 +1347,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                                 approval.RequestId, approval.ToolName, approval.Arguments,
                                 GetSessionScope(approval.ToolName),
                                 GetApprovalWorkspace(approval.ToolName));
-                            SessionStateChanged?.Invoke();
+                            Notify(SessionStateChanged);
                         }
 
                         continue;
@@ -1346,10 +1361,10 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                     if (responseEvent is HarnessToolCallCompleted completed &&
                         ChangesHarnessSessionState(completed))
                     {
-                        SessionStateChanged?.Invoke();
+                        Notify(SessionStateChanged);
                     }
 
-                    await (MessageUpdated?.Invoke(stream, false) ?? Task.CompletedTask);
+                    await NotifyAsync(MessageUpdated, stream, false);
                 }
             }
 
@@ -1373,10 +1388,10 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 var usage = harnessTraceSession?.GetUsage(messageId, runUsageAggregator);
                 var final = streamingBridge.Complete(stream, stream.Content, null, usage);
                 ReplaceMessage(stream, final);
-                await (MessageUpdated?.Invoke(final, true) ?? Task.CompletedTask);
+                await NotifyAsync(MessageUpdated, final, true);
                 _activeStreamsByRuntimeMessageId.Remove(messageId);
             }
-            SessionStateChanged?.Invoke();
+            Notify(SessionStateChanged);
         }
         catch (OperationCanceledException)
         {
@@ -1410,8 +1425,11 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             if (generation == Interlocked.Read(ref _generation))
             {
                 await CheckpointCurrentAsync();
-                _cancellationTokenSource?.Dispose();
-                _cancellationTokenSource = null;
+                lock (_lifecycleLock)
+                {
+                    _cancellationTokenSource?.Dispose();
+                    _cancellationTokenSource = null;
+                }
                 UpdateAnsweringState(false);
             }
 
@@ -1484,7 +1502,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             case AgentTextDelta delta:
                 var stream = await GetOrCreateStreamAsync(delta.MessageId, delta.Author);
                 streamingBridge.Append(stream, delta.Text);
-                await (MessageUpdated?.Invoke(stream, false) ?? Task.CompletedTask);
+                await NotifyAsync(MessageUpdated, stream, false);
                 break;
 
             case AgentToolCallStarted started:
@@ -1501,7 +1519,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             case AgentRunRagRetrievalCompleted retrieval:
                 var ragStream = await GetOrCreateStreamAsync(retrieval.MessageId, retrieval.Author);
                 ragStream.AddOrUpdateRagRetrieval(retrieval.Trace);
-                await (MessageUpdated?.Invoke(ragStream, false) ?? Task.CompletedTask);
+                await NotifyAsync(MessageUpdated, ragStream, false);
                 break;
 
             case AgentMessageCompleted completed:
@@ -1537,7 +1555,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
             var final = streamingBridge.Complete(stream, output.Content);
             ReplaceMessage(stream, final);
-            await (MessageUpdated?.Invoke(final, true) ?? Task.CompletedTask);
+            await NotifyAsync(MessageUpdated, final, true);
             _activeStreamsByRuntimeMessageId.Remove(runtimeMessageId);
             _completedRuntimeMessageIds.Add(runtimeMessageId);
             return;
@@ -1559,7 +1577,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
     {
         var stream = await GetOrCreateStreamAsync(runtimeMessageId, author);
         stream.UpdateToolInvocation(invocation);
-        await (MessageUpdated?.Invoke(stream, true) ?? Task.CompletedTask);
+        await NotifyAsync(MessageUpdated, stream, true);
     }
 
     private static void ApplyHarnessEvent(
@@ -1817,7 +1835,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
             var final = streamingBridge.Complete(pair.Value);
             ReplaceMessage(pair.Value, final);
-            await (MessageUpdated?.Invoke(final, true) ?? Task.CompletedTask);
+            await NotifyAsync(MessageUpdated, final, true);
             _completedRuntimeMessageIds.Add(pair.Key);
             _activeStreamsByRuntimeMessageId.Remove(pair.Key);
         }
@@ -1841,7 +1859,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
             var canceled = streamingBridge.Cancel(stream);
             ReplaceMessage(stream, canceled);
-            await (MessageUpdated?.Invoke(canceled, true) ?? Task.CompletedTask);
+            await NotifyAsync(MessageUpdated, canceled, true);
         }
 
         _activeStreamsByRuntimeMessageId.Clear();
@@ -1855,12 +1873,12 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
     private async Task CheckpointCurrentAsync()
     {
-        if (_savedChatPersistenceSuppressed || savedChatService is null || chatTitleGenerator is null || RequiresReset || PendingToolApproval is not null || _parameters?.RuntimeReference is null ||
-            _chat.Messages.Any(static message => message.IsStreaming) || !await savedChatService.IsAutoSaveEnabledAsync())
-            return;
-
         try
         {
+            if (_savedChatPersistenceSuppressed || savedChatService is null || chatTitleGenerator is null || RequiresReset || PendingToolApproval is not null || _parameters?.RuntimeReference is null ||
+                _chat.Messages.Any(static message => message.IsStreaming) || !await savedChatService.IsAutoSaveEnabledAsync())
+                return;
+
             var handle = _savedChat;
             var existing = handle is { }
                 ? await savedChatService.GetAsync(handle.StorageRoot, handle.Id)
@@ -1878,7 +1896,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 : null;
             var document = new SavedChatDocument
             {
-                Id = handle?.Id ?? existing?.Id ?? Guid.NewGuid(),
+                Id = Id,
                 CreatedAtUtc = existing?.CreatedAtUtc ?? now,
                 UpdatedAtUtc = now,
                 Title = existing?.Title ?? chatTitleGenerator.Generate(firstUserMessage),
@@ -1919,7 +1937,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             if (_persistenceHealthy)
             {
                 _persistenceHealthy = false;
-                snackbar?.Add("The response completed, but this chat could not be saved.", Severity.Warning);
+                Notify(PersistenceFailed);
             }
         }
     }
@@ -1959,7 +1977,39 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         }
 
         _chat.Messages.Add(message);
-        await (MessageAdded?.Invoke(message) ?? Task.CompletedTask);
+        await NotifyAsync(MessageAdded, message);
+    }
+
+    private void Notify(Action? handlers)
+    {
+        if (handlers is null) return;
+        foreach (Action handler in handlers.GetInvocationList())
+            try { handler(); }
+            catch (Exception ex) { logger.LogWarning(ex, "Chat observer failed."); }
+    }
+
+    private void Notify<T>(Action<T>? handlers, T value)
+    {
+        if (handlers is null) return;
+        foreach (Action<T> handler in handlers.GetInvocationList())
+            try { handler(value); }
+            catch (Exception ex) { logger.LogWarning(ex, "Chat observer failed."); }
+    }
+
+    private async Task NotifyAsync<T>(Func<T, Task>? handlers, T value)
+    {
+        if (handlers is null) return;
+        foreach (Func<T, Task> handler in handlers.GetInvocationList())
+            try { await handler(value); }
+            catch (Exception ex) { logger.LogWarning(ex, "Chat observer failed."); }
+    }
+
+    private async Task NotifyAsync<T>(Func<T, bool, Task>? handlers, T value, bool force)
+    {
+        if (handlers is null) return;
+        foreach (Func<T, bool, Task> handler in handlers.GetInvocationList())
+            try { await handler(value, force); }
+            catch (Exception ex) { logger.LogWarning(ex, "Chat observer failed."); }
     }
 
     private void ReplaceMessage(
@@ -1979,7 +2029,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
     private void UpdateAnsweringState(bool isAnswering)
     {
         IsAnswering = isAnswering;
-        AnsweringStateChanged?.Invoke(isAnswering);
+        Notify(AnsweringStateChanged, isAnswering);
     }
 
     private void HandleCoordinatorPendingRequestChanged()
@@ -2003,7 +2053,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             UpdateAnsweringState(true);
         }
 
-        SessionStateChanged?.Invoke();
+        Notify(SessionStateChanged);
     }
 
     private static readonly ToolApprovalScopeResolver ToolApprovalScopeResolver = new();
