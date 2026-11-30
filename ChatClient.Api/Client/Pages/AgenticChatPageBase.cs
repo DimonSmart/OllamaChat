@@ -132,7 +132,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         session.View.MessageUpdated += _messageUpdatedHandler;
         session.View.SessionStateChanged += _sessionStateChangedHandler;
         session.Elicitation.Changed += OnElicitationChanged;
-        OnElicitationChanged();
+        if (session.Elicitation.Pending.Count != 0) OnElicitationChanged();
     }
 
     private async Task DispatchObserverAsync(Func<Task> callback)

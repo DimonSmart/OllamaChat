@@ -677,6 +677,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var page = new TestAgenticChatPage(selection);
         var run = manager.SendAsync(session.Id, "survive navigation", cancellationToken: TestContext.Current.CancellationToken);
         await fixture.ChatClient.FirstCallStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
+        page.Attach();
 
         await page.DisposeAsync();
 
@@ -1053,8 +1054,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             runner,
             savedChatService: savedChats.Object,
             chatTitleGenerator: titleGenerator.Object,
-            definitionResolver: resolver.Object,
-            sessionIdentity: sessionIdentity);
+            definitionResolver: resolver.Object);
         await service.StartAsync(new ChatEngineSessionStartRequest
         {
             Configuration = new AppChatConfiguration("model", []),
@@ -1555,7 +1555,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             savedChatService,
             chatTitleGenerator,
             harnessTraceSession,
-            definitionResolver: resolver.Object);
+            definitionResolver: resolver.Object,
+            sessionIdentity: sessionIdentity);
         var request = new ChatEngineSessionStartRequest
         {
             Configuration = new AppChatConfiguration("test-model", []),
@@ -1674,7 +1675,10 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         public TestAgenticChatPage(ChatSelection selection)
         {
             ChatSelection = selection;
+            LoggerFactory = NullLoggerFactory.Instance;
         }
+
+        public void Attach() => AttachSelectedSession();
 
         protected override Task LoadAgentsAsync() => Task.CompletedTask;
 
