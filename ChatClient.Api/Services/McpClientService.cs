@@ -14,7 +14,9 @@ public class McpClientService(
     McpSamplingService mcpSamplingService,
     IMcpUserInteractionService mcpUserInteractionService,
     ILogger<McpClientService> logger,
-    ILoggerFactory loggerFactory) : IMcpClientService
+    ILoggerFactory loggerFactory,
+    ChatClient.Api.Client.Services.Agentic.ChatSessionIdentity? chatIdentity = null,
+    ChatClient.Api.Client.Services.Agentic.ChatElicitationMailbox? chatElicitation = null) : IMcpClientService
 {
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly Dictionary<string, CachedClientSet> _clientSets = new(StringComparer.Ordinal);
@@ -434,10 +436,10 @@ public class McpClientService(
                             serverName,
                             request.Mode ?? "form");
 
-                        var result = await mcpUserInteractionService.HandleElicitationAsync(
-                            serverName,
-                            request,
-                            cancellationToken);
+                        var result = chatIdentity?.Id is not null && chatElicitation is not null
+                            ? McpElicitResultFactory.Create(await chatElicitation.RequestAsync(
+                                McpElicitationPromptFactory.Build(serverName, request), cancellationToken))
+                            : await mcpUserInteractionService.HandleElicitationAsync(serverName, request, cancellationToken);
 
                         logger.LogInformation(
                             "Elicitation request completed for server: {ServerName}",
