@@ -188,7 +188,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         try
         {
             var response = await HandleElicitationAsync(pending.Prompt, token.Token);
-            if (!token.IsCancellationRequested && ReferenceEquals(SelectedSession, session))
+            if (response is not null && !token.IsCancellationRequested && ReferenceEquals(SelectedSession, session))
                 session.Elicitation.Respond(pending.Id, response);
         }
         finally
@@ -328,7 +328,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         return JSRuntime.InvokeVoidAsync("copyText", text).AsTask();
     }
 
-    private async Task<McpElicitationResponse> HandleElicitationAsync(
+    private async Task<McpElicitationResponse?> HandleElicitationAsync(
         McpElicitationPrompt prompt,
         CancellationToken cancellationToken)
     {
@@ -359,7 +359,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
             });
 
             if (dialog is null)
-                return McpElicitationResponse.Cancel;
+                return null;
 
             Logger.LogInformation(
                 "Elicitation dialog opened in {Context}. Server: {ServerName}. Mode: {Mode}. Fields: {FieldCount}.",
@@ -397,13 +397,13 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
                 "Elicitation dialog canceled by token in {Context}. Server: {ServerName}.",
                 ElicitationLogContext,
                 prompt.ServerName);
-            return McpElicitationResponse.Cancel;
+            return null;
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Failed to render elicitation dialog in {Context}.", ElicitationLogContext);
-            Snackbar.Add($"Failed to handle MCP user prompt: {ex.Message}", Severity.Warning);
-            return McpElicitationResponse.Cancel;
+            if (!disposed) Snackbar.Add($"Failed to handle MCP user prompt: {ex.Message}", Severity.Warning);
+            return null;
         }
     }
 

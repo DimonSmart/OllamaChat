@@ -40,6 +40,8 @@ public class McpClientService(
         var fingerprint = BuildFingerprint(mcpServerDescriptors, normalizedContext);
 
         await _syncLock.WaitAsync(cancellationToken);
+        var newClients = new List<McpClientHandle>();
+        var cached = false;
         try
         {
             if (_clientSets.TryGetValue(fingerprint, out var cachedClientSet))
@@ -47,8 +49,6 @@ public class McpClientService(
                 cachedClientSet.LastAccessUtc = DateTime.UtcNow;
                 return cachedClientSet.Clients;
             }
-
-            var newClients = new List<McpClientHandle>();
 
             if (mcpServerDescriptors.Count == 0)
             {
@@ -102,19 +102,29 @@ public class McpClientService(
 
                     logger.LogInformation("MCP client created successfully for server: {ServerName}", serverDescriptor.Name);
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     logger.LogError(ex, "Failed to create MCP client for server: {ServerName}", serverDescriptor.Name);
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             _clientSets[fingerprint] = new CachedClientSet(newClients);
+            cached = true;
             await EvictIfNeededAsync(fingerprint);
             return newClients;
         }
         finally
         {
-            _syncLock.Release();
+            try
+            {
+                if (!cached) await DisposeClientsAsync(newClients);
+            }
+            finally { _syncLock.Release(); }
         }
     }
 

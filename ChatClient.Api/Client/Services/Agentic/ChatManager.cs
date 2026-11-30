@@ -206,12 +206,14 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
         {
             if (session.Closing is not null) return session.Closing;
             if (session.Cancellation is { IsCompleted: false }) return session.Cancellation;
+            session.Elicitation.CancelPending();
             var signal = session.OperationCancellationSignal =
                 session.OperationCancellation?.CancelAsync() ?? Task.CompletedTask;
             var operation = session.Operation;
             return session.Cancellation = Task.Run(async () =>
             {
-                await signal.ConfigureAwait(false);
+                try { await signal.ConfigureAwait(false); }
+                catch (Exception ex) { logger.LogDebug(ex, "Chat cancellation callback failed."); }
                 await session.Runtime.CancelAsync().ConfigureAwait(false);
                 if (operation is not null)
                     try { await operation.ConfigureAwait(false); }
@@ -234,7 +236,9 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
     {
         try
         {
-            await session.Lifetime.CancelAsync();
+            session.Elicitation.Dispose();
+            try { await session.Lifetime.CancelAsync(); }
+            catch (Exception ex) { logger.LogDebug(ex, "Chat lifetime cancellation callback failed."); }
             if (session.Cancellation is { } cancellation)
                 try { await cancellation; }
                 catch (Exception ex) { logger.LogDebug(ex, "Chat cancellation ended during close."); }
