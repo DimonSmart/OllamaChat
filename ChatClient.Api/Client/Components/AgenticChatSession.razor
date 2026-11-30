@@ -402,7 +402,11 @@
                 This conversation cannot continue after the canceled or failed run. Start a new chat to continue.
             </MudAlert>
         }
-        <ChatInput OnSend="OnSendMessage"
+        @if (PendingToolApproval is not null)
+        {
+            <MudButton Size="Size.Small" Color="Color.Primary" OnClick="ReviewToolApproval">Review pending approval</MudButton>
+        }
+        <ChatInput Draft="Draft" OnSend="OnSendMessage"
                    OnSteer="OnSteerMessage"
                    SteeringAvailability="SteeringAvailability"
                    Disabled="@(RequiresReset || PendingToolApproval is not null)"
@@ -432,6 +436,7 @@
     [Parameter]
     public bool HasHarnessTrace { get; set; }
 
+    [Parameter] public ChatDraft? Draft { get; set; }
     [Parameter] public HarnessTraceSession TraceSession { get; set; } = null!;
     [Parameter] public ContextCaptureStore CaptureStore { get; set; } = null!;
 
@@ -487,6 +492,7 @@
     private bool isRespondingToToolApproval;
     private IDialogReference? toolApprovalDialog;
     private string? toolApprovalDialogRequestId;
+    private string? deferredApprovalId;
     private bool disposed;
     private bool isChangingWorkspace;
     private string workspaceInput = string.Empty;
@@ -507,7 +513,7 @@
     {
         disposed = true;
         CloseToolApprovalDialog();
-        ChatToolbar.Clear();
+        ChatToolbar.Clear(this);
     }
 
     private async Task ChangeWorkspaceAsync()
@@ -557,7 +563,7 @@
         showTrace,
         ToggleSessionStateAsync,
         ToggleTraceAsync,
-        format => OnCopyChat.InvokeAsync(format));
+        format => OnCopyChat.InvokeAsync(format), this);
 
     private async Task OnAgentModeChangedAsync(string mode)
     {
@@ -578,9 +584,9 @@
         }
     }
 
-    private async Task RespondToToolApprovalAsync(ToolApprovalDecision decision)
+    private async Task RespondToToolApprovalAsync(string requestId, ToolApprovalDecision decision)
     {
-        if (isRespondingToToolApproval)
+        if (disposed || isRespondingToToolApproval || PendingToolApproval?.RequestId != requestId)
             return;
 
         isRespondingToToolApproval = true;
@@ -598,10 +604,12 @@
     {
         if (PendingToolApproval is null)
         {
+            deferredApprovalId = null;
             CloseToolApprovalDialog();
             return;
         }
 
+        if (deferredApprovalId == PendingToolApproval.RequestId) return;
         if (string.Equals(toolApprovalDialogRequestId, PendingToolApproval.RequestId, StringComparison.Ordinal)) return;
         CloseToolApprovalDialog();
         toolApprovalDialogRequestId = PendingToolApproval.RequestId;
@@ -616,7 +624,8 @@
             var parameters = new DialogParameters<ToolApprovalDialog>
             {
                 { dialog => dialog.Request, request },
-                { dialog => dialog.OnDecision, EventCallback.Factory.Create<ToolApprovalDecision>(this, RespondToToolApprovalAsync) }
+                { dialog => dialog.OnDecision, EventCallback.Factory.Create<ToolApprovalDecision>(this, decision => RespondToToolApprovalAsync(request.RequestId, decision)) },
+                { dialog => dialog.OnDefer, EventCallback.Factory.Create(this, DeferToolApproval) }
             };
             var dialog = await DialogService.ShowAsync<ToolApprovalDialog>(
                 "Approval required", parameters,
@@ -630,6 +639,18 @@
 
             toolApprovalDialog = dialog;
         });
+    }
+
+    private void DeferToolApproval()
+    {
+        deferredApprovalId = PendingToolApproval?.RequestId;
+        CloseToolApprovalDialog();
+    }
+
+    private void ReviewToolApproval()
+    {
+        deferredApprovalId = null;
+        SynchronizeToolApprovalDialog();
     }
 
     private void CloseToolApprovalDialog()

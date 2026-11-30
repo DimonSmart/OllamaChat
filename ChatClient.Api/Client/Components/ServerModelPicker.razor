@@ -91,6 +91,7 @@
 @code {
     [Parameter] public ServerModelSelection Value { get; set; } = new(null, null);
     [Parameter] public EventCallback<ServerModelSelection> ValueChanged { get; set; }
+    [Parameter] public string? CompactLabelPrefix { get; set; }
     [Parameter] public bool ShowClearButton { get; set; } = false;
     [Parameter] public bool UseDefaultsWhenUnset { get; set; } = true;
     [Parameter] public Variant SelectVariant { get; set; } = Variant.Filled;
@@ -261,8 +262,9 @@
         var serverName = GetSelectedServerName();
         var serverLabel = string.IsNullOrWhiteSpace(serverName) ? "Server" : serverName;
         var modelLabel = string.IsNullOrWhiteSpace(selectedModel) ? "Select model" : selectedModel;
-        return string.IsNullOrWhiteSpace(serverName) && string.IsNullOrWhiteSpace(selectedModel)
+        var label = string.IsNullOrWhiteSpace(serverName) && string.IsNullOrWhiteSpace(selectedModel)
             ? "Select model"
             : $"{serverLabel} · {modelLabel}";
+        return string.IsNullOrWhiteSpace(CompactLabelPrefix) ? label : $"{CompactLabelPrefix}: {label}";
     }
 }

@@ -29,7 +29,7 @@
     <MudAppBar Elevation="1" Dense="true" Class="application-toolbar">
         <MudTooltip Text="Toggle navigation"><MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" Size="Size.Small" aria-label="Toggle navigation" /></MudTooltip>
         <MudText Typo="Typo.h6" Class="ml-3 application-toolbar__title">Ollama chat with MCP</MudText>
-        @if (ActiveChatHasAgents())
+        @if (!IsOnChatPage() && ActiveChatHasAgents())
         {
             <MudButton OnClick="NewChat"
                        Color="Color.Default"
@@ -74,7 +74,7 @@
         <NavMenu />
     </MudDrawer>
     <MudMainContent Class="pt-13 pa-2 app-main-content">
-        <div class="app-page-content">
+        <div class="app-page-content" style="@($"--chat-nav-width: {(_drawerOpen ? "16rem" : "0rem")}")">
             @Body
         </div>
         @if (!IsOnChatPage())

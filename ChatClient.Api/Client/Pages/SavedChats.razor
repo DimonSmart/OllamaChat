@@ -102,7 +102,7 @@
     private async Task RenameAsync()
     {
         if (_renaming is null) return;
-        try { await SavedChatService.RenameAsync(_renaming.Id, _renameTitle); _renaming = null; await ReloadAsync(); }
+        try { await SavedChatService.RenameAsync(_renaming.Id, _renameTitle); ChatManager.UpdateSavedTitle(_renaming.Id, _renameTitle); _renaming = null; await ReloadAsync(); }
         catch { Snackbar.Add("Could not rename saved chat.", Severity.Error); }
     }
 
@@ -133,6 +133,16 @@
         await InvokeAsync(StateHasChanged);
         try
         {
+            if (ChatManager.GetSession(id) is { IsClosing: false } existing)
+            {
+                ChatSelection.Select(existing);
+                if (ReferenceEquals(ChatSelection.Current, existing))
+                {
+                    Navigation.NavigateTo("/chat");
+                    return;
+                }
+            }
+
             var chat = await SavedChatService.GetAsync(id) ?? throw new InvalidOperationException("Saved chat file is invalid.");
             Logger.LogInformation("Saved chat loaded. ChatId={ChatId}, ElapsedMs={ElapsedMs}", id, Stopwatch.GetElapsedTime(openStartedAt).TotalMilliseconds);
             var progress = new Progress<ChatSessionRestoreProgress>(value =>

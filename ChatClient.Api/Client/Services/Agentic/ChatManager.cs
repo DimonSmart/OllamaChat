@@ -7,6 +7,13 @@ using Microsoft.Extensions.Hosting;
 namespace ChatClient.Api.Client.Services.Agentic;
 
 public enum ChatSendResult { Completed, Busy, NotFound }
+public enum OpenChatStatus { Idle, Running, WaitingForUser, Error, Closing }
+
+public sealed class ChatDraft
+{
+    public string? Text { get; set; }
+    public List<AppChatMessageFile> Files { get; } = [];
+}
 
 public sealed class ManagedChatSession
 {
@@ -29,6 +36,25 @@ public sealed class ManagedChatSession
     internal Task? Cancellation { get; set; }
     internal Task? Closing { get; set; }
     public Guid Id => Runtime.Id;
+    public ChatDraft Draft { get; } = new();
+    private string? generatedTitle;
+    public string? SavedTitle { get; internal set; }
+    public string Title
+    {
+        get
+        {
+            if (SavedTitle is { Length: > 0 } savedTitle) return savedTitle;
+            if (generatedTitle is not null) return generatedTitle;
+            if (View.Messages.FirstOrDefault(message => message.Role == AppChatRole.User) is { } first)
+                return generatedTitle = new FirstMessageChatTitleGenerator().Generate(first.RawContent);
+            return Runtime.Agents.FirstOrDefault()?.AgentName ?? "New chat";
+        }
+    }
+    public OpenChatStatus Status => IsClosing ? OpenChatStatus.Closing :
+        Runtime.RequiresReset ? OpenChatStatus.Error :
+        Runtime.PendingToolApproval is not null || Elicitation.Pending.Count != 0 ? OpenChatStatus.WaitingForUser :
+        IsBusy ? OpenChatStatus.Running : OpenChatStatus.Idle;
+    public bool RequiresCloseConfirmation => IsBusy || Elicitation.Pending.Count != 0;
     public bool IsClosing { get { lock (Gate) return Closing is not null; } }
     public UnifiedAgentRuntimeChatSessionService Runtime { get; }
     public AgenticChatViewModelService View { get; }
@@ -62,13 +88,22 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
         lock (gate) return sessions.GetValueOrDefault(id);
     }
 
+    public void UpdateSavedTitle(Guid id, string title)
+    {
+        if (GetSession(id) is { } session) session.SavedTitle = string.IsNullOrWhiteSpace(title) ? "New chat" : title.Trim();
+    }
+
     public Task<ManagedChatSession> CreateAsync(ChatEngineSessionStartRequest request,
         CancellationToken cancellationToken = default, IProgress<ChatSessionStartProgress>? progress = null)
         => OpenAsync(Guid.NewGuid(), (session, token) => session.Runtime.StartAsync(request, token, progress), cancellationToken);
 
     public Task<ManagedChatSession> RestoreAsync(SavedChatDocument chat,
         CancellationToken cancellationToken = default, IProgress<ChatSessionRestoreProgress>? progress = null)
-        => OpenAsync(chat.Id, (session, token) => session.Runtime.RestoreSavedChatAsync(chat, token, progress), cancellationToken);
+        => OpenAsync(chat.Id, async (session, token) =>
+        {
+            await session.Runtime.RestoreSavedChatAsync(chat, token, progress);
+            session.SavedTitle = chat.Title;
+        }, cancellationToken);
 
     private Task<ManagedChatSession> OpenAsync(Guid id, Func<ManagedChatSession, CancellationToken, Task> initialize,
         CancellationToken cancellationToken)

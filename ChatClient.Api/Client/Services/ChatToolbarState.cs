@@ -2,6 +2,7 @@ namespace ChatClient.Api.Client.Services;
 
 public sealed class ChatToolbarState
 {
+    private object? owner;
     private Func<Task>? toggleSessionState;
     private Func<Task>? toggleTrace;
     private Func<ChatFormat, Task>? copyConversation;
@@ -23,11 +24,13 @@ public sealed class ChatToolbarState
         bool isTraceOpen,
         Func<Task> toggleSessionState,
         Func<Task> toggleTrace,
-        Func<ChatFormat, Task> copyConversation)
+        Func<ChatFormat, Task> copyConversation,
+        object? owner = null)
     {
         var hasChanged = !IsAvailable ||
                          HasSessionState != hasSessionState ||
                          IsSessionStateOpen != isSessionStateOpen || HasTrace != hasTrace || IsTraceOpen != isTraceOpen;
+        this.owner = owner;
         IsAvailable = true;
         HasSessionState = hasSessionState;
         IsSessionStateOpen = isSessionStateOpen;
@@ -40,8 +43,10 @@ public sealed class ChatToolbarState
             Changed?.Invoke();
     }
 
-    public void Clear()
+    public void Clear(object? owner = null)
     {
+        if (owner is not null && !ReferenceEquals(this.owner, owner)) return;
+        this.owner = null;
         IsAvailable = false;
         HasSessionState = false;
         IsSessionStateOpen = false;

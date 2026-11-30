@@ -15,7 +15,10 @@
 
 <PageTitle>Agentic Chat with AI Assistant</PageTitle>
 
-<OllamaCheck>
+<OllamaCheck SkipCheck="@(ChatManager.GetSessions().Count > 0)">
+    <div class="multi-chat-layout">
+        <OpenChatList Selected="SelectedSession" Launching="isStartingChat" />
+        <main class="multi-chat-content">
     <MudStack Class="chat-container">
     @if (isLoadingInitialData)
     {
@@ -202,11 +205,23 @@
             </MudCardContent>
         </MudCard>
     }
-    else
+    else if (SelectedSession is { } session)
     {
-        <AgenticChatSession @key="SelectedSession!.Id" @ref="chatSessionView"
-                            TraceSession="SelectedSession.Trace"
-                            CaptureStore="SelectedSession.Capture"
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="chat-current-title">
+            <MudText Typo="Typo.subtitle2">@session.Title</MudText>
+            @if (session.Runtime.ActiveSession?.Model is { } model)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary" title="Current session model">@model.ModelName</MudText>
+            }
+        </MudStack>
+        @if (HasPendingElicitation)
+        {
+            <MudButton Size="Size.Small" Color="Color.Primary" OnClick="ReviewElicitationAsync">Review MCP input</MudButton>
+        }
+        <AgenticChatSession @key="session.Id" @ref="chatSessionView"
+                            Draft="session.Draft"
+                            TraceSession="session.Trace"
+                            CaptureStore="session.Capture"
                             Messages="ChatViewModelService.Messages"
                             Agents="DisplayedAgents"
                             IsLlmAnswering="isLLMAnswering"
@@ -216,17 +231,19 @@
                             SteeringAvailability="ChatService.SteeringAvailability"
                             RequiresReset="ChatService.RequiresReset"
                             UserName="@userSettings.UserName"
-                            OnAgentModeChanged="SetAgentModeAsync"
-                            OnFileAccessWorkspaceChanged="SetFileAccessWorkspaceAsync"
-                            OnViewFileMemory="ViewFileMemoryAsync"
-                            OnClearFileMemory="ClearFileMemoryAsync"
-                            OnToolApprovalDecision="RespondToToolApprovalAsync"
-                            OnSendMessage="SendChatMessageAsync"
-                            OnSteerMessage="SteerChatMessageAsync"
-                            OnStop="Cancel"
-                            OnCopyChat="CopyChatAsync" />
+                            OnAgentModeChanged="@(mode => SetAgentModeAsync(session, mode))"
+                            OnFileAccessWorkspaceChanged="@(workspace => SetFileAccessWorkspaceAsync(session, workspace))"
+                            OnViewFileMemory="@(name => ViewFileMemoryAsync(session, name))"
+                            OnClearFileMemory="@(() => ClearFileMemoryAsync(session))"
+                            OnToolApprovalDecision="@(decision => RespondToToolApprovalAsync(session, decision))"
+                            OnSendMessage="@(data => SendChatMessageAsync(session, data))"
+                            OnSteerMessage="@((text, runId) => SteerChatMessageAsync(session, text, runId))"
+                            OnStop="@(() => Cancel(session))"
+                            OnCopyChat="@(format => CopyChatAsync(session, format))" />
     }
     </MudStack>
+        </main>
+    </div>
 </OllamaCheck>
 
 @code {
@@ -400,7 +417,7 @@
             chatStarted = true;
             if (resolved.Descriptor.LaunchBehavior == AgentLaunchBehavior.RunOnStart)
             {
-                await ChatManager.RunOnStartAsync(session.Id);
+                _ = RunOnStartObservedAsync(session.Id);
             }
         }
         catch (OperationCanceledException)
@@ -423,6 +440,13 @@
 
             await InvokeAsync(StateHasChanged);
         }
+    }
+
+    private async Task RunOnStartObservedAsync(Guid id)
+    {
+        try { await ChatManager.RunOnStartAsync(id); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Logger.LogError(ex, "Autonomous chat {ChatId} failed.", id); }
     }
 
     private void SetStartStatus(string message) => startStatus = message;

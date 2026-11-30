@@ -100,6 +100,10 @@
         }
     </DialogContent>
     <DialogActions>
+        @if (AllowDefer)
+        {
+            <MudButton Size="Size.Small" OnClick="Defer">Later</MudButton>
+        }
         <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="Decline">Decline</MudButton>
         <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="Cancel">Cancel</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="Submit">
@@ -112,6 +116,8 @@
     [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
 
     [Parameter] public McpElicitationPrompt? Prompt { get; set; }
+    [Parameter] public bool AllowDefer { get; set; }
+    private void Defer() => Dialog?.Close(DialogResult.Ok("defer"));
 
     private readonly Dictionary<string, string> _textValues = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _boolValues = new(StringComparer.Ordinal);
