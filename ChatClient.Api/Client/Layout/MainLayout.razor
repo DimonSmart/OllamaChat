@@ -1,7 +1,8 @@
 @inherits LayoutComponentBase
 @implements IAsyncDisposable
 @inject NavigationManager NavigationManager
-@inject ChatClient.Application.Services.Agentic.IChatEngineSessionService AgenticChatService
+@using ChatClient.Api.Client.Services.Agentic
+@inject ChatSelection ChatSelection
 @inject IUserSettingsService UserSettingsService
 @inject ChatToolbarState ChatToolbar
 @inject ITimerEventPublisher TimerEvents
@@ -141,6 +142,7 @@
         modelSelectionContext = new UiModelSelectionContext(pickerModel, OnModelChanged);
 
         ChatToolbar.Changed += OnChatToolbarChanged;
+        ChatSelection.Changed += OnChatToolbarChanged;
 
         var settings = await UserSettingsService.GetSettingsAsync();
         pickerModel = settings.DefaultModel;
@@ -178,16 +180,11 @@
                currentPath == "/chat-agentic";
     }
 
-    private bool ActiveChatHasAgents() => AgenticChatService.Agents.Any();
+    private bool ActiveChatHasAgents() => ChatSelection.Current?.Runtime.Agents.Any() == true;
 
-    private async Task NewChat()
+    private void NewChat()
     {
-        if (AgenticChatService.IsAnswering)
-        {
-            await AgenticChatService.CancelAsync();
-        }
-
-        await AgenticChatService.ResetAsync();
+        ChatSelection.Select(null);
         if (!IsOnChatPage())
         {
             NavigationManager.NavigateTo("/chat");
@@ -255,6 +252,7 @@
         _disposed = true;
         TimerEvents.TimerFired -= OnTimerFired;
         ChatToolbar.Changed -= OnChatToolbarChanged;
+        ChatSelection.Changed -= OnChatToolbarChanged;
         return ValueTask.CompletedTask;
     }
 }

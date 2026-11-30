@@ -193,7 +193,7 @@
             }
             @if (showTrace)
             {
-                <div class="@(showSessionState ? "agentic-chat-trace agentic-chat-trace--split" : "agentic-chat-trace")"><HarnessTraceInspector OnClose="CloseTrace" /></div>
+                <div class="@(showSessionState ? "agentic-chat-trace agentic-chat-trace--split" : "agentic-chat-trace")"><HarnessTraceInspector TraceSession="TraceSession" CaptureStore="CaptureStore" OnClose="CloseTrace" /></div>
             }
             </div>
         </MudDrawer>
@@ -431,6 +431,9 @@
 
     [Parameter]
     public bool HasHarnessTrace { get; set; }
+
+    [Parameter] public HarnessTraceSession TraceSession { get; set; } = null!;
+    [Parameter] public ContextCaptureStore CaptureStore { get; set; } = null!;
 
     [Parameter]
     public bool AllowMessageDeletion { get; set; }

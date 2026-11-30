@@ -34,10 +34,14 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     protected IDialogService DialogService { get; set; } = null!;
 
     [Inject]
-    protected IAgenticChatViewModelService ChatViewModelService { get; set; } = null!;
+    protected ChatManager ChatManager { get; set; } = null!;
 
     [Inject]
-    protected IChatEngineSessionService ChatService { get; set; } = null!;
+    protected ChatSelection ChatSelection { get; set; } = null!;
+
+    protected ManagedChatSession? SelectedSession { get; private set; }
+    protected UnifiedAgentRuntimeChatSessionService ChatService => SelectedSession!.Runtime;
+    protected AgenticChatViewModelService ChatViewModelService => SelectedSession!.View;
 
     [Inject]
     protected IAgentTemplateService AgentService { get; set; } = null!;
@@ -49,9 +53,6 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     protected ISnackbar Snackbar { get; set; } = null!;
 
     [Inject]
-    protected IMcpUserInteractionService McpUserInteractionService { get; set; } = null!;
-
-    [Inject]
     protected ILoggerFactory LoggerFactory { get; set; } = null!;
 
     protected ILogger Logger => _logger ??= LoggerFactory.CreateLogger(GetType());
@@ -61,7 +62,9 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     private Func<AppChatMessageViewModel, Task>? _messageAddedHandler;
     private Func<AppChatMessageViewModel, MessageUpdateOptions, Task>? _messageUpdatedHandler;
     private Action? _sessionStateChangedHandler;
-    private IDisposable? elicitationHandlerRegistration;
+    private CancellationTokenSource? observerLifetime;
+    private bool disposed;
+    private Guid? showingElicitation;
 
     protected virtual bool CanSendMessages => true;
 
@@ -86,28 +89,94 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
 
         await OnBeforeInitialLoadAsync();
 
-        elicitationHandlerRegistration = McpUserInteractionService.RegisterElicitationHandler(
-            McpInteractionScope.Chat,
-            HandleElicitationAsync);
-
+        _renderDebouncer = new StreamingDebouncer(UpdateIntervalMs, () => InvokeAsync(StateHasChanged));
+        ChatSelection.Changed += OnSelectionChanged;
+        AttachSelectedSession();
         await LoadAgentsAsync();
         await LoadUserSettingsAsync();
 
-        ChatService.AnsweringStateChanged += OnAnsweringStateChanged;
-        ChatViewModelService.ChatReset += OnChatReset;
-        _renderDebouncer = new StreamingDebouncer(UpdateIntervalMs, () => InvokeAsync(StateHasChanged));
-        _messageAddedHandler = message => InvokeAsync(() => OnMessageAddedAsync(message));
-        _messageUpdatedHandler = (message, options) => InvokeAsync(() => OnMessageUpdatedAsync(message, options));
-        ChatViewModelService.MessageAdded += _messageAddedHandler;
-        ChatViewModelService.MessageUpdated += _messageUpdatedHandler;
-        _sessionStateChangedHandler = () => _ = InvokeAsync(StateHasChanged);
-        ChatViewModelService.SessionStateChanged += _sessionStateChangedHandler;
-
-        chatStarted = ChatService.HasActiveSession;
-        isLLMAnswering = ChatService.IsAnswering;
-
         isLoadingInitialData = false;
         StateHasChanged();
+    }
+
+    protected void AttachSelectedSession()
+    {
+        if (disposed || ReferenceEquals(SelectedSession, ChatSelection.Current))
+            return;
+
+        DetachSession();
+        SelectedSession = ChatSelection.Current;
+        chatStarted = SelectedSession?.Runtime.HasActiveSession == true;
+        isLLMAnswering = SelectedSession?.Runtime.IsAnswering == true;
+        if (SelectedSession is not { } session) return;
+
+        observerLifetime = new CancellationTokenSource();
+        _messageAddedHandler = message => InvokeAsync(() =>
+            ReferenceEquals(SelectedSession, session) && !disposed ? OnMessageAddedAsync(message) : Task.CompletedTask);
+        _messageUpdatedHandler = (message, options) => InvokeAsync(() =>
+            ReferenceEquals(SelectedSession, session) && !disposed ? OnMessageUpdatedAsync(message, options) : Task.CompletedTask);
+        _sessionStateChangedHandler = () => _ = InvokeAsync(() =>
+        {
+            if (ReferenceEquals(SelectedSession, session) && !disposed) StateHasChanged();
+        });
+        session.View.AnsweringStateChanged += OnAnsweringStateChanged;
+        session.View.MessageAdded += _messageAddedHandler;
+        session.View.MessageUpdated += _messageUpdatedHandler;
+        session.View.SessionStateChanged += _sessionStateChangedHandler;
+        session.Elicitation.Changed += OnElicitationChanged;
+        OnElicitationChanged();
+    }
+
+    private void OnSelectionChanged() => _ = InvokeAsync(async () =>
+    {
+        if (disposed || ReferenceEquals(SelectedSession, ChatSelection.Current)) return;
+        AttachSelectedSession();
+        await OnChatResetCoreAsync();
+        StateHasChanged();
+    });
+
+    private void DetachSession()
+    {
+        if (SelectedSession is { } session)
+        {
+            session.View.AnsweringStateChanged -= OnAnsweringStateChanged;
+            session.View.MessageAdded -= _messageAddedHandler;
+            session.View.MessageUpdated -= _messageUpdatedHandler;
+            session.View.SessionStateChanged -= _sessionStateChangedHandler;
+            session.Elicitation.Changed -= OnElicitationChanged;
+        }
+        SelectedSession = null;
+        showingElicitation = null;
+        observerLifetime?.Cancel();
+        observerLifetime?.Dispose();
+        observerLifetime = null;
+    }
+
+    private void OnElicitationChanged() => _ = InvokeAsync(ShowPendingElicitationAsync);
+
+    private async Task ShowPendingElicitationAsync()
+    {
+        if (disposed || SelectedSession is not { } session || observerLifetime is null || showingElicitation is not null)
+            return;
+        var pending = session.Elicitation.Pending.FirstOrDefault();
+        if (pending is null) return;
+        showingElicitation = pending.Id;
+        using var token = CancellationTokenSource.CreateLinkedTokenSource(observerLifetime.Token, pending.CancellationToken);
+        try
+        {
+            var response = await HandleElicitationAsync(pending.Prompt, token.Token);
+            if (!token.IsCancellationRequested && ReferenceEquals(SelectedSession, session))
+                session.Elicitation.Respond(pending.Id, response);
+        }
+        finally
+        {
+            if (showingElicitation == pending.Id)
+            {
+                showingElicitation = null;
+                if (session.Elicitation.Pending.Any(request => request.Id != pending.Id))
+                    OnElicitationChanged();
+            }
+        }
     }
 
     protected override async Task OnParametersSetAsync()
@@ -117,8 +186,12 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
 
     protected virtual void OnAnsweringStateChanged(bool answering)
     {
-        isLLMAnswering = answering;
-        _ = InvokeAsync(StateHasChanged);
+        _ = InvokeAsync(() =>
+        {
+            if (disposed) return;
+            isLLMAnswering = SelectedSession?.Runtime.IsAnswering == true;
+            StateHasChanged();
+        });
     }
 
     protected virtual async Task OnMessageAddedAsync(AppChatMessageViewModel message)
@@ -130,22 +203,15 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     protected virtual Task OnMessageUpdatedAsync(AppChatMessageViewModel message, MessageUpdateOptions options) =>
         _renderDebouncer.TriggerAsync(options);
 
-    protected virtual void OnChatReset()
-    {
-        chatStarted = ChatService.HasActiveSession;
-        _ = InvokeAsync(async () =>
-        {
-            await OnChatResetCoreAsync();
-            StateHasChanged();
-        });
-    }
-
     protected async Task SendChatMessageAsync((string text, IReadOnlyList<AppChatMessageFile> files) messageData)
     {
         if (string.IsNullOrWhiteSpace(messageData.text) || isLLMAnswering || !CanSendMessages)
             return;
 
-        await ChatService.SendAsync(messageData.text.Trim(), messageData.files);
+        if (SelectedSession is not { } session) return;
+        var result = await ChatManager.SendAsync(session.Id, messageData.text.Trim(), messageData.files);
+        if (!disposed && result == ChatSendResult.Busy)
+            Snackbar.Add("Chat is already running.", Severity.Warning);
         await ScrollToBottomAsync();
     }
 
@@ -174,7 +240,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         chatSessionView?.ScrollToBottomAsync() ?? Task.CompletedTask;
 
     protected Task Cancel() =>
-        ChatService.CancelAsync();
+        SelectedSession is { } session ? ChatManager.CancelAsync(session.Id) : Task.CompletedTask;
 
     protected async Task SetAgentModeAsync(string mode)
     {
@@ -220,7 +286,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     {
         try
         {
-            await ChatService.RespondToToolApprovalAsync(decision);
+            if (SelectedSession is not { } session) return;
+            await ChatManager.RespondToToolApprovalAsync(session.Id, decision);
             await ScrollToBottomAsync();
         }
         catch (Exception ex)
@@ -280,7 +347,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
                 _ = InvokeAsync(() => dialog.Close(DialogResult.Ok(McpElicitationResponse.Cancel)));
             });
 
-            var result = await dialog.Result;
+            var result = await dialog.Result.WaitAsync(cancellationToken);
             if (result?.Canceled != false)
             {
                 Logger.LogInformation(
@@ -316,15 +383,9 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
 
     public virtual ValueTask DisposeAsync()
     {
-        ChatService.AnsweringStateChanged -= OnAnsweringStateChanged;
-        ChatViewModelService.ChatReset -= OnChatReset;
-        if (_messageAddedHandler is not null)
-            ChatViewModelService.MessageAdded -= _messageAddedHandler;
-        if (_messageUpdatedHandler is not null)
-            ChatViewModelService.MessageUpdated -= _messageUpdatedHandler;
-        if (_sessionStateChangedHandler is not null)
-            ChatViewModelService.SessionStateChanged -= _sessionStateChangedHandler;
-        elicitationHandlerRegistration?.Dispose();
+        disposed = true;
+        ChatSelection.Changed -= OnSelectionChanged;
+        DetachSession();
         return ValueTask.CompletedTask;
     }
 }
