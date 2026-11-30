@@ -111,10 +111,18 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         if (SelectedSession is not { } session) return;
 
         observerLifetime = new CancellationTokenSource();
-        _messageAddedHandler = message => InvokeAsync(() =>
-            ReferenceEquals(SelectedSession, session) && !disposed ? OnMessageAddedAsync(message) : Task.CompletedTask);
-        _messageUpdatedHandler = (message, options) => InvokeAsync(() =>
-            ReferenceEquals(SelectedSession, session) && !disposed ? OnMessageUpdatedAsync(message, options) : Task.CompletedTask);
+        _messageAddedHandler = message =>
+        {
+            _ = DispatchObserverAsync(() => ReferenceEquals(SelectedSession, session) && !disposed
+                ? OnMessageAddedAsync(message) : Task.CompletedTask);
+            return Task.CompletedTask;
+        };
+        _messageUpdatedHandler = (message, options) =>
+        {
+            _ = DispatchObserverAsync(() => ReferenceEquals(SelectedSession, session) && !disposed
+                ? OnMessageUpdatedAsync(message, options) : Task.CompletedTask);
+            return Task.CompletedTask;
+        };
         _sessionStateChangedHandler = () => _ = InvokeAsync(() =>
         {
             if (ReferenceEquals(SelectedSession, session) && !disposed) StateHasChanged();
@@ -127,7 +135,14 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         OnElicitationChanged();
     }
 
-    private void OnSelectionChanged() => _ = InvokeAsync(async () =>
+    private async Task DispatchObserverAsync(Func<Task> callback)
+    {
+        if (disposed) return;
+        try { await InvokeAsync(callback); }
+        catch (Exception ex) { Logger.LogDebug(ex, "Chat UI observer disconnected."); }
+    }
+
+    private void OnSelectionChanged() => _ = DispatchObserverAsync(async () =>
     {
         if (disposed || ReferenceEquals(SelectedSession, ChatSelection.Current)) return;
         AttachSelectedSession();
@@ -152,7 +167,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         observerLifetime = null;
     }
 
-    private void OnElicitationChanged() => _ = InvokeAsync(ShowPendingElicitationAsync);
+    private void OnElicitationChanged() => _ = DispatchObserverAsync(ShowPendingElicitationAsync);
 
     private async Task ShowPendingElicitationAsync()
     {

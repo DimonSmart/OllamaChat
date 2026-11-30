@@ -86,7 +86,7 @@ else
 
 @if (Selected is { } selected)
 {
-    <ContextInvocationDetails Invocation="@selected" CallNumber="@CallNumber(selected)" OnShowTrace="OnShowTrace" />
+    <ContextInvocationDetails Store="Store" Invocation="@selected" CallNumber="@CallNumber(selected)" OnShowTrace="OnShowTrace" />
 }
 
 @code {
