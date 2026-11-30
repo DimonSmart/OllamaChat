@@ -131,6 +131,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         session.View.MessageAdded += _messageAddedHandler;
         session.View.MessageUpdated += _messageUpdatedHandler;
         session.View.SessionStateChanged += _sessionStateChangedHandler;
+        session.Runtime.PersistenceFailed += OnPersistenceFailed;
         session.Elicitation.Changed += OnElicitationChanged;
         if (session.Elicitation.Pending.Count != 0) OnElicitationChanged();
     }
@@ -158,6 +159,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
             session.View.MessageAdded -= _messageAddedHandler;
             session.View.MessageUpdated -= _messageUpdatedHandler;
             session.View.SessionStateChanged -= _sessionStateChangedHandler;
+            session.Runtime.PersistenceFailed -= OnPersistenceFailed;
             session.Elicitation.Changed -= OnElicitationChanged;
         }
         SelectedSession = null;
@@ -166,6 +168,12 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         observerLifetime?.Dispose();
         observerLifetime = null;
     }
+
+    private void OnPersistenceFailed() => _ = DispatchObserverAsync(() =>
+    {
+        if (!disposed) Snackbar.Add("Could not save chat. Check the saved chat storage.", Severity.Warning);
+        return Task.CompletedTask;
+    });
 
     private void OnElicitationChanged() => _ = DispatchObserverAsync(ShowPendingElicitationAsync);
 
@@ -201,11 +209,14 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
 
     protected virtual void OnAnsweringStateChanged(bool answering)
     {
-        _ = InvokeAsync(() =>
+        _ = DispatchObserverAsync(() =>
         {
-            if (disposed) return;
-            isLLMAnswering = SelectedSession?.Runtime.IsAnswering == true;
-            StateHasChanged();
+            if (!disposed)
+            {
+                isLLMAnswering = SelectedSession?.Runtime.IsAnswering == true;
+                StateHasChanged();
+            }
+            return Task.CompletedTask;
         });
     }
 
@@ -227,7 +238,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         var result = await ChatManager.SendAsync(session.Id, messageData.text.Trim(), messageData.files);
         if (!disposed && result == ChatSendResult.Busy)
             Snackbar.Add("Chat is already running.", Severity.Warning);
-        await ScrollToBottomAsync();
+        if (!disposed && ReferenceEquals(SelectedSession, session)) await ScrollToBottomAsync();
     }
 
     protected async Task<bool> SteerChatMessageAsync(string text, Guid runId)

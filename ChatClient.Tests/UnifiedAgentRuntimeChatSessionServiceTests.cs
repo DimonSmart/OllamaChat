@@ -1453,6 +1453,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         {
             Id = templateId,
             AgentName = "Test Agent",
+            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             Content = "Answer deterministically.",
             Temperature = 0.35,
             RepeatPenalty = 1.15,

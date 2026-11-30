@@ -25,9 +25,11 @@ public sealed class ManagedChatSession
     internal object Gate { get; } = new();
     internal Task? Operation { get; set; }
     internal CancellationTokenSource? OperationCancellation { get; set; }
+    internal Task? OperationCancellationSignal { get; set; }
     internal Task? Cancellation { get; set; }
     internal Task? Closing { get; set; }
     public Guid Id => Runtime.Id;
+    public bool IsClosing { get { lock (Gate) return Closing is not null; } }
     public UnifiedAgentRuntimeChatSessionService Runtime { get; }
     public AgenticChatViewModelService View { get; }
     public ChatElicitationMailbox Elicitation { get; }
@@ -48,7 +50,7 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
     private bool stopping;
     private Task? shutdown;
 
-    public event Action<Guid>? SessionClosed;
+    public event Action<ManagedChatSession>? SessionClosed;
 
     public IReadOnlyList<ManagedChatSession> GetSessions()
     {
@@ -74,12 +76,25 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(stopping, this);
-            if (sessions.TryGetValue(id, out var existing)) return Task.FromResult(existing);
+            if (sessions.TryGetValue(id, out var existing))
+            {
+                lock (existing.Gate)
+                    return existing.Closing is { } closing
+                        ? ReopenAfterCloseAsync(closing, id, initialize, cancellationToken)
+                        : Task.FromResult(existing);
+            }
             if (initializing.TryGetValue(id, out var pending)) return pending;
             var task = Task.Run(() => InitializeAsync(id, initialize, cancellationToken));
             initializing.Add(id, task);
             return task;
         }
+    }
+
+    private async Task<ManagedChatSession> ReopenAfterCloseAsync(Task closing, Guid id,
+        Func<ManagedChatSession, CancellationToken, Task> initialize, CancellationToken cancellationToken)
+    {
+        await closing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await OpenAsync(id, initialize, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<ManagedChatSession> InitializeAsync(Guid id,
@@ -169,11 +184,15 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
                 try { await run(linked.Token).ConfigureAwait(false); }
                 finally
                 {
+                    Task? signal;
                     lock (session.Gate)
                     {
                         session.OperationCancellation = null;
-                        linked.Dispose();
+                        signal = session.OperationCancellationSignal;
+                        session.OperationCancellationSignal = null;
                     }
+                    try { if (signal is not null) await signal.ConfigureAwait(false); }
+                    finally { linked.Dispose(); }
                 }
             });
             return session.Operation;
@@ -187,7 +206,8 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
         {
             if (session.Closing is not null) return session.Closing;
             if (session.Cancellation is { IsCompleted: false }) return session.Cancellation;
-            var signal = session.OperationCancellation?.CancelAsync() ?? Task.CompletedTask;
+            var signal = session.OperationCancellationSignal =
+                session.OperationCancellation?.CancelAsync() ?? Task.CompletedTask;
             var operation = session.Operation;
             return session.Cancellation = Task.Run(async () =>
             {
@@ -236,8 +256,8 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
                 session.Lifetime.Dispose();
                 lock (gate) sessions.Remove(session.Id);
                 if (SessionClosed is { } handlers)
-                    foreach (Action<Guid> handler in handlers.GetInvocationList())
-                        try { handler(session.Id); }
+                    foreach (Action<ManagedChatSession> handler in handlers.GetInvocationList())
+                        try { handler(session); }
                         catch (Exception ex) { logger.LogDebug(ex, "Chat close observer failed."); }
             }
         }

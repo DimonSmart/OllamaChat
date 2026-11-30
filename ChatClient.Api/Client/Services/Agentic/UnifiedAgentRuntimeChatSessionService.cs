@@ -1873,12 +1873,12 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
     private async Task CheckpointCurrentAsync()
     {
-        if (_savedChatPersistenceSuppressed || savedChatService is null || chatTitleGenerator is null || RequiresReset || PendingToolApproval is not null || _parameters?.RuntimeReference is null ||
-            _chat.Messages.Any(static message => message.IsStreaming) || !await savedChatService.IsAutoSaveEnabledAsync())
-            return;
-
         try
         {
+            if (_savedChatPersistenceSuppressed || savedChatService is null || chatTitleGenerator is null || RequiresReset || PendingToolApproval is not null || _parameters?.RuntimeReference is null ||
+                _chat.Messages.Any(static message => message.IsStreaming) || !await savedChatService.IsAutoSaveEnabledAsync())
+                return;
+
             var handle = _savedChat;
             var existing = handle is { }
                 ? await savedChatService.GetAsync(handle.StorageRoot, handle.Id)
