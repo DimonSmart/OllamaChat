@@ -15,6 +15,10 @@
         </MudStack>
     </DialogContent>
     <DialogActions>
+        @if (OnDefer.HasDelegate)
+        {
+            <MudButton Size="Size.Small" Disabled="isSubmitting" OnClick="OnDefer">Later</MudButton>
+        }
         <MudButton Color="Color.Error" Size="Size.Small" Disabled="isSubmitting" OnClick="@(() => SubmitAsync(ToolApprovalDecision.Deny))">Deny</MudButton>
         <MudButton Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small" Disabled="isSubmitting" OnClick="@(() => SubmitAsync(ToolApprovalDecision.ApproveOnce))">Approve once</MudButton>
         @if (Request.SessionScope != ToolApprovalSessionScope.None)
@@ -32,6 +36,8 @@
     [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
     [Parameter, EditorRequired] public ToolApprovalRequestViewModel Request { get; set; } = default!;
     [Parameter, EditorRequired] public EventCallback<ToolApprovalDecision> OnDecision { get; set; }
+
+    [Parameter] public EventCallback OnDefer { get; set; }
 
     private bool isSubmitting;
 

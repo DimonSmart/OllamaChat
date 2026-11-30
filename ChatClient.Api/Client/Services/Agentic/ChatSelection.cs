@@ -1,12 +1,18 @@
 namespace ChatClient.Api.Client.Services.Agentic;
 
-// The existing single-chat UI selects one session; selection is not runtime ownership.
+// UI selection is independent of runtime ownership.
 public sealed class ChatSelection
 {
     private readonly object gate = new();
     private ManagedChatSession? current;
 
-    public ChatSelection(ChatManager manager) => manager.SessionClosed += OnSessionClosed;
+    private readonly ChatManager manager;
+
+    public ChatSelection(ChatManager manager)
+    {
+        this.manager = manager;
+        manager.SessionClosed += OnSessionClosed;
+    }
 
     public ManagedChatSession? Current { get { lock (gate) return current; } }
     public event Action? Changed;
@@ -16,7 +22,7 @@ public sealed class ChatSelection
         lock (gate)
         {
             if (!ReferenceEquals(current, session)) return;
-            current = null;
+            current = manager.GetSessions().FirstOrDefault(candidate => !candidate.IsClosing);
         }
         Notify();
     }

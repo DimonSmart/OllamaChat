@@ -102,7 +102,7 @@
     private async Task RenameAsync()
     {
         if (_renaming is null) return;
-        try { await SavedChatService.RenameAsync(_renaming.Id, _renameTitle); _renaming = null; await ReloadAsync(); }
+        try { await SavedChatService.RenameAsync(_renaming.Id, _renameTitle); ChatManager.UpdateSavedTitle(_renaming.Id, _renameTitle); _renaming = null; await ReloadAsync(); }
         catch { Snackbar.Add("Could not rename saved chat.", Severity.Error); }
     }
 

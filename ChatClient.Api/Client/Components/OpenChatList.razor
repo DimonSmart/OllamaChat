@@ -1,0 +1,104 @@
+@using ChatClient.Api.Client.Services.Agentic
+@using Microsoft.JSInterop
+@using MudBlazor
+@implements IAsyncDisposable
+@inject ChatManager Manager
+@inject ChatSelection Selection
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<aside class="open-chat-list" aria-label="Open chats">
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+               StartIcon="@Icons.Material.Filled.Add" Disabled="Launching" OnClick="NewChat">New chat</MudButton>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">OPEN CHATS</MudText>
+    @if (rows.Length == 0)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">No open chats</MudText>
+    }
+    @foreach (var row in rows)
+    {
+        <div @key="row.Session.Id" class="@(ReferenceEquals(Selected, row.Session) ? "open-chat-row selected" : "open-chat-row")">
+            <button type="button" class="open-chat-select" title="@row.Title" aria-current="@(ReferenceEquals(Selected, row.Session) ? "true" : "false")"
+                    disabled="@(Launching || row.Status == OpenChatStatus.Closing)" @onclick="() => Selection.Select(row.Session)">
+                <span class="open-chat-title">@row.Title</span>
+                <span class="@StatusClass(row.Status)">@StatusText(row.Status)</span>
+            </button>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Close chat"
+                           aria-label="@($"Close {row.Title}")" Disabled="@(Launching || row.Status == OpenChatStatus.Closing)"
+                           OnClick="@(() => CloseAsync(row.Session))" />
+        </div>
+    }
+</aside>
+
+@code {
+    [Parameter] public ManagedChatSession? Selected { get; set; }
+    [Parameter] public bool Launching { get; set; }
+
+    private sealed record Row(ManagedChatSession Session, string Title, OpenChatStatus Status);
+    private Row[] rows = [];
+    private readonly CancellationTokenSource lifetime = new();
+    private Task? observer;
+
+    protected override void OnInitialized() => Refresh();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) observer = ObserveAsync(lifetime.Token);
+    }
+
+    private void NewChat() => Selection.Select(null);
+
+    private bool Refresh()
+    {
+        var next = Manager.GetSessions().Select(session => new Row(session, session.Title, session.Status)).ToArray();
+        if (rows.SequenceEqual(next)) return false;
+        rows = next;
+        return true;
+    }
+
+    private async Task ObserveAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(350));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+                await InvokeAsync(() => { if (!token.IsCancellationRequested && Refresh()) StateHasChanged(); });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task CloseAsync(ManagedChatSession session)
+    {
+        try
+        {
+            if (session.RequiresCloseConfirmation &&
+                !await JS.InvokeAsync<bool>("confirm", "Close this chat and stop its current work? Saved history will be retained."))
+                return;
+            if (ReferenceEquals(Manager.GetSession(session.Id), session))
+                await Manager.CloseAsync(session.Id);
+            Refresh();
+        }
+        catch (Exception ex) { Snackbar.Add($"Could not close chat: {ex.Message}", Severity.Error); }
+    }
+
+    private static string StatusText(OpenChatStatus status) => status switch
+    {
+        OpenChatStatus.WaitingForUser => "Action required",
+        _ => status.ToString()
+    };
+
+    private static string StatusClass(OpenChatStatus status) => status switch
+    {
+        OpenChatStatus.Error => "open-chat-status mud-error-text",
+        OpenChatStatus.WaitingForUser => "open-chat-status mud-warning-text",
+        OpenChatStatus.Running => "open-chat-status mud-primary-text",
+        _ => "open-chat-status mud-text-secondary"
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        await lifetime.CancelAsync();
+        if (observer is not null) await observer;
+        lifetime.Dispose();
+    }
+}

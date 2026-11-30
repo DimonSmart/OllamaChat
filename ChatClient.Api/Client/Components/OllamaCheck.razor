@@ -27,11 +27,13 @@ else
 @code {
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
+    [Parameter] public bool SkipCheck { get; set; }
     private bool isChecking = true;
 
     protected override async Task OnInitializedAsync()
     {
-        await CheckServerStatus();
+        if (SkipCheck) isChecking = false;
+        else await CheckServerStatus();
     }
 
     private async Task CheckServerStatus()

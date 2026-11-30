@@ -65,6 +65,13 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     private CancellationTokenSource? observerLifetime;
     private bool disposed;
     private Guid? showingElicitation;
+    private Guid? deferredElicitation;
+    protected bool HasPendingElicitation => SelectedSession?.Elicitation.Pending.Count > 0;
+    protected Task ReviewElicitationAsync()
+    {
+        deferredElicitation = null;
+        return ShowPendingElicitationAsync();
+    }
 
     protected virtual bool CanSendMessages => true;
 
@@ -164,6 +171,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         }
         SelectedSession = null;
         showingElicitation = null;
+        deferredElicitation = null;
         observerLifetime?.Cancel();
         observerLifetime?.Dispose();
         observerLifetime = null;
@@ -175,21 +183,28 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         return Task.CompletedTask;
     });
 
-    private void OnElicitationChanged() => _ = DispatchObserverAsync(ShowPendingElicitationAsync);
+    private void OnElicitationChanged() => _ = DispatchObserverAsync(async () =>
+    {
+        StateHasChanged();
+        await ShowPendingElicitationAsync();
+    });
 
     private async Task ShowPendingElicitationAsync()
     {
         if (disposed || SelectedSession is not { } session || observerLifetime is null || showingElicitation is not null)
             return;
         var pending = session.Elicitation.Pending.FirstOrDefault();
-        if (pending is null) return;
+        if (pending is null || pending.Id == deferredElicitation) return;
         showingElicitation = pending.Id;
         using var token = CancellationTokenSource.CreateLinkedTokenSource(observerLifetime.Token, pending.CancellationToken);
         try
         {
             var response = await HandleElicitationAsync(pending.Prompt, token.Token);
-            if (response is not null && !token.IsCancellationRequested && ReferenceEquals(SelectedSession, session))
-                session.Elicitation.Respond(pending.Id, response);
+            if (!token.IsCancellationRequested && ReferenceEquals(SelectedSession, session))
+            {
+                if (response is not null) session.Elicitation.Respond(pending.Id, response);
+                else deferredElicitation = pending.Id;
+            }
         }
         finally
         {
@@ -229,23 +244,21 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     protected virtual Task OnMessageUpdatedAsync(AppChatMessageViewModel message, MessageUpdateOptions options) =>
         _renderDebouncer.TriggerAsync(options);
 
-    protected async Task SendChatMessageAsync((string text, IReadOnlyList<AppChatMessageFile> files) messageData)
+    protected async Task SendChatMessageAsync(ManagedChatSession session, (string text, IReadOnlyList<AppChatMessageFile> files) messageData)
     {
-        if (string.IsNullOrWhiteSpace(messageData.text) || isLLMAnswering || !CanSendMessages)
+        if (string.IsNullOrWhiteSpace(messageData.text) || session.IsClosing || !session.Runtime.HasActiveSession)
             return;
-
-        if (SelectedSession is not { } session) return;
         var result = await ChatManager.SendAsync(session.Id, messageData.text.Trim(), messageData.files);
         if (!disposed && result == ChatSendResult.Busy)
             Snackbar.Add("Chat is already running.", Severity.Warning);
         if (!disposed && ReferenceEquals(SelectedSession, session)) await ScrollToBottomAsync();
     }
 
-    protected async Task<bool> SteerChatMessageAsync(string text, Guid runId)
+    protected async Task<bool> SteerChatMessageAsync(ManagedChatSession session, string text, Guid runId)
     {
         try
         {
-            var result = await ChatService.SubmitSteeringAsync(text, runId, Guid.NewGuid());
+            var result = await session.Runtime.SubmitSteeringAsync(text, runId, Guid.NewGuid());
             if (!result.Accepted)
             {
                 Snackbar.Add(result.Error ?? "Steering was not accepted.", Severity.Warning);
@@ -265,14 +278,13 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     protected Task ScrollToBottomAsync() =>
         chatSessionView?.ScrollToBottomAsync() ?? Task.CompletedTask;
 
-    protected Task Cancel() =>
-        SelectedSession is { } session ? ChatManager.CancelAsync(session.Id) : Task.CompletedTask;
+    protected Task Cancel(ManagedChatSession session) => ChatManager.CancelAsync(session.Id);
 
-    protected async Task SetAgentModeAsync(string mode)
+    protected async Task SetAgentModeAsync(ManagedChatSession session, string mode)
     {
         try
         {
-            await ChatService.SetAgentModeAsync(mode);
+            await session.Runtime.SetAgentModeAsync(mode);
         }
         catch (Exception ex)
         {
@@ -280,39 +292,39 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         }
     }
 
-    protected async Task SetFileAccessWorkspaceAsync(string workspace)
+    protected async Task SetFileAccessWorkspaceAsync(ManagedChatSession session, string workspace)
     {
         try
-        { await ChatService.SetFileAccessWorkspaceAsync(workspace); }
+        { await session.Runtime.SetFileAccessWorkspaceAsync(workspace); }
         catch (Exception ex) { Snackbar.Add($"Could not change workspace: {ex.Message}", Severity.Error); }
     }
 
-    protected async Task ViewFileMemoryAsync(string name)
+    protected async Task ViewFileMemoryAsync(ManagedChatSession session, string name)
     {
         try
         {
-            var content = await ChatService.ReadFileMemoryAsync(name);
+            var content = await session.Runtime.ReadFileMemoryAsync(name);
             if (content is not null)
                 await JSRuntime.InvokeVoidAsync("alert", $"File Memory — {name}\n\n{content}");
         }
         catch (Exception ex) { Snackbar.Add($"Could not read file memory: {ex.Message}", Severity.Error); }
     }
 
-    protected async Task ClearFileMemoryAsync()
+    protected async Task ClearFileMemoryAsync(ManagedChatSession session)
     {
         var confirmed = await JSRuntime.InvokeAsync<bool>("confirm", "Delete all File Memory entries for the current session?");
         if (!confirmed)
             return;
         try
-        { await ChatService.ClearFileMemoryAsync(); }
+        { await session.Runtime.ClearFileMemoryAsync(); }
         catch (Exception ex) { Snackbar.Add($"Could not clear file memory: {ex.Message}", Severity.Error); }
     }
 
-    protected async Task RespondToToolApprovalAsync(ToolApprovalDecision decision)
+    protected async Task RespondToToolApprovalAsync(ManagedChatSession session, ToolApprovalDecision decision)
     {
         try
         {
-            if (SelectedSession is not { } session) return;
+            if (session.IsClosing || !ReferenceEquals(SelectedSession, session)) return;
             await ChatManager.RespondToToolApprovalAsync(session.Id, decision);
             await ScrollToBottomAsync();
         }
@@ -322,9 +334,9 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         }
     }
 
-    protected Task CopyChatAsync(ChatFormat format)
+    protected Task CopyChatAsync(ManagedChatSession session, ChatFormat format)
     {
-        var text = ChatTranscriptFormatter.Format(ChatViewModelService.Messages, format);
+        var text = ChatTranscriptFormatter.Format(session.View.Messages, format);
         return JSRuntime.InvokeVoidAsync("copyText", text).AsTask();
     }
 
@@ -338,7 +350,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
 
             var parameters = new DialogParameters
             {
-                ["Prompt"] = prompt
+                ["Prompt"] = prompt,
+                ["AllowDefer"] = true
             };
             var options = new DialogOptions
             {
@@ -383,6 +396,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
                 return McpElicitationResponse.Cancel;
             }
 
+            if (result.Data is string marker && marker == "defer") return null;
             var response = result.Data as McpElicitationResponse ?? McpElicitationResponse.Cancel;
             Logger.LogInformation(
                 "Elicitation dialog completed in {Context}. Server: {ServerName}. Action: {Action}.",
