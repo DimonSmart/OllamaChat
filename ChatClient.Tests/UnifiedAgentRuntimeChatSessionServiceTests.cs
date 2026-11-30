@@ -1467,7 +1467,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Equal("cancel", (await pending).Action);
         Assert.False(b.Runtime.HasActiveSession);
         Assert.Empty(manager.GetSessions());
-        Assert.Throws<ObjectDisposedException>(() => manager.CreateAsync(bFixture.Request, token));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => manager.CreateAsync(bFixture.Request, token));
     }
 
     private static ServiceProvider CreateManagerProvider(params (ChatSessionIdentity Identity, DirectFixture Fixture)[] fixtures)
