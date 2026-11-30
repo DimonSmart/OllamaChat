@@ -1372,6 +1372,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
 
         await manager.CancelAsync(a.Id);
         await runA;
+        selection.Select(a);
         await manager.CloseAsync(a.Id);
         Assert.Null(manager.GetSession(a.Id));
         Assert.True(b.IsBusy);
@@ -1429,6 +1430,10 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Equal("Saved", restored.Title);
         manager.UpdateSavedTitle(restored.Id, "Renamed");
         Assert.Equal("Renamed", restored.Title);
+        manager.UpdateSavedTitle(restored.Id, "  Trimmed  ");
+        Assert.Equal("Trimmed", restored.Title);
+        manager.UpdateSavedTitle(restored.Id, " ");
+        Assert.Equal("New chat", restored.Title);
         Assert.Contains(restored.View.Messages, m => m.RawContent == "saved question");
         Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(restored.Id, "next question", cancellationToken: token));
         Assert.Contains(restoredFixture.ChatClient.Requests[^1].Messages, m => m.Text == "saved question");

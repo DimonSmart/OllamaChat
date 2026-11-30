@@ -37,11 +37,19 @@ public sealed class ManagedChatSession
     internal Task? Closing { get; set; }
     public Guid Id => Runtime.Id;
     public ChatDraft Draft { get; } = new();
+    private string? generatedTitle;
     public string? SavedTitle { get; internal set; }
-    public string Title => !string.IsNullOrWhiteSpace(SavedTitle) ? SavedTitle :
-        View.Messages.FirstOrDefault(message => message.Role == AppChatRole.User) is { } first
-            ? new FirstMessageChatTitleGenerator().Generate(first.RawContent)
-            : Runtime.Agents.FirstOrDefault()?.AgentName ?? "New chat";
+    public string Title
+    {
+        get
+        {
+            if (SavedTitle is { Length: > 0 } savedTitle) return savedTitle;
+            if (generatedTitle is not null) return generatedTitle;
+            if (View.Messages.FirstOrDefault(message => message.Role == AppChatRole.User) is { } first)
+                return generatedTitle = new FirstMessageChatTitleGenerator().Generate(first.RawContent);
+            return Runtime.Agents.FirstOrDefault()?.AgentName ?? "New chat";
+        }
+    }
     public OpenChatStatus Status => IsClosing ? OpenChatStatus.Closing :
         Runtime.RequiresReset ? OpenChatStatus.Error :
         Runtime.PendingToolApproval is not null || Elicitation.Pending.Count != 0 ? OpenChatStatus.WaitingForUser :
@@ -82,7 +90,7 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
 
     public void UpdateSavedTitle(Guid id, string title)
     {
-        if (GetSession(id) is { } session) session.SavedTitle = title;
+        if (GetSession(id) is { } session) session.SavedTitle = string.IsNullOrWhiteSpace(title) ? "New chat" : title.Trim();
     }
 
     public Task<ManagedChatSession> CreateAsync(ChatEngineSessionStartRequest request,

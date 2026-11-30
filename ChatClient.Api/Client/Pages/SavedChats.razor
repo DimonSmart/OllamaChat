@@ -133,6 +133,16 @@
         await InvokeAsync(StateHasChanged);
         try
         {
+            if (ChatManager.GetSession(id) is { IsClosing: false } existing)
+            {
+                ChatSelection.Select(existing);
+                if (ReferenceEquals(ChatSelection.Current, existing))
+                {
+                    Navigation.NavigateTo("/chat");
+                    return;
+                }
+            }
+
             var chat = await SavedChatService.GetAsync(id) ?? throw new InvalidOperationException("Saved chat file is invalid.");
             Logger.LogInformation("Saved chat loaded. ChatId={ChatId}, ElapsedMs={ElapsedMs}", id, Stopwatch.GetElapsedTime(openStartedAt).TotalMilliseconds);
             var progress = new Progress<ChatSessionRestoreProgress>(value =>

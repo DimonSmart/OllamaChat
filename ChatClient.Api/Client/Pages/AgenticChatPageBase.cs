@@ -265,7 +265,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
                 return false;
             }
 
-            await ScrollToBottomAsync();
+            if (!disposed && ReferenceEquals(SelectedSession, session)) await ScrollToBottomAsync();
             return true;
         }
         catch (Exception ex)
@@ -326,7 +326,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         {
             if (session.IsClosing || !ReferenceEquals(SelectedSession, session)) return;
             await ChatManager.RespondToToolApprovalAsync(session.Id, decision);
-            await ScrollToBottomAsync();
+            if (!disposed && ReferenceEquals(SelectedSession, session)) await ScrollToBottomAsync();
         }
         catch (Exception ex)
         {

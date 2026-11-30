@@ -207,7 +207,13 @@
     }
     else if (SelectedSession is { } session)
     {
-        <MudText Typo="Typo.subtitle2" Class="chat-current-title">@session.Title</MudText>
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="chat-current-title">
+            <MudText Typo="Typo.subtitle2">@session.Title</MudText>
+            @if (session.Runtime.ActiveSession?.Model is { } model)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary" title="Current session model">@model.ModelName</MudText>
+            }
+        </MudStack>
         @if (HasPendingElicitation)
         {
             <MudButton Size="Size.Small" Color="Color.Primary" OnClick="ReviewElicitationAsync">Review MCP input</MudButton>

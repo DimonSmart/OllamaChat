@@ -584,9 +584,9 @@
         }
     }
 
-    private async Task RespondToToolApprovalAsync(ToolApprovalDecision decision)
+    private async Task RespondToToolApprovalAsync(string requestId, ToolApprovalDecision decision)
     {
-        if (disposed || isRespondingToToolApproval)
+        if (disposed || isRespondingToToolApproval || PendingToolApproval?.RequestId != requestId)
             return;
 
         isRespondingToToolApproval = true;
@@ -624,7 +624,7 @@
             var parameters = new DialogParameters<ToolApprovalDialog>
             {
                 { dialog => dialog.Request, request },
-                { dialog => dialog.OnDecision, EventCallback.Factory.Create<ToolApprovalDecision>(this, RespondToToolApprovalAsync) },
+                { dialog => dialog.OnDecision, EventCallback.Factory.Create<ToolApprovalDecision>(this, decision => RespondToToolApprovalAsync(request.RequestId, decision)) },
                 { dialog => dialog.OnDefer, EventCallback.Factory.Create(this, DeferToolApproval) }
             };
             var dialog = await DialogService.ShowAsync<ToolApprovalDialog>(
