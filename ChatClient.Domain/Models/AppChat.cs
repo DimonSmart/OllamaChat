@@ -25,9 +25,9 @@ public class AppChat
         }
     }
 
-    public void Reset()
+    public void Reset(Guid? id = null)
     {
-        Id = Guid.NewGuid();
+        Id = id ?? Guid.NewGuid();
         ClearTranscript();
         _agentsById.Clear();
         InitialModel = null;
