@@ -1,3 +1,4 @@
+using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Domain.Models;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -12,6 +13,7 @@ public sealed class BuiltInMcpConnectionFactory(IServiceScopeFactory scopeFactor
         IBuiltInMcpServerDescriptor definition,
         McpServerSessionBinding? binding,
         McpClientOptions clientOptions,
+        Guid? callerChatId,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -21,6 +23,7 @@ public sealed class BuiltInMcpConnectionFactory(IServiceScopeFactory scopeFactor
         {
             var services = scope.ServiceProvider;
             services.GetRequiredService<McpServerSessionContext>().SetBinding(binding);
+            services.GetRequiredService<ChatSessionIdentity>().Id = callerChatId;
             var options = new McpServerOptions
             {
                 ServerInfo = new Implementation { Name = definition.Name, Version = "1.0.0" },

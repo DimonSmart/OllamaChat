@@ -74,6 +74,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
     private bool _savedChatPersistenceSuppressed;
     private bool _persistenceHealthy = true;
 
+    internal string? InitialTitle { get; set; }
+
     public event Action<bool>? AnsweringStateChanged;
     public event Action? ChatReset;
     public event Func<IAppChatMessage, Task>? MessageAdded;
@@ -639,15 +641,24 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         string text,
         IReadOnlyList<AppChatMessageFile>? files = null,
         CancellationToken cancellationToken = default) =>
-        await RunAsync(text, files ?? [], includeUserMessage: true, cancellationToken);
+        await RunAsync(text, files ?? [], includeUserMessage: true, null, null, cancellationToken);
+
+    internal Task SendFromChatAsync(
+        string text,
+        Guid sourceChatId,
+        string sourceChatTitle,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(text, [], includeUserMessage: true, sourceChatId, sourceChatTitle, cancellationToken);
 
     public Task RunOnStartAsync(CancellationToken cancellationToken = default) =>
-        RunAsync(null, [], includeUserMessage: false, cancellationToken);
+        RunAsync(null, [], includeUserMessage: false, null, null, cancellationToken);
 
     private async Task RunAsync(
         string? text,
         IReadOnlyList<AppChatMessageFile> files,
         bool includeUserMessage,
+        Guid? sourceChatId,
+        string? sourceChatTitle,
         CancellationToken cancellationToken)
     {
         if (_parameters is null)
@@ -709,7 +720,14 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
             if (includeUserMessage)
             {
-                var userMessage = new AppChatMessage(text!, DateTime.Now, AppChatRole.User, files: files);
+                var userMessage = new AppChatMessage(
+                    text!,
+                    DateTime.Now,
+                    AppChatRole.User,
+                    files: files,
+                    agentId: sourceChatId is Guid originId ? $"chat:{originId:D}" : null,
+                    agentName: sourceChatId is null ? null :
+                        (string.IsNullOrWhiteSpace(sourceChatTitle) ? "Another chat" : sourceChatTitle.Trim()));
                 await AddMessageAsync(userMessage);
             }
             _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -1899,8 +1917,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 Id = Id,
                 CreatedAtUtc = existing?.CreatedAtUtc ?? now,
                 UpdatedAtUtc = now,
-                Title = existing?.Title ?? chatTitleGenerator.Generate(firstUserMessage),
-                IsTitleManual = existing?.IsTitleManual ?? false,
+                Title = existing?.Title ?? InitialTitle ?? chatTitleGenerator.Generate(firstUserMessage),
+                IsTitleManual = existing?.IsTitleManual ?? !string.IsNullOrWhiteSpace(InitialTitle),
                 Launch = new SavedChatLaunchSnapshot
                 {
                     RuntimeReference = new SavedChatRuntimeReference(_parameters.RuntimeReference.Kind.ToString(), _parameters.RuntimeReference.Id),

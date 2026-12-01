@@ -141,6 +141,7 @@ public class McpClientService(
                 builtInDefinition,
                 binding,
                 CreateClientOptions(builtInDefinition),
+                chatIdentity?.Id,
                 cancellationToken);
         }
 

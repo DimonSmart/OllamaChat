@@ -31,6 +31,7 @@ public sealed class ManagedChatSession
     internal CancellationTokenSource Lifetime { get; } = new();
     internal object Gate { get; } = new();
     internal Task? Operation { get; set; }
+    internal ManagedChatRun? ActiveRun { get; set; }
     internal CancellationTokenSource? OperationCancellation { get; set; }
     internal Task? OperationCancellationSignal { get; set; }
     internal Task? Cancellation { get; set; }
@@ -67,7 +68,7 @@ public sealed class ManagedChatSession
     }
 }
 
-public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatManager> logger) : IHostedService, IAsyncDisposable
+public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatManager> logger) : IHostedService, IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly Dictionary<Guid, ManagedChatSession> sessions = [];
@@ -94,8 +95,14 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
     }
 
     public Task<ManagedChatSession> CreateAsync(ChatEngineSessionStartRequest request,
-        CancellationToken cancellationToken = default, IProgress<ChatSessionStartProgress>? progress = null)
-        => OpenAsync(Guid.NewGuid(), (session, token) => session.Runtime.StartAsync(request, token, progress), cancellationToken);
+        CancellationToken cancellationToken = default, IProgress<ChatSessionStartProgress>? progress = null,
+        string? title = null)
+        => OpenAsync(Guid.NewGuid(), async (session, token) =>
+        {
+            session.SavedTitle = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+            session.Runtime.InitialTitle = session.SavedTitle;
+            await session.Runtime.StartAsync(request, token, progress);
+        }, cancellationToken);
 
     public Task<ManagedChatSession> RestoreAsync(SavedChatDocument chat,
         CancellationToken cancellationToken = default, IProgress<ChatSessionRestoreProgress>? progress = null)
@@ -119,6 +126,8 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
                         : Task.FromResult(existing);
             }
             if (initializing.TryGetValue(id, out var pending)) return pending;
+            if (sessions.Count + initializing.Count >= MaximumOpenChats)
+                throw new ChatManagementException("ChatLimit", $"No more than {MaximumOpenChats} chats can be open at once.");
             var task = Task.Run(() => InitializeAsync(id, initialize, cancellationToken));
             initializing.Add(id, task);
             return task;
@@ -198,40 +207,65 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
         {
             ObjectDisposedException.ThrowIf(session.Closing is not null, session);
             if (session.Operation is { IsCompleted: false })
+            {
+                session.ActiveRun?.MarkRunning();
                 return session.Runtime.RespondToToolApprovalAsync(decision, session.Lifetime.Token);
-            return RunAsync(session, token => session.Runtime.RespondToToolApprovalAsync(decision, token), default, allowApproval: true);
+            }
+
+            var managedRun = session.ActiveRun;
+            var operation = RunAsync(
+                session,
+                token => session.Runtime.RespondToToolApprovalAsync(decision, token),
+                default,
+                allowApproval: true,
+                allowManagedRun: managedRun is not null);
+            if (managedRun is not null)
+            {
+                managedRun.MarkRunning();
+                _ = ObserveRunOperationAsync(managedRun, session, operation);
+            }
+            return operation;
         }
     }
 
     private static Task RunAsync(ManagedChatSession session, Func<CancellationToken, Task> run,
-        CancellationToken cancellationToken, bool allowApproval = false)
+        CancellationToken cancellationToken, bool allowApproval = false, bool allowManagedRun = false)
     {
         lock (session.Gate)
+            return StartOperationLocked(session, run, cancellationToken, allowApproval, allowManagedRun);
+    }
+
+    private static Task StartOperationLocked(
+        ManagedChatSession session,
+        Func<CancellationToken, Task> run,
+        CancellationToken cancellationToken,
+        bool allowApproval = false,
+        bool allowManagedRun = false)
+    {
+        ObjectDisposedException.ThrowIf(session.Closing is not null, session);
+        if (session.Operation is { IsCompleted: false } || session.Cancellation is { IsCompleted: false } ||
+            (!allowApproval && session.Runtime.PendingToolApproval is not null) ||
+            (!allowManagedRun && session.ActiveRun is not null))
+            throw new ChatSessionBusyException();
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(session.Lifetime.Token, cancellationToken);
+        session.OperationCancellation = linked;
+        session.Operation = Task.Run(async () =>
         {
-            ObjectDisposedException.ThrowIf(session.Closing is not null, session);
-            if (session.Operation is { IsCompleted: false } || session.Cancellation is { IsCompleted: false } ||
-                (!allowApproval && session.Runtime.PendingToolApproval is not null))
-                throw new ChatSessionBusyException();
-            var linked = CancellationTokenSource.CreateLinkedTokenSource(session.Lifetime.Token, cancellationToken);
-            session.OperationCancellation = linked;
-            session.Operation = Task.Run(async () =>
+            try { await run(linked.Token).ConfigureAwait(false); }
+            finally
             {
-                try { await run(linked.Token).ConfigureAwait(false); }
-                finally
+                Task? signal;
+                lock (session.Gate)
                 {
-                    Task? signal;
-                    lock (session.Gate)
-                    {
-                        session.OperationCancellation = null;
-                        signal = session.OperationCancellationSignal;
-                        session.OperationCancellationSignal = null;
-                    }
-                    try { if (signal is not null) await signal.ConfigureAwait(false); }
-                    finally { linked.Dispose(); }
+                    session.OperationCancellation = null;
+                    signal = session.OperationCancellationSignal;
+                    session.OperationCancellationSignal = null;
                 }
-            });
-            return session.Operation;
-        }
+                try { if (signal is not null) await signal.ConfigureAwait(false); }
+                finally { linked.Dispose(); }
+            }
+        });
+        return session.Operation;
     }
 
     public Task CancelAsync(Guid id)
@@ -241,6 +275,7 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
         {
             if (session.Closing is not null) return session.Closing;
             if (session.Cancellation is { IsCompleted: false }) return session.Cancellation;
+            session.ActiveRun?.RequestCancellation();
             session.Elicitation.CancelPending();
             var signal = session.OperationCancellationSignal =
                 session.OperationCancellation?.CancelAsync() ?? Task.CompletedTask;
@@ -271,6 +306,7 @@ public sealed class ChatManager(IServiceScopeFactory scopeFactory, ILogger<ChatM
     {
         try
         {
+            session.ActiveRun?.RequestCancellation();
             session.Elicitation.Dispose();
             try { await session.Lifetime.CancelAsync(); }
             catch (Exception ex) { logger.LogDebug(ex, "Chat lifetime cancellation callback failed."); }
