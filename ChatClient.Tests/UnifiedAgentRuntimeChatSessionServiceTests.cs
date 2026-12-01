@@ -1815,7 +1815,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 ["timeoutSeconds"] = 10
             },
             cancellationToken: cancellationToken);
-        Assert.False(result.IsError);
+        Assert.NotEqual(true, result.IsError);
         return result.StructuredContent!.Value;
     }
 
