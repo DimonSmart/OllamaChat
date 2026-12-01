@@ -251,20 +251,27 @@ public sealed partial class ChatManager
             return new ManagedChatWaitResult(current, false);
 
         AddWaitEdge(callerChatId, run.ChatId);
+        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        var waitDuration = TimeSpan.FromSeconds(timeout);
         try
         {
-            using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                timeoutCts.Token);
-            try
+            while (true)
             {
-                await run.Completion.Task.WaitAsync(linked.Token).ConfigureAwait(false);
-                return new ManagedChatWaitResult(SnapshotRun(run), false);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
-            {
-                return new ManagedChatWaitResult(SnapshotRun(run), true);
+                cancellationToken.ThrowIfCancellationRequested();
+                current = SnapshotRun(run);
+                if (ManagedChatRun.IsTerminal(current.Status) ||
+                    current.Status == ManagedChatRunStatus.WaitingForUser)
+                    return new ManagedChatWaitResult(current, false);
+
+                var remaining = waitDuration - System.Diagnostics.Stopwatch.GetElapsedTime(startedAt);
+                if (remaining <= TimeSpan.Zero)
+                    return new ManagedChatWaitResult(current, true);
+
+                await Task.Delay(
+                    remaining < TimeSpan.FromMilliseconds(100)
+                        ? remaining
+                        : TimeSpan.FromMilliseconds(100),
+                    cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -294,20 +301,34 @@ public sealed partial class ChatManager
         if (callerChatId == targetChatId)
             throw new ChatManagementException("SelfOperation", "A chat cannot close itself through Chat Management.");
 
-        var session = GetSession(targetChatId)
-            ?? throw new ChatManagementException("ChatNotFound", "The requested chat is not open.");
-        lock (session.Gate)
+        Task closing;
+        lock (gate)
         {
-            if (session.ActiveRun is not null ||
-                session.Operation is { IsCompleted: false } ||
-                session.Cancellation is { IsCompleted: false } ||
-                session.Runtime.IsAnswering ||
-                session.Runtime.PendingToolApproval is not null ||
-                session.Elicitation.Pending.Count != 0)
-                throw new ChatManagementException("Busy", "Stop the chat's current run before closing it.");
+            if (!sessions.TryGetValue(targetChatId, out var session))
+                throw new ChatManagementException("ChatNotFound", "The requested chat is not open.");
+
+            lock (session.Gate)
+            {
+                if (session.Closing is not null)
+                {
+                    closing = session.Closing;
+                }
+                else
+                {
+                    if (session.ActiveRun is not null ||
+                        session.Operation is { IsCompleted: false } ||
+                        session.Cancellation is { IsCompleted: false } ||
+                        session.Runtime.IsAnswering ||
+                        session.Runtime.PendingToolApproval is not null ||
+                        session.Elicitation.Pending.Count != 0)
+                        throw new ChatManagementException("Busy", "Stop the chat's current run before closing it.");
+
+                    closing = session.Closing = Task.Run(() => CloseCoreAsync(session));
+                }
+            }
         }
 
-        await CloseAsync(targetChatId).ConfigureAwait(false);
+        await closing.ConfigureAwait(false);
     }
 
     private ManagedChatRun GetRunRequired(Guid runId)
