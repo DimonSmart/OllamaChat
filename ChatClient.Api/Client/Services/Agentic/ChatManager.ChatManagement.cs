@@ -40,8 +40,6 @@ public sealed record ManagedChatSnapshot(
     OpenChatStatus Status,
     ManagedChatRunStatus? RunStatus = null);
 
-public sealed record ChatLaunchDefaults(string? WorkspacePath, Guid? SandboxProfileId);
-
 public sealed class ChatManagementException(string code, string message) : InvalidOperationException(message)
 {
     public string Code { get; } = code;
@@ -135,14 +133,6 @@ public sealed partial class ChatManager
     private readonly Dictionary<Guid, ManagedChatRun> managedRuns = [];
     private readonly Queue<Guid> terminalManagedRuns = [];
     private readonly Dictionary<Guid, Dictionary<Guid, int>> waitEdges = [];
-
-    public ChatLaunchDefaults? GetLaunchDefaults(Guid chatId)
-    {
-        var active = GetSession(chatId)?.Runtime.ActiveSession;
-        return active is null
-            ? null
-            : new ChatLaunchDefaults(active.Overrides.WorkspacePath, active.Overrides.SandboxProfileId);
-    }
 
     public ManagedChatSnapshot? GetManagedChatSnapshot(Guid chatId)
     {
@@ -295,10 +285,7 @@ public sealed partial class ChatManager
 
         run.RequestCancellation();
         await CancelAsync(run.ChatId).ConfigureAwait(false);
-        if (GetSession(run.ChatId) is { } session)
-            CompleteManagedRun(run, session, ManagedChatRunStatus.Canceled, null, null);
-        else
-            run.Complete(ManagedChatRunStatus.Canceled, null, null);
+        CompleteManagedRun(run, GetSession(run.ChatId), ManagedChatRunStatus.Canceled, null, null);
         return SnapshotRun(run);
     }
 
@@ -395,7 +382,7 @@ public sealed partial class ChatManager
 
     private void CompleteManagedRun(
         ManagedChatRun run,
-        ManagedChatSession session,
+        ManagedChatSession? session,
         ManagedChatRunStatus status,
         string? result,
         string? error)
@@ -403,10 +390,13 @@ public sealed partial class ChatManager
         if (!run.Complete(status, result, error))
             return;
 
-        lock (session.Gate)
+        if (session is not null)
         {
-            if (ReferenceEquals(session.ActiveRun, run))
-                session.ActiveRun = null;
+            lock (session.Gate)
+            {
+                if (ReferenceEquals(session.ActiveRun, run))
+                    session.ActiveRun = null;
+            }
         }
 
         lock (managedRunsGate)
