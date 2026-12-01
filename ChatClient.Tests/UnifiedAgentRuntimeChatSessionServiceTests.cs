@@ -1531,7 +1531,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Contains("wait_for_response", toolNames);
 
         var agents = await client.CallToolAsync("list_agents", cancellationToken: token);
-        Assert.False(agents.IsError);
+        Assert.False(agents.IsError, agents.StructuredContent?.ToString());
         var agent = Assert.Single(agents.StructuredContent!.Value.GetProperty("agents").EnumerateArray());
         Assert.Equal(templateId.ToString("D"), agent.GetProperty("agentId").GetString());
 
@@ -1798,7 +1798,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 ["title"] = title
             },
             cancellationToken: cancellationToken);
-        Assert.False(result.IsError);
+        Assert.False(result.IsError, result.StructuredContent?.ToString());
         return result.StructuredContent!.Value.GetProperty("chatId").GetGuid();
     }
 
