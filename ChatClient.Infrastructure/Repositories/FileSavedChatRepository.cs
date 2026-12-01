@@ -142,7 +142,10 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
                 SavedChatRuntimeReference? reference = launch.TryGetProperty("runtimeReference", out var runtime)
                     ? runtime.Deserialize<SavedChatRuntimeReference>(JsonOptions)
                     : null;
-                items.Add(new SavedChatSummary(id, titleValue.GetString() ?? "New chat", agentNameValue.GetString()!, updatedValue.GetDateTime(), created, reference));
+                Guid? parentChatId = root.TryGetProperty("parentChatId", out var parentValue) && parentValue.TryGetGuid(out var parentId)
+                    ? parentId
+                    : null;
+                items.Add(new SavedChatSummary(id, titleValue.GetString() ?? "New chat", agentNameValue.GetString()!, updatedValue.GetDateTime(), created, reference, parentChatId));
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             { logger.LogWarning(ex, "Skipping unreadable saved chat file {Path}.", path); }
