@@ -86,8 +86,8 @@ public sealed class BuiltInChatManagementMcpServerTools
         ChatSessionIdentity identity,
         [Description("Saved agent id from list_agents.")] string agentId,
         [Description("Optional display title for the new chat.")] string? title = null,
-        [Description("Optional workspace path. When omitted, the calling chat workspace is inherited if the target agent needs one.")] string? workspacePath = null,
-        [Description("Optional sandbox profile id. When omitted, the calling chat sandbox profile is inherited if the target agent needs one.")] string? sandboxProfileId = null,
+        [Description("Workspace path when the target agent requires one.")] string? workspacePath = null,
+        [Description("Sandbox profile id when the target agent requires one.")] string? sandboxProfileId = null,
         CancellationToken cancellationToken = default) =>
         SafeAsync(async () =>
         {
@@ -104,17 +104,16 @@ public sealed class BuiltInChatManagementMcpServerTools
                 requestedSandbox = parsedSandbox;
             }
 
-            var callerDefaults = manager.GetLaunchDefaults(callerId);
             var overrides = new AgentSessionOverrides
             {
                 McpServerBindings = descriptor.LaunchCapabilities.SupportsMcpBindingOverrides
                     ? descriptor.DefaultMcpServerBindings.Select(static binding => binding.Clone()).ToArray()
                     : null,
-                WorkspacePath = descriptor.LaunchCapabilities.SupportsWorkspace
-                    ? (string.IsNullOrWhiteSpace(workspacePath) ? callerDefaults?.WorkspacePath : workspacePath.Trim())
+                WorkspacePath = descriptor.LaunchCapabilities.SupportsWorkspace && !string.IsNullOrWhiteSpace(workspacePath)
+                    ? workspacePath.Trim()
                     : null,
                 SandboxProfileId = descriptor.LaunchCapabilities.SupportsSandboxProfile
-                    ? requestedSandbox ?? callerDefaults?.SandboxProfileId
+                    ? requestedSandbox
                     : null
             }.Snapshot();
 
