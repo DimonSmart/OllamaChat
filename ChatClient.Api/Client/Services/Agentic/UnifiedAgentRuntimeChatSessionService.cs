@@ -1386,7 +1386,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 traceRun?.Dispose();
                 traceRun = null;
                 var usage = harnessTraceSession?.GetUsage(messageId, runUsageAggregator);
-                var final = streamingBridge.Complete(stream, stream.Content, null, usage);
+                var final = streamingBridge.Complete(stream, stream.Content, usage: usage);
                 ReplaceMessage(stream, final);
                 await NotifyAsync(MessageUpdated, final, true);
                 _activeStreamsByRuntimeMessageId.Remove(messageId);
@@ -1982,33 +1982,41 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
     private void Notify(Action? handlers)
     {
-        if (handlers is null) return;
+        if (handlers is null)
+            return;
         foreach (Action handler in handlers.GetInvocationList())
-            try { handler(); }
+            try
+            { handler(); }
             catch (Exception ex) { logger.LogWarning(ex, "Chat observer failed."); }
     }
 
     private void Notify<T>(Action<T>? handlers, T value)
     {
-        if (handlers is null) return;
+        if (handlers is null)
+            return;
         foreach (Action<T> handler in handlers.GetInvocationList())
-            try { handler(value); }
+            try
+            { handler(value); }
             catch (Exception ex) { logger.LogWarning(ex, "Chat observer failed."); }
     }
 
     private async Task NotifyAsync<T>(Func<T, Task>? handlers, T value)
     {
-        if (handlers is null) return;
+        if (handlers is null)
+            return;
         foreach (Func<T, Task> handler in handlers.GetInvocationList())
-            try { await handler(value); }
+            try
+            { await handler(value); }
             catch (Exception ex) { logger.LogWarning(ex, "Chat observer failed."); }
     }
 
     private async Task NotifyAsync<T>(Func<T, bool, Task>? handlers, T value, bool force)
     {
-        if (handlers is null) return;
+        if (handlers is null)
+            return;
         foreach (Func<T, bool, Task> handler in handlers.GetInvocationList())
-            try { await handler(value, force); }
+            try
+            { await handler(value, force); }
             catch (Exception ex) { logger.LogWarning(ex, "Chat observer failed."); }
     }
 

@@ -8,11 +8,13 @@ public interface IChatEngineStreamingBridge
 
     void Append(StreamingAppChatMessage message, string content);
 
-    AppChatMessage Complete(StreamingAppChatMessage message, string? statistics = null);
+    AppChatMessage Complete(StreamingAppChatMessage message);
 
-    AppChatMessage Complete(StreamingAppChatMessage message, string finalContent, string? statistics = null);
-
-    AppChatMessage Complete(StreamingAppChatMessage message, string finalContent, string? statistics, ChatRunUsage? usage);
+    AppChatMessage Complete(
+        StreamingAppChatMessage message,
+        string finalContent,
+        string? statistics = null,
+        ChatRunUsage? usage = null);
 
     AppChatMessage Cancel(StreamingAppChatMessage message);
 }

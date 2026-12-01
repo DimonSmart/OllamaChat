@@ -16,17 +16,14 @@ public sealed class AgenticChatEngineStreamingBridge : IChatEngineStreamingBridg
         message.ApproximateTokenCount++;
     }
 
-    public AppChatMessage Complete(StreamingAppChatMessage message, string? statistics = null)
-    {
-        return Complete(message, message.Content, statistics, null);
-    }
+    public AppChatMessage Complete(StreamingAppChatMessage message) =>
+        Complete(message, message.Content);
 
-    public AppChatMessage Complete(StreamingAppChatMessage message, string finalContent, string? statistics = null)
-    {
-        return Complete(message, finalContent, statistics, null);
-    }
-
-    public AppChatMessage Complete(StreamingAppChatMessage message, string finalContent, string? statistics, ChatRunUsage? usage)
+    public AppChatMessage Complete(
+        StreamingAppChatMessage message,
+        string finalContent,
+        string? statistics = null,
+        ChatRunUsage? usage = null)
     {
         if (!string.IsNullOrEmpty(statistics))
         {
