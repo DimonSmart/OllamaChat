@@ -7,6 +7,7 @@ public sealed class SavedChatDocument
     public const int CurrentFormatVersion = 3;
     [JsonPropertyName("formatVersion")] public int FormatVersion { get; set; } = CurrentFormatVersion;
     [JsonPropertyName("id")] public Guid Id { get; set; }
+    [JsonPropertyName("parentChatId")] public Guid? ParentChatId { get; set; }
     [JsonPropertyName("title")] public string Title { get; set; } = string.Empty;
     [JsonPropertyName("isTitleManual")] public bool IsTitleManual { get; set; }
     [JsonPropertyName("createdAtUtc")] public DateTime CreatedAtUtc { get; set; }
@@ -41,4 +42,4 @@ public sealed class SavedChatNativeSession
     [JsonPropertyName("snapshot")] public string SnapshotJson { get; set; } = string.Empty;
 }
 
-public sealed record SavedChatSummary(Guid Id, string Title, string AgentName, DateTime UpdatedAtUtc, DateTime CreatedAtUtc, SavedChatRuntimeReference? RuntimeReference);
+public sealed record SavedChatSummary(Guid Id, string Title, string AgentName, DateTime UpdatedAtUtc, DateTime CreatedAtUtc, SavedChatRuntimeReference? RuntimeReference, Guid? ParentChatId = null);

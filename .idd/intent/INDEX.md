@@ -43,3 +43,4 @@ Git history is the source for deleted or previous document versions.
 | IDD-0033 | Spec | Interactive Steering | Direct Harness agent in-run user instructions | — |
 | IDD-0035 | Spec | Multi-chat interface | Concurrent open sessions and session selection | — |
 | IDD-0036 | Spec | Chat Management MCP | Agent-managed concurrent chats through built-in MCP | ENG-0001 |
+| IDD-0037 | Spec | Chat hierarchy | Logical parent/child relationships and hierarchical open-chat UI | — |
