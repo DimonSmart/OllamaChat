@@ -1422,13 +1422,17 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var restoredFixture = CreateDirectFixture(sessionIdentity: restoredIdentity, fixedTemplateId: templateId, fixedServerId: serverId);
         await using var provider = CreateManagerProvider((identity, fixture), (restoredIdentity, restoredFixture));
         await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
-        var session = await manager.CreateAsync(fixture.Request, token);
+        var parentChatId = Guid.NewGuid();
+        var session = await manager.CreateAsync(fixture.Request, token, parentChatId: parentChatId);
+        Assert.Equal(parentChatId, session.ParentChatId);
         await manager.SendAsync(session.Id, "saved question", cancellationToken: token);
         var saved = Assert.IsType<SavedChatDocument>(checkpoint);
         Assert.Equal(session.Id, saved.Id);
+        Assert.Equal(parentChatId, saved.ParentChatId);
         await manager.CloseAsync(session.Id);
         var restored = await manager.RestoreAsync(saved, token);
         Assert.Equal(saved.Id, restored.Id);
+        Assert.Equal(parentChatId, restored.ParentChatId);
         Assert.Same(restored, await manager.RestoreAsync(saved, token));
         Assert.Equal("Saved", restored.Title);
         manager.UpdateSavedTitle(restored.Id, "Renamed");
@@ -1540,6 +1544,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Equal(3, manager.GetSessions().Count);
         Assert.Equal("Worker A", manager.GetSession(chatA)!.Title);
         Assert.Equal("Worker B", manager.GetSession(chatB)!.Title);
+        Assert.Equal(caller.Id, manager.GetSession(chatA)!.ParentChatId);
+        Assert.Equal(caller.Id, manager.GetSession(chatB)!.ParentChatId);
 
         fixtures[chatA].ChatClient.ResponsePrefix = "worker-a";
         fixtures[chatB].ChatClient.ResponsePrefix = "worker-b";
@@ -1599,10 +1605,37 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Single(
             chats.StructuredContent!.Value.GetProperty("chats").EnumerateArray(),
             item => item.GetProperty("isSelf").GetBoolean());
+        var listedA = Assert.Single(
+            chats.StructuredContent!.Value.GetProperty("chats").EnumerateArray(),
+            item => item.GetProperty("chatId").GetGuid() == chatA);
+        Assert.Equal(caller.Id, listedA.GetProperty("parentChatId").GetGuid());
+
+        var statusA = await client.CallToolAsync(
+            "get_chat_status",
+            new Dictionary<string, object?> { ["chatId"] = chatA.ToString("D") },
+            cancellationToken: token);
+        Assert.Equal(caller.Id, statusA.StructuredContent!.Value.GetProperty("parentChatId").GetGuid());
+
+        var childClient = await ConnectChatManagementAsync(manager.GetSession(chatA)!, token);
+        var grandchild = await CreateManagedChatAsync(childClient, templateId, "Grandchild", token);
+        Assert.Equal(chatA, manager.GetSession(grandchild)!.ParentChatId);
 
         await client.CallToolAsync(
             "close_chat",
             new Dictionary<string, object?> { ["chatId"] = chatA.ToString("D") },
+            cancellationToken: token);
+        Assert.Null(manager.GetSession(chatA));
+        Assert.Equal(chatA, manager.GetSession(grandchild)!.ParentChatId);
+
+        var orphanStatus = await client.CallToolAsync(
+            "get_chat_status",
+            new Dictionary<string, object?> { ["chatId"] = grandchild.ToString("D") },
+            cancellationToken: token);
+        Assert.Equal(chatA, orphanStatus.StructuredContent!.Value.GetProperty("parentChatId").GetGuid());
+
+        await client.CallToolAsync(
+            "close_chat",
+            new Dictionary<string, object?> { ["chatId"] = grandchild.ToString("D") },
             cancellationToken: token);
         await client.CallToolAsync(
             "close_chat",
