@@ -142,7 +142,9 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
                 SavedChatRuntimeReference? reference = launch.TryGetProperty("runtimeReference", out var runtime)
                     ? runtime.Deserialize<SavedChatRuntimeReference>(JsonOptions)
                     : null;
-                Guid? parentChatId = root.TryGetProperty("parentChatId", out var parentValue) && parentValue.TryGetGuid(out var parentId)
+                Guid? parentChatId = root.TryGetProperty("parentChatId", out var parentValue) &&
+                                     parentValue.ValueKind == JsonValueKind.String &&
+                                     parentValue.TryGetGuid(out var parentId)
                     ? parentId
                     : null;
                 items.Add(new SavedChatSummary(id, titleValue.GetString() ?? "New chat", agentNameValue.GetString()!, updatedValue.GetDateTime(), created, reference, parentChatId));
