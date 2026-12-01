@@ -275,7 +275,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
         {
             if (session.Closing is not null) return session.Closing;
             if (session.Cancellation is { IsCompleted: false }) return session.Cancellation;
-            session.ActiveRun?.RequestCancellation();
+            var managedRun = session.ActiveRun;
+            managedRun?.RequestCancellation();
             session.Elicitation.CancelPending();
             var signal = session.OperationCancellationSignal =
                 session.OperationCancellation?.CancelAsync() ?? Task.CompletedTask;
@@ -288,6 +289,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
                 if (operation is not null)
                     try { await operation.ConfigureAwait(false); }
                     catch (OperationCanceledException) { }
+                if (managedRun is not null)
+                    CompleteManagedRun(managedRun, session, ManagedChatRunStatus.Canceled, null, null);
             });
         }
     }
@@ -304,9 +307,15 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
 
     private async Task CloseCoreAsync(ManagedChatSession session)
     {
+        ManagedChatRun? managedRun;
+        lock (session.Gate)
+        {
+            managedRun = session.ActiveRun;
+            managedRun?.RequestCancellation();
+        }
+
         try
         {
-            session.ActiveRun?.RequestCancellation();
             session.Elicitation.Dispose();
             try { await session.Lifetime.CancelAsync(); }
             catch (Exception ex) { logger.LogDebug(ex, "Chat lifetime cancellation callback failed."); }
@@ -318,6 +327,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
             if (session.Operation is { } operation)
                 try { await operation; }
                 catch (Exception ex) { logger.LogDebug(ex, "Chat operation ended during close."); }
+            if (managedRun is not null)
+                CompleteManagedRun(managedRun, session, ManagedChatRunStatus.Canceled, null, null);
         }
         finally
         {
