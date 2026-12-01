@@ -1654,17 +1654,30 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Equal(ManagedChatRunStatus.Running, manager.GetManagedRunSnapshot(runA)!.Status);
         Assert.True(fixtures[chatA].ChatClient.ReleaseFirstCall.Task.IsCompleted == false);
 
-        var prompt = new McpElicitationPrompt("server", "form", "input", null, null, []);
-        var pending = manager.GetSession(chatA)!.Elicitation.RequestAsync(prompt, token);
-        var waiting = await coordinatorClient.CallToolAsync(
+        var activeWait = coordinatorClient.CallToolAsync(
             "wait_for_response",
             new Dictionary<string, object?> { ["runId"] = runA.ToString("D"), ["timeoutSeconds"] = 10 },
-            cancellationToken: token);
+            cancellationToken: token).AsTask();
+        await Task.Delay(150, token);
+        Assert.False(activeWait.IsCompleted);
+
+        var prompt = new McpElicitationPrompt("server", "form", "input", null, null, []);
+        var pending = manager.GetSession(chatA)!.Elicitation.RequestAsync(prompt, token);
+        var waiting = await activeWait.WaitAsync(TimeSpan.FromSeconds(2), token);
         Assert.Equal("WaitingForUser", waiting.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.False(waiting.StructuredContent!.Value.GetProperty("timedOut").GetBoolean());
         manager.GetSession(chatA)!.Elicitation.Respond(
             Assert.Single(manager.GetSession(chatA)!.Elicitation.Pending).Id,
             McpElicitationResponse.Cancel);
         Assert.Equal("cancel", (await pending).Action);
+
+        var busyClose = await coordinatorClient.CallToolAsync(
+            "close_chat",
+            new Dictionary<string, object?> { ["chatId"] = chatB.ToString("D") },
+            cancellationToken: token);
+        Assert.True(busyClose.IsError);
+        Assert.Equal("Busy", busyClose.StructuredContent!.Value.GetProperty("code").GetString());
+        Assert.NotNull(manager.GetSession(chatB));
 
         var selfSend = await coordinatorClient.CallToolAsync(
             "send_message",
