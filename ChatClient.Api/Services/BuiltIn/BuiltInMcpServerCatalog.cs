@@ -8,7 +8,8 @@ public static class BuiltInMcpServerCatalog
         BuiltInMathServerTools.Descriptor,
         BuiltInUserMemoryMcpServerTools.Descriptor,
         BuiltInTaskSessionMcpServerTools.Descriptor,
-        BuiltInMarkdownDocumentMcpServerTools.Descriptor
+        BuiltInMarkdownDocumentMcpServerTools.Descriptor,
+        BuiltInChatManagementMcpServerTools.Descriptor
     ];
 
     public static bool TryGetDefinition(string? key, out IBuiltInMcpServerDescriptor? definition)

@@ -1,0 +1,498 @@
+using ChatClient.Domain.Models;
+
+namespace ChatClient.Api.Client.Services.Agentic;
+
+public enum ManagedChatRunStatus
+{
+    Running,
+    WaitingForUser,
+    Completed,
+    Failed,
+    Canceled
+}
+
+public enum ChatRunStartStatus
+{
+    Accepted,
+    Busy,
+    NotFound
+}
+
+public sealed record ChatRunStartResult(ChatRunStartStatus Status, Guid? RunId = null);
+
+public sealed record ManagedChatRunSnapshot(
+    Guid RunId,
+    Guid ChatId,
+    ManagedChatRunStatus Status,
+    string? Result = null,
+    string? Error = null);
+
+public sealed record ManagedChatWaitResult(ManagedChatRunSnapshot Run, bool TimedOut);
+
+public sealed record ManagedChatMessageSnapshot(
+    string Role,
+    string Content,
+    string? Source = null);
+
+public sealed record ManagedChatSnapshot(
+    Guid ChatId,
+    string Title,
+    OpenChatStatus Status,
+    ManagedChatRunStatus? RunStatus = null);
+
+public sealed class ChatManagementException(string code, string message) : InvalidOperationException(message)
+{
+    public string Code { get; } = code;
+}
+
+internal sealed class ManagedChatRun
+{
+    private readonly object gate = new();
+    private ManagedChatRunStatus status = ManagedChatRunStatus.Running;
+    private string? result;
+    private string? error;
+    private bool cancelRequested;
+
+    public ManagedChatRun(Guid chatId, IReadOnlySet<Guid> baselineMessageIds)
+    {
+        RunId = Guid.NewGuid();
+        ChatId = chatId;
+        BaselineMessageIds = baselineMessageIds;
+    }
+
+    public Guid RunId { get; }
+    public Guid ChatId { get; }
+    public IReadOnlySet<Guid> BaselineMessageIds { get; }
+    public TaskCompletionSource<ManagedChatRunSnapshot> Completion { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public bool CancelRequested
+    {
+        get { lock (gate) return cancelRequested; }
+    }
+
+    public ManagedChatRunSnapshot Snapshot()
+    {
+        lock (gate)
+            return new ManagedChatRunSnapshot(RunId, ChatId, status, result, error);
+    }
+
+    public void MarkRunning()
+    {
+        lock (gate)
+        {
+            if (!IsTerminal(status))
+                status = ManagedChatRunStatus.Running;
+        }
+    }
+
+    public void MarkWaiting()
+    {
+        lock (gate)
+        {
+            if (!IsTerminal(status))
+                status = ManagedChatRunStatus.WaitingForUser;
+        }
+    }
+
+    public void RequestCancellation()
+    {
+        lock (gate) cancelRequested = true;
+    }
+
+    public bool Complete(ManagedChatRunStatus terminalStatus, string? finalResult, string? finalError)
+    {
+        ManagedChatRunSnapshot snapshot;
+        lock (gate)
+        {
+            if (IsTerminal(status))
+                return false;
+            status = terminalStatus;
+            result = finalResult;
+            error = finalError;
+            snapshot = new ManagedChatRunSnapshot(RunId, ChatId, status, result, error);
+        }
+
+        Completion.TrySetResult(snapshot);
+        return true;
+    }
+
+    public static bool IsTerminal(ManagedChatRunStatus value) =>
+        value is ManagedChatRunStatus.Completed or ManagedChatRunStatus.Failed or ManagedChatRunStatus.Canceled;
+}
+
+public sealed partial class ChatManager
+{
+    public const int MaximumOpenChats = 24;
+    public const int MaximumRetainedRuns = 128;
+    public const int MaximumWaitSeconds = 60;
+    public const int MaximumReturnedMessages = 20;
+    private const int MaximumReturnedMessageCharacters = 4000;
+
+    private readonly object managedRunsGate = new();
+    private readonly Dictionary<Guid, ManagedChatRun> managedRuns = [];
+    private readonly Queue<Guid> terminalManagedRuns = [];
+    private readonly Dictionary<Guid, Dictionary<Guid, int>> waitEdges = [];
+
+    public ManagedChatSnapshot? GetManagedChatSnapshot(Guid chatId)
+    {
+        var session = GetSession(chatId);
+        if (session is null)
+            return null;
+
+        var run = GetActiveRunSnapshot(chatId);
+        return new ManagedChatSnapshot(session.Id, session.Title, session.Status, run?.Status);
+    }
+
+    public ManagedChatRunSnapshot? GetActiveRunSnapshot(Guid chatId)
+    {
+        var session = GetSession(chatId);
+        if (session is null)
+            return null;
+        ManagedChatRun? run;
+        lock (session.Gate) run = session.ActiveRun;
+        return run is null ? null : SnapshotRun(run);
+    }
+
+    public IReadOnlyList<ManagedChatMessageSnapshot>? GetManagedChatMessages(Guid chatId, int limit)
+    {
+        var session = GetSession(chatId);
+        if (session is null)
+            return null;
+
+        var safeLimit = Math.Clamp(limit, 1, MaximumReturnedMessages);
+        return session.Runtime.Messages
+            .Where(static message => !message.IsStreaming)
+            .TakeLast(safeLimit)
+            .Select(static message => new ManagedChatMessageSnapshot(
+                message.Role.ToString(),
+                Truncate(message.Content),
+                message.Role == AppChatRole.User &&
+                message.AgentId?.StartsWith("chat:", StringComparison.OrdinalIgnoreCase) == true
+                    ? message.AgentName
+                    : message.Role == AppChatRole.Assistant
+                        ? message.AgentName
+                        : null))
+            .ToArray();
+    }
+
+    public ChatRunStartResult StartMessageRun(Guid callerChatId, Guid targetChatId, string message)
+    {
+        if (callerChatId == targetChatId)
+            throw new ChatManagementException("SelfOperation", "A chat cannot send a message to itself through Chat Management.");
+        if (string.IsNullOrWhiteSpace(message))
+            throw new ChatManagementException("MessageRequired", "Provide a non-empty message.");
+
+        var caller = GetSession(callerChatId)
+            ?? throw new ChatManagementException("CallerUnavailable", "The calling chat is no longer open.");
+        var target = GetSession(targetChatId);
+        if (target is null)
+            return new ChatRunStartResult(ChatRunStartStatus.NotFound);
+
+        var baseline = target.Runtime.Messages.Select(static item => item.Id).ToHashSet();
+        var run = new ManagedChatRun(targetChatId, baseline);
+        Task operation;
+        lock (target.Gate)
+        {
+            if (target.Closing is not null)
+                return new ChatRunStartResult(ChatRunStartStatus.NotFound);
+            if (target.ActiveRun is not null ||
+                target.Operation is { IsCompleted: false } ||
+                target.Cancellation is { IsCompleted: false } ||
+                target.Runtime.IsAnswering ||
+                target.Runtime.PendingToolApproval is not null)
+                return new ChatRunStartResult(ChatRunStartStatus.Busy);
+
+            target.ActiveRun = run;
+            try
+            {
+                operation = StartOperationLocked(
+                    target,
+                    token => target.Runtime.SendFromChatAsync(
+                        message.Trim(),
+                        callerChatId,
+                        caller.Title,
+                        token),
+                    default,
+                    allowManagedRun: true);
+            }
+            catch
+            {
+                target.ActiveRun = null;
+                throw;
+            }
+        }
+
+        RegisterRun(run);
+        _ = ObserveRunOperationAsync(run, target, operation);
+        return new ChatRunStartResult(ChatRunStartStatus.Accepted, run.RunId);
+    }
+
+    public ManagedChatRunSnapshot? GetManagedRunSnapshot(Guid runId)
+    {
+        ManagedChatRun? run;
+        lock (managedRunsGate) managedRuns.TryGetValue(runId, out run);
+        return run is null ? null : SnapshotRun(run);
+    }
+
+    public async Task<ManagedChatWaitResult> WaitForManagedRunAsync(
+        Guid callerChatId,
+        Guid runId,
+        int timeoutSeconds,
+        CancellationToken cancellationToken = default)
+    {
+        var run = GetRunRequired(runId);
+        EnsureNotSelf(callerChatId, run.ChatId, "wait for");
+        var timeout = Math.Clamp(timeoutSeconds, 0, MaximumWaitSeconds);
+        var current = SnapshotRun(run);
+        if (ManagedChatRun.IsTerminal(current.Status) ||
+            current.Status == ManagedChatRunStatus.WaitingForUser ||
+            timeout == 0)
+            return new ManagedChatWaitResult(current, false);
+
+        AddWaitEdge(callerChatId, run.ChatId);
+        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        var waitDuration = TimeSpan.FromSeconds(timeout);
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                current = SnapshotRun(run);
+                if (ManagedChatRun.IsTerminal(current.Status) ||
+                    current.Status == ManagedChatRunStatus.WaitingForUser)
+                    return new ManagedChatWaitResult(current, false);
+
+                var remaining = waitDuration - System.Diagnostics.Stopwatch.GetElapsedTime(startedAt);
+                if (remaining <= TimeSpan.Zero)
+                    return new ManagedChatWaitResult(current, true);
+
+                await Task.Delay(
+                    remaining < TimeSpan.FromMilliseconds(100)
+                        ? remaining
+                        : TimeSpan.FromMilliseconds(100),
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            RemoveWaitEdge(callerChatId, run.ChatId);
+        }
+    }
+
+    public async Task<ManagedChatRunSnapshot> CancelManagedRunAsync(
+        Guid callerChatId,
+        Guid runId)
+    {
+        var run = GetRunRequired(runId);
+        EnsureNotSelf(callerChatId, run.ChatId, "cancel");
+        var current = SnapshotRun(run);
+        if (ManagedChatRun.IsTerminal(current.Status))
+            return current;
+
+        run.RequestCancellation();
+        await CancelAsync(run.ChatId).ConfigureAwait(false);
+        CompleteManagedRun(run, GetSession(run.ChatId), ManagedChatRunStatus.Canceled, null, null);
+        return SnapshotRun(run);
+    }
+
+    public async Task CloseManagedChatAsync(Guid callerChatId, Guid targetChatId)
+    {
+        if (callerChatId == targetChatId)
+            throw new ChatManagementException("SelfOperation", "A chat cannot close itself through Chat Management.");
+
+        Task closing;
+        lock (gate)
+        {
+            if (!sessions.TryGetValue(targetChatId, out var session))
+                throw new ChatManagementException("ChatNotFound", "The requested chat is not open.");
+
+            lock (session.Gate)
+            {
+                if (session.Closing is not null)
+                {
+                    closing = session.Closing;
+                }
+                else
+                {
+                    if (session.ActiveRun is not null ||
+                        session.Operation is { IsCompleted: false } ||
+                        session.Cancellation is { IsCompleted: false } ||
+                        session.Runtime.IsAnswering ||
+                        session.Runtime.PendingToolApproval is not null ||
+                        session.Elicitation.Pending.Count != 0)
+                        throw new ChatManagementException("Busy", "Stop the chat's current run before closing it.");
+
+                    closing = session.Closing = Task.Run(() => CloseCoreAsync(session));
+                }
+            }
+        }
+
+        await closing.ConfigureAwait(false);
+    }
+
+    private ManagedChatRun GetRunRequired(Guid runId)
+    {
+        lock (managedRunsGate)
+            return managedRuns.TryGetValue(runId, out var run)
+                ? run
+                : throw new ChatManagementException("RunNotFound", "The requested run is not available.");
+    }
+
+    private ManagedChatRunSnapshot SnapshotRun(ManagedChatRun run)
+    {
+        var snapshot = run.Snapshot();
+        if (snapshot.Status == ManagedChatRunStatus.Running &&
+            GetSession(run.ChatId)?.Status == OpenChatStatus.WaitingForUser)
+            return snapshot with { Status = ManagedChatRunStatus.WaitingForUser };
+        return snapshot;
+    }
+
+    private void RegisterRun(ManagedChatRun run)
+    {
+        lock (managedRunsGate)
+            managedRuns.Add(run.RunId, run);
+    }
+
+    private async Task ObserveRunOperationAsync(
+        ManagedChatRun run,
+        ManagedChatSession session,
+        Task operation)
+    {
+        try
+        {
+            await operation.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            run.RequestCancellation();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Managed chat run {RunId} failed.", run.RunId);
+            CompleteManagedRun(run, session, ManagedChatRunStatus.Failed, null, "Agent run failed.");
+            return;
+        }
+
+        if (run.CancelRequested)
+        {
+            CompleteManagedRun(run, session, ManagedChatRunStatus.Canceled, null, null);
+            return;
+        }
+
+        if (session.Runtime.PendingToolApproval is not null || session.Elicitation.Pending.Count != 0)
+        {
+            run.MarkWaiting();
+            return;
+        }
+
+        if (session.Runtime.RequiresReset)
+        {
+            CompleteManagedRun(run, session, ManagedChatRunStatus.Failed, null, "Agent run failed.");
+            return;
+        }
+
+        var final = session.Runtime.Messages
+            .Where(message =>
+                !message.IsStreaming &&
+                message.Role == AppChatRole.Assistant &&
+                !run.BaselineMessageIds.Contains(message.Id))
+            .LastOrDefault()?.Content;
+        CompleteManagedRun(run, session, ManagedChatRunStatus.Completed, final, null);
+    }
+
+    private void CompleteManagedRun(
+        ManagedChatRun run,
+        ManagedChatSession? session,
+        ManagedChatRunStatus status,
+        string? result,
+        string? error)
+    {
+        if (!run.Complete(status, result, error))
+            return;
+
+        if (session is not null)
+        {
+            lock (session.Gate)
+            {
+                if (ReferenceEquals(session.ActiveRun, run))
+                    session.ActiveRun = null;
+            }
+        }
+
+        lock (managedRunsGate)
+        {
+            terminalManagedRuns.Enqueue(run.RunId);
+            while (terminalManagedRuns.Count > MaximumRetainedRuns)
+            {
+                var old = terminalManagedRuns.Dequeue();
+                if (managedRuns.TryGetValue(old, out var candidate) &&
+                    ManagedChatRun.IsTerminal(candidate.Snapshot().Status))
+                    managedRuns.Remove(old);
+            }
+        }
+    }
+
+    private void AddWaitEdge(Guid callerChatId, Guid targetChatId)
+    {
+        lock (managedRunsGate)
+        {
+            if (WouldCreateCycleLocked(callerChatId, targetChatId))
+                throw new ChatManagementException(
+                    "WaitCycle",
+                    "Waiting would create a cyclic dependency between chats.");
+
+            if (!waitEdges.TryGetValue(callerChatId, out var targets))
+                waitEdges[callerChatId] = targets = [];
+            targets[targetChatId] = targets.GetValueOrDefault(targetChatId) + 1;
+        }
+    }
+
+    private void RemoveWaitEdge(Guid callerChatId, Guid targetChatId)
+    {
+        lock (managedRunsGate)
+        {
+            if (!waitEdges.TryGetValue(callerChatId, out var targets) ||
+                !targets.TryGetValue(targetChatId, out var count))
+                return;
+            if (count <= 1)
+                targets.Remove(targetChatId);
+            else
+                targets[targetChatId] = count - 1;
+            if (targets.Count == 0)
+                waitEdges.Remove(callerChatId);
+        }
+    }
+
+    private bool WouldCreateCycleLocked(Guid callerChatId, Guid targetChatId)
+    {
+        var visited = new HashSet<Guid>();
+        var pending = new Stack<Guid>();
+        pending.Push(targetChatId);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            if (current == callerChatId)
+                return true;
+            if (!visited.Add(current) || !waitEdges.TryGetValue(current, out var next))
+                continue;
+            foreach (var target in next.Keys)
+                pending.Push(target);
+        }
+
+        return false;
+    }
+
+    private static void EnsureNotSelf(Guid callerChatId, Guid targetChatId, string operation)
+    {
+        if (callerChatId == targetChatId)
+            throw new ChatManagementException(
+                "SelfOperation",
+                $"A chat cannot {operation} its own run through Chat Management.");
+    }
+
+    private static string Truncate(string value) =>
+        value.Length <= MaximumReturnedMessageCharacters
+            ? value
+            : value[..MaximumReturnedMessageCharacters] + "…";
+}

@@ -2,6 +2,7 @@ using ChatClient.Api.Client.Pages;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Diagnostics;
 using ChatClient.Api.Services;
+using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Api.Services.AgentRuntime;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
@@ -15,6 +16,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using ModelContextProtocol.Client;
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -1505,6 +1508,330 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await Assert.ThrowsAsync<ObjectDisposedException>(() => manager.CreateAsync(bFixture.Request, token));
     }
 
+    [Fact]
+    public async Task ChatManagementMcp_CreatesTwoChatsRunsInParallelAndReturnsRunSpecificResults()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var templateId = Guid.NewGuid();
+        var serverId = Guid.NewGuid();
+        var fixtures = new ConcurrentDictionary<Guid, DirectFixture>();
+        await using var provider = CreateChatManagementProvider(templateId, serverId, fixtures);
+        var manager = provider.GetRequiredService<ChatManager>();
+        var seed = CreateDirectFixture(fixedTemplateId: templateId, fixedServerId: serverId);
+        var caller = await manager.CreateAsync(seed.Request, token, title: "Coordinator");
+        var client = await ConnectChatManagementAsync(caller, token);
+
+        var toolNames = (await client.ListToolsAsync(cancellationToken: token))
+            .Select(static tool => tool.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(9, toolNames.Count);
+        Assert.Contains("list_agents", toolNames);
+        Assert.Contains("create_chat", toolNames);
+        Assert.Contains("send_message", toolNames);
+        Assert.Contains("wait_for_response", toolNames);
+
+        var agents = await client.CallToolAsync("list_agents", cancellationToken: token);
+        Assert.NotEqual(true, agents.IsError);
+        var agent = Assert.Single(agents.StructuredContent!.Value.GetProperty("agents").EnumerateArray());
+        Assert.Equal(templateId.ToString("D"), agent.GetProperty("agentId").GetString());
+
+        var chatA = await CreateManagedChatAsync(client, templateId, "Worker A", token);
+        var chatB = await CreateManagedChatAsync(client, templateId, "Worker B", token);
+        Assert.Equal(3, manager.GetSessions().Count);
+        Assert.Equal("Worker A", manager.GetSession(chatA)!.Title);
+        Assert.Equal("Worker B", manager.GetSession(chatB)!.Title);
+
+        fixtures[chatA].ChatClient.ResponsePrefix = "worker-a";
+        fixtures[chatB].ChatClient.ResponsePrefix = "worker-b";
+        fixtures[chatA].ChatClient.BlockFirstCall = true;
+        fixtures[chatB].ChatClient.BlockFirstCall = true;
+
+        var sendA = await client.CallToolAsync(
+            "send_message",
+            new Dictionary<string, object?> { ["chatId"] = chatA.ToString("D"), ["message"] = "task A" },
+            cancellationToken: token);
+        var sendB = await client.CallToolAsync(
+            "send_message",
+            new Dictionary<string, object?> { ["chatId"] = chatB.ToString("D"), ["message"] = "task B" },
+            cancellationToken: token);
+        Assert.NotEqual(true, sendA.IsError);
+        Assert.NotEqual(true, sendB.IsError);
+        var runA = sendA.StructuredContent!.Value.GetProperty("runId").GetGuid();
+        var runB = sendB.StructuredContent!.Value.GetProperty("runId").GetGuid();
+        Assert.NotEqual(runA, runB);
+
+        await Task.WhenAll(
+            fixtures[chatA].ChatClient.FirstCallStarted.Task,
+            fixtures[chatB].ChatClient.FirstCallStarted.Task).WaitAsync(token);
+
+        var busy = await client.CallToolAsync(
+            "send_message",
+            new Dictionary<string, object?> { ["chatId"] = chatA.ToString("D"), ["message"] = "must not queue" },
+            cancellationToken: token);
+        Assert.NotEqual(true, busy.IsError);
+        Assert.Equal("Busy", busy.StructuredContent!.Value.GetProperty("status").GetString());
+
+        var history = await client.CallToolAsync(
+            "get_chat_messages",
+            new Dictionary<string, object?> { ["chatId"] = chatA.ToString("D"), ["limit"] = 20 },
+            cancellationToken: token);
+        var userMessages = history.StructuredContent!.Value.GetProperty("messages").EnumerateArray()
+            .Where(item => item.GetProperty("role").GetString() == nameof(AppChatRole.User))
+            .ToArray();
+        var inserted = Assert.Single(userMessages);
+        Assert.Equal("task A", inserted.GetProperty("content").GetString());
+        Assert.Equal("Coordinator", inserted.GetProperty("source").GetString());
+
+        fixtures[chatA].ChatClient.ReleaseFirstCall.TrySetResult();
+        fixtures[chatB].ChatClient.ReleaseFirstCall.TrySetResult();
+
+        var resultA = await WaitManagedRunAsync(client, runA, token);
+        var resultB = await WaitManagedRunAsync(client, runB, token);
+        Assert.Equal("Completed", resultA.GetProperty("status").GetString());
+        Assert.Equal("worker-a-1", resultA.GetProperty("result").GetString());
+        Assert.Equal(chatA, resultA.GetProperty("chatId").GetGuid());
+        Assert.Equal("Completed", resultB.GetProperty("status").GetString());
+        Assert.Equal("worker-b-1", resultB.GetProperty("result").GetString());
+        Assert.Equal(chatB, resultB.GetProperty("chatId").GetGuid());
+
+        var chats = await client.CallToolAsync("list_chats", cancellationToken: token);
+        Assert.Equal(3, chats.StructuredContent!.Value.GetProperty("chats").GetArrayLength());
+        Assert.Single(
+            chats.StructuredContent!.Value.GetProperty("chats").EnumerateArray(),
+            item => item.GetProperty("isSelf").GetBoolean());
+
+        await client.CallToolAsync(
+            "close_chat",
+            new Dictionary<string, object?> { ["chatId"] = chatA.ToString("D") },
+            cancellationToken: token);
+        await client.CallToolAsync(
+            "close_chat",
+            new Dictionary<string, object?> { ["chatId"] = chatB.ToString("D") },
+            cancellationToken: token);
+        Assert.Single(manager.GetSessions());
+        await manager.StopAsync(token);
+    }
+
+    [Fact]
+    public async Task ChatManagementMcp_WaitCancellationWaitingForUserSelfAndCyclesAreSafe()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var templateId = Guid.NewGuid();
+        var serverId = Guid.NewGuid();
+        var fixtures = new ConcurrentDictionary<Guid, DirectFixture>();
+        await using var provider = CreateChatManagementProvider(templateId, serverId, fixtures);
+        var manager = provider.GetRequiredService<ChatManager>();
+        var seed = CreateDirectFixture(fixedTemplateId: templateId, fixedServerId: serverId);
+        var coordinator = await manager.CreateAsync(seed.Request, token, title: "Coordinator");
+        var coordinatorClient = await ConnectChatManagementAsync(coordinator, token);
+        var chatA = await CreateManagedChatAsync(coordinatorClient, templateId, "Worker A", token);
+        var chatB = await CreateManagedChatAsync(coordinatorClient, templateId, "Worker B", token);
+        fixtures[chatA].ChatClient.BlockFirstCall = true;
+        fixtures[chatB].ChatClient.BlockFirstCall = true;
+
+        var sendA = await coordinatorClient.CallToolAsync(
+            "send_message",
+            new Dictionary<string, object?> { ["chatId"] = chatA.ToString("D"), ["message"] = "long A" },
+            cancellationToken: token);
+        var sendB = await coordinatorClient.CallToolAsync(
+            "send_message",
+            new Dictionary<string, object?> { ["chatId"] = chatB.ToString("D"), ["message"] = "long B" },
+            cancellationToken: token);
+        var runA = sendA.StructuredContent!.Value.GetProperty("runId").GetGuid();
+        var runB = sendB.StructuredContent!.Value.GetProperty("runId").GetGuid();
+        await Task.WhenAll(
+            fixtures[chatA].ChatClient.FirstCallStarted.Task,
+            fixtures[chatB].ChatClient.FirstCallStarted.Task).WaitAsync(token);
+
+        using (var waitCancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100)))
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                coordinatorClient.CallToolAsync(
+                    "wait_for_response",
+                    new Dictionary<string, object?> { ["runId"] = runA.ToString("D"), ["timeoutSeconds"] = 30 },
+                    cancellationToken: waitCancellation.Token).AsTask());
+        }
+        Assert.Equal(ManagedChatRunStatus.Running, manager.GetManagedRunSnapshot(runA)!.Status);
+        Assert.True(fixtures[chatA].ChatClient.ReleaseFirstCall.Task.IsCompleted == false);
+
+        var activeWait = coordinatorClient.CallToolAsync(
+            "wait_for_response",
+            new Dictionary<string, object?> { ["runId"] = runA.ToString("D"), ["timeoutSeconds"] = 10 },
+            cancellationToken: token).AsTask();
+        await Task.Delay(150, token);
+        Assert.False(activeWait.IsCompleted);
+
+        var prompt = new McpElicitationPrompt("server", "form", "input", null, null, []);
+        var pending = manager.GetSession(chatA)!.Elicitation.RequestAsync(prompt, token);
+        var waiting = await activeWait.WaitAsync(TimeSpan.FromSeconds(2), token);
+        Assert.Equal("WaitingForUser", waiting.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.False(waiting.StructuredContent!.Value.GetProperty("timedOut").GetBoolean());
+        manager.GetSession(chatA)!.Elicitation.Respond(
+            Assert.Single(manager.GetSession(chatA)!.Elicitation.Pending).Id,
+            McpElicitationResponse.Cancel);
+        Assert.Equal("cancel", (await pending).Action);
+
+        var busyClose = await coordinatorClient.CallToolAsync(
+            "close_chat",
+            new Dictionary<string, object?> { ["chatId"] = chatB.ToString("D") },
+            cancellationToken: token);
+        Assert.True(busyClose.IsError);
+        Assert.Equal("Busy", busyClose.StructuredContent!.Value.GetProperty("code").GetString());
+        Assert.NotNull(manager.GetSession(chatB));
+
+        var selfSend = await coordinatorClient.CallToolAsync(
+            "send_message",
+            new Dictionary<string, object?> { ["chatId"] = coordinator.Id.ToString("D"), ["message"] = "self" },
+            cancellationToken: token);
+        Assert.True(selfSend.IsError);
+        Assert.Equal("SelfOperation", selfSend.StructuredContent!.Value.GetProperty("code").GetString());
+
+        var clientA = await ConnectChatManagementAsync(manager.GetSession(chatA)!, token);
+        var clientB = await ConnectChatManagementAsync(manager.GetSession(chatB)!, token);
+        using var waitAStop = new CancellationTokenSource();
+        var waitA = clientA.CallToolAsync(
+            "wait_for_response",
+            new Dictionary<string, object?> { ["runId"] = runB.ToString("D"), ["timeoutSeconds"] = 30 },
+            cancellationToken: waitAStop.Token).AsTask();
+        await Task.Delay(100, token);
+        Assert.False(waitA.IsCompleted);
+
+        var cycle = await clientB.CallToolAsync(
+            "wait_for_response",
+            new Dictionary<string, object?> { ["runId"] = runA.ToString("D"), ["timeoutSeconds"] = 30 },
+            cancellationToken: token);
+        Assert.True(cycle.IsError);
+        Assert.Equal("WaitCycle", cycle.StructuredContent!.Value.GetProperty("code").GetString());
+        waitAStop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waitA);
+
+        fixtures[chatA].ChatClient.ReleaseFirstCall.TrySetResult();
+        fixtures[chatB].ChatClient.ReleaseFirstCall.TrySetResult();
+        Assert.Equal("Completed", (await WaitManagedRunAsync(coordinatorClient, runA, token)).GetProperty("status").GetString());
+        Assert.Equal("Completed", (await WaitManagedRunAsync(coordinatorClient, runB, token)).GetProperty("status").GetString());
+        await manager.StopAsync(token);
+    }
+
+    private static ServiceProvider CreateChatManagementProvider(
+        Guid templateId,
+        Guid serverId,
+        ConcurrentDictionary<Guid, DirectFixture> fixtures)
+    {
+        var descriptor = new AgentDefinitionDescriptor
+        {
+            Reference = new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, templateId.ToString("D")),
+            Name = "Managed Test Agent",
+            Description = "Test agent for Chat Management MCP.",
+            RuntimeKind = AgentRuntimeKind.LlmAgent,
+            ConfiguredModel = new ServerModelSelection(serverId, "test-model"),
+            ModelRequirement = AgentModelRequirement.Required,
+            LaunchCapabilities = new AgentLaunchCapabilities { SupportsMcpBindingOverrides = true }
+        };
+        var validation = new AgentDefinitionLaunchValidation { CanLaunch = true };
+        var resolved = new ResolvedAgentSessionDefinition
+        {
+            Descriptor = descriptor,
+            RuntimeReference = descriptor.Reference,
+            DefaultModel = new ServerModel(serverId, "test-model"),
+            PresentationParticipant = new ChatRuntimeParticipantDescriptor
+            {
+                Id = templateId.ToString("N"),
+                Name = descriptor.Name,
+                Description = descriptor.Description,
+                AvatarText = "MT",
+                RuntimeKind = AgentRuntimeKind.LlmAgent
+            },
+            Validation = validation
+        };
+
+        var catalog = new Mock<IAgentDefinitionCatalog>(MockBehavior.Strict);
+        catalog.Setup(value => value.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([descriptor]);
+        catalog.Setup(value => value.FindAsync(It.IsAny<AgentDefinitionReference>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((AgentDefinitionReference reference, CancellationToken _) =>
+                AgentDefinitionReferenceComparer.Instance.Equals(reference, descriptor.Reference) ? descriptor : null);
+        catalog.Setup(value => value.GetRequiredAsync(It.IsAny<AgentDefinitionReference>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(descriptor);
+
+        var resolver = new Mock<IAgentSessionDefinitionResolver>(MockBehavior.Strict);
+        resolver.Setup(value => value.ResolveAsync(It.IsAny<AgentDefinitionReference>(), It.IsAny<AgentSessionDefinitionRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(resolved);
+        resolver.Setup(value => value.ValidateAsync(It.IsAny<AgentDefinitionReference>(), It.IsAny<AgentSessionDefinitionRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(validation);
+
+        var config = new Mock<IMcpServerConfigService>(MockBehavior.Strict);
+        config.Setup(value => value.GetAllAsync()).ReturnsAsync([BuiltInChatManagementMcpServerTools.Descriptor]);
+
+        return BuiltInMcpTestHost.CreateServices(services =>
+        {
+            services.AddSingleton(config.Object);
+            services.AddScoped<IAgentDefinitionCatalog>(_ => catalog.Object);
+            services.AddScoped<IAgentSessionDefinitionResolver>(_ => resolver.Object);
+            services.AddScoped(sp =>
+            {
+                var identity = sp.GetRequiredService<ChatSessionIdentity>();
+                var fixture = CreateDirectFixture(
+                    sessionIdentity: identity,
+                    fixedTemplateId: templateId,
+                    fixedServerId: serverId);
+                if (identity.Id is Guid id)
+                    fixtures[id] = fixture;
+                return fixture.Service;
+            });
+        });
+    }
+
+    private static async Task<McpClient> ConnectChatManagementAsync(
+        ManagedChatSession session,
+        CancellationToken cancellationToken)
+    {
+        var clients = session.Scope.ServiceProvider.GetRequiredService<IMcpClientService>();
+        var handles = await clients.GetMcpClientsAsync(
+            new McpClientRequestContext(
+            [
+                new McpServerSessionBinding
+                {
+                    ServerId = BuiltInChatManagementMcpServerTools.Descriptor.Id
+                }
+            ]),
+            cancellationToken);
+        return Assert.Single(handles).Client;
+    }
+
+    private static async Task<Guid> CreateManagedChatAsync(
+        McpClient client,
+        Guid agentId,
+        string title,
+        CancellationToken cancellationToken)
+    {
+        var result = await client.CallToolAsync(
+            "create_chat",
+            new Dictionary<string, object?>
+            {
+                ["agentId"] = agentId.ToString("D"),
+                ["title"] = title
+            },
+            cancellationToken: cancellationToken);
+        Assert.NotEqual(true, result.IsError);
+        return result.StructuredContent!.Value.GetProperty("chatId").GetGuid();
+    }
+
+    private static async Task<JsonElement> WaitManagedRunAsync(
+        McpClient client,
+        Guid runId,
+        CancellationToken cancellationToken)
+    {
+        var result = await client.CallToolAsync(
+            "wait_for_response",
+            new Dictionary<string, object?>
+            {
+                ["runId"] = runId.ToString("D"),
+                ["timeoutSeconds"] = 10
+            },
+            cancellationToken: cancellationToken);
+        Assert.NotEqual(true, result.IsError);
+        return result.StructuredContent!.Value;
+    }
+
     private static ServiceProvider CreateManagerProvider(params (ChatSessionIdentity Identity, DirectFixture Fixture)[] fixtures)
     {
         var queue = new Queue<ChatSessionIdentity>(fixtures.Select(x => x.Identity));
@@ -1779,6 +2106,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         public List<RecordedChatRequest> Requests { get; } = [];
         public bool BlockFirstCall { get; set; }
         public bool FailFirstCall { get; set; }
+        public string ResponsePrefix { get; set; } = "answer";
         public TaskCompletionSource FirstCallStarted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseFirstCall { get; } =
@@ -1817,7 +2145,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 if (FailFirstCall) throw new InvalidOperationException("test model failure");
             }
             await Task.Yield();
-            yield return new ChatResponseUpdate(ChatRole.Assistant, $"answer-{Requests.Count}");
+            yield return new ChatResponseUpdate(ChatRole.Assistant, $"{ResponsePrefix}-{Requests.Count}");
         }
     }
 
