@@ -616,6 +616,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
     public async Task CancelAsync()
     {
         Task? activeRun;
+        var stateChanged = false;
         await _runSetupGate.WaitAsync();
         try
         {
@@ -623,6 +624,13 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             {
                 _cancellationTokenSource?.Cancel();
                 _toolApprovalCoordinator?.CancelPending();
+                if (_pendingToolApprovalRequest is not null)
+                {
+                    _pendingToolApprovalRequest = null;
+                    PendingToolApproval = null;
+                    RequiresReset = true;
+                    stateChanged = true;
+                }
                 activeRun = _activeRunCompletion?.Task;
             }
         }
@@ -630,6 +638,9 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         {
             _runSetupGate.Release();
         }
+
+        if (stateChanged)
+            Notify(SessionStateChanged);
 
         if (activeRun is not null)
         {
