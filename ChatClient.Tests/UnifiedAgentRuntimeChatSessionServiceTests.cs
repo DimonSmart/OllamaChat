@@ -1649,7 +1649,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 coordinatorClient.CallToolAsync(
                     "wait_for_response",
                     new Dictionary<string, object?> { ["runId"] = runA.ToString("D"), ["timeoutSeconds"] = 30 },
-                    cancellationToken: waitCancellation.Token));
+                    cancellationToken: waitCancellation.Token).AsTask());
         }
         Assert.Equal(ManagedChatRunStatus.Running, manager.GetManagedRunSnapshot(runA)!.Status);
         Assert.True(fixtures[chatA].ChatClient.ReleaseFirstCall.Task.IsCompleted == false);
@@ -1679,7 +1679,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var waitA = clientA.CallToolAsync(
             "wait_for_response",
             new Dictionary<string, object?> { ["runId"] = runB.ToString("D"), ["timeoutSeconds"] = 30 },
-            cancellationToken: waitAStop.Token);
+            cancellationToken: waitAStop.Token).AsTask();
         await Task.Delay(100, token);
         Assert.False(waitA.IsCompleted);
 
