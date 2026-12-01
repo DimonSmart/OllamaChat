@@ -1,9 +1,6 @@
-using ChatClient.Api.Services;
 using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Domain.Models;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
-using ModelContextProtocol.Protocol;
 using System.Text.Json;
 
 namespace ChatClient.Tests;
@@ -120,76 +117,21 @@ public class BuiltInWebMcpServerIntegrationTests
 
     private sealed class BuiltInWebMcpFixture : IAsyncDisposable
     {
-        private readonly ILoggerFactory _loggerFactory = LoggerFactory.Create(static _ => { });
-        private McpClient? _client;
+        private readonly BuiltInMcpTestHost _host = new();
 
         public async Task<McpClient> CreateClientAsync()
         {
-            if (_client is not null)
-                return _client;
-
-            var assemblyPath = ResolveServerAssemblyPath();
             var binding = new McpServerSessionBinding
             {
                 ServerId = BuiltInWebMcpServerTools.Descriptor.Id
             };
 
-            _client = await McpClient.CreateAsync(
-                clientTransport: new StdioClientTransport(
-                    new StdioClientTransportOptions
-                    {
-                        Name = BuiltInWebMcpServerTools.Descriptor.Name,
-                        Command = "dotnet",
-                        Arguments = McpSessionBindingTransport.AppendArguments(
-                            [assemblyPath, "--mcp-builtin", BuiltInWebMcpServerTools.Descriptor.Key],
-                            binding),
-                        WorkingDirectory = Path.GetDirectoryName(assemblyPath)!
-                    },
-                    _loggerFactory),
-                clientOptions: new McpClientOptions
-                {
-                    ClientInfo = new Implementation
-                    {
-                        Name = "ChatClient.Tests",
-                        Version = "1.0.0"
-                    }
-                },
-                loggerFactory: _loggerFactory,
-                cancellationToken: CancellationToken.None);
-
-            return _client;
+            return await _host.ConnectAsync(binding);
         }
 
         public async ValueTask DisposeAsync()
         {
-            if (_client is not null)
-                await _client.DisposeAsync();
-
-            _loggerFactory.Dispose();
-        }
-
-        private static string ResolveServerAssemblyPath()
-        {
-            var localCopy = Path.Combine(AppContext.BaseDirectory, "ChatClient.Api.dll");
-            if (File.Exists(localCopy))
-                return localCopy;
-
-            var projectOutput = Path.GetFullPath(Path.Combine(
-                AppContext.BaseDirectory,
-                "..",
-                "..",
-                "..",
-                "..",
-                "ChatClient.Api",
-                "bin",
-                "Debug",
-                "net10.0",
-                "ChatClient.Api.dll"));
-
-            if (File.Exists(projectOutput))
-                return projectOutput;
-
-            throw new FileNotFoundException("Unable to locate ChatClient.Api.dll for built-in MCP server integration test.");
+            await _host.DisposeAsync();
         }
     }
 

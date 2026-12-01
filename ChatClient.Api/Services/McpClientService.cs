@@ -15,6 +15,7 @@ public class McpClientService(
     IMcpUserInteractionService mcpUserInteractionService,
     ILogger<McpClientService> logger,
     ILoggerFactory loggerFactory,
+    BuiltInMcpConnectionFactory builtInConnectionFactory,
     ChatClient.Api.Client.Services.Agentic.ChatSessionIdentity? chatIdentity = null,
     ChatClient.Api.Client.Services.Agentic.ChatElicitationMailbox? chatElicitation = null) : IMcpClientService
 {
@@ -122,7 +123,8 @@ public class McpClientService(
         {
             try
             {
-                if (!cached) await DisposeClientsAsync(newClients);
+                if (!cached)
+                    await DisposeClientsAsync(newClients);
             }
             finally { _syncLock.Release(); }
         }
@@ -135,9 +137,10 @@ public class McpClientService(
     {
         if (serverDescriptor is IBuiltInMcpServerDescriptor builtInDefinition)
         {
-            return await CreateBuiltInMcpClientAsync(
+            return await builtInConnectionFactory.ConnectAsync(
                 builtInDefinition,
                 binding,
+                CreateClientOptions(builtInDefinition),
                 cancellationToken);
         }
 
@@ -195,32 +198,6 @@ public class McpClientService(
         }
 
         return null;
-    }
-
-    private async Task<McpClientHandle> CreateBuiltInMcpClientAsync(
-        IBuiltInMcpServerDescriptor definition,
-        McpServerSessionBinding? binding,
-        CancellationToken cancellationToken)
-    {
-        var (command, arguments) = GetBuiltInLaunchCommand(definition.Key, binding);
-        var applicationDirectory = AppContext.BaseDirectory;
-        var clientOptions = CreateClientOptions(definition);
-
-        var client = await McpClient.CreateAsync(
-            clientTransport: new StdioClientTransport(
-                new StdioClientTransportOptions
-                {
-                    Name = definition.Name,
-                    Command = command,
-                    Arguments = arguments,
-                    WorkingDirectory = applicationDirectory
-                },
-                loggerFactory),
-            clientOptions: clientOptions,
-            loggerFactory: loggerFactory,
-            cancellationToken: cancellationToken);
-
-        return new McpClientHandle(client, definition, binding?.Clone());
     }
 
     private async Task<McpClientHandle> CreateLocalMcpClientAsync(
@@ -301,64 +278,17 @@ public class McpClientService(
 
     private async Task DisposeClientsAsync(IEnumerable<McpClientHandle> clients)
     {
-        foreach (var mcpClient in clients.Select(static client => client.Client).Distinct())
+        foreach (var handle in clients.DistinctBy(static handle => handle.Client))
         {
             try
             {
-                await mcpClient.DisposeAsync();
+                await handle.DisposeAsync();
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Failed to dispose MCP client");
             }
         }
-    }
-
-    private static (string Command, string[] Arguments) GetBuiltInLaunchCommand(
-        string builtInKey,
-        McpServerSessionBinding? binding)
-    {
-        var processPath = Environment.ProcessPath;
-        var processFileName = Path.GetFileName(processPath);
-        var processBaseName = Path.GetFileNameWithoutExtension(processPath);
-        var hostAssemblyPath = ResolveBuiltInHostAssemblyPath();
-        var hostBaseName = Path.GetFileNameWithoutExtension(hostAssemblyPath);
-        var isDotnetHost = string.Equals(processFileName, "dotnet", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(processFileName, "dotnet.exe", StringComparison.OrdinalIgnoreCase);
-        var isSelfHostedProcess =
-            !string.IsNullOrWhiteSpace(processBaseName) &&
-            string.Equals(processBaseName, hostBaseName, StringComparison.OrdinalIgnoreCase);
-
-        if (!string.IsNullOrWhiteSpace(processPath) && !isDotnetHost && isSelfHostedProcess)
-        {
-            return (processPath, McpSessionBindingTransport.AppendArguments(["--mcp-builtin", builtInKey], binding));
-        }
-
-        var assemblyPath = hostAssemblyPath;
-        if (string.IsNullOrWhiteSpace(assemblyPath))
-            throw new InvalidOperationException("Unable to determine application assembly path for built-in MCP server launch.");
-
-        var command = !string.IsNullOrWhiteSpace(processPath) && isDotnetHost
-            ? processPath
-            : "dotnet";
-        return (command, McpSessionBindingTransport.AppendArguments([assemblyPath, "--mcp-builtin", builtInKey], binding));
-    }
-
-    private static string ResolveBuiltInHostAssemblyPath()
-    {
-        var assemblyPath = typeof(BuiltInMcpServerHost).Assembly.Location;
-        if (!string.IsNullOrWhiteSpace(assemblyPath))
-        {
-            return assemblyPath;
-        }
-
-        assemblyPath = Assembly.GetEntryAssembly()?.Location;
-        if (!string.IsNullOrWhiteSpace(assemblyPath))
-        {
-            return assemblyPath;
-        }
-
-        throw new InvalidOperationException("Unable to determine application assembly path for built-in MCP server launch.");
     }
 
     private static string BuildFingerprint(

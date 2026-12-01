@@ -19,7 +19,7 @@ public sealed class BuiltInWebMcpServerTools
         key: "built-in-web",
         name: "Built-in Web MCP Server",
         description: "Searches the web and downloads web pages with structured results.",
-        registerTools: static builder => builder.WithTools<BuiltInWebMcpServerTools>());
+        toolType: typeof(BuiltInWebMcpServerTools));
 
     [McpServerTool(Name = "search", ReadOnly = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(WebSearchData))]
     [Description(SearchDescription)]

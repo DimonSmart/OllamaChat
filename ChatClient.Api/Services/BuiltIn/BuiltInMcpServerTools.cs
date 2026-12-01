@@ -11,7 +11,7 @@ public sealed class BuiltInTimeServerTools
         key: "built-in-time",
         name: "Built-in Time MCP Server",
         description: "Returns current time information.",
-        registerTools: static builder => builder.WithTools<BuiltInTimeServerTools>());
+        toolType: typeof(BuiltInTimeServerTools));
 
     [McpServerTool(Name = "get_current_time"), Description("Returns current time details in ISO-8601 format.")]
     public static object GetCurrentTime(
@@ -37,7 +37,7 @@ public sealed class BuiltInMathServerTools
         key: "built-in-math",
         name: "Built-in Math MCP Server",
         description: "Evaluates arithmetic expressions from text input.",
-        registerTools: static builder => builder.WithTools<BuiltInMathServerTools>());
+        toolType: typeof(BuiltInMathServerTools));
 
     [McpServerTool(Name = "evaluate_expression"), Description("Evaluates an arithmetic expression string and returns the numeric result.")]
     public static object EvaluateExpression(

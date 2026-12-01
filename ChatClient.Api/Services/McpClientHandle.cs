@@ -8,6 +8,14 @@ public sealed record McpClientHandle(
     IMcpServerDescriptor ServerDescriptor,
     McpServerSessionBinding? Binding)
 {
+    internal IAsyncDisposable? ServerConnection { get; init; }
+
+    internal async ValueTask DisposeAsync()
+    {
+        await using var serverConnection = ServerConnection;
+        await Client.DisposeAsync();
+    }
+
     public string BaseServerName => ServerDescriptor.Name;
 
     public Guid? BindingId => Binding?.BindingId;

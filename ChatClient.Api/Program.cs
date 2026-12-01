@@ -1,7 +1,6 @@
 using ChatClient.Api;
 using ChatClient.Api.Diagnostics;
 using ChatClient.Api.Services;
-using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Api.Startup;
 using ChatClient.Api.VoiceInput;
 using ChatClient.Application.Services;
@@ -13,11 +12,6 @@ using System.Text;
 
 Console.OutputEncoding = Encoding.UTF8;
 Console.InputEncoding = Encoding.UTF8;
-
-if (await BuiltInMcpServerHost.TryRunAsync(args))
-{
-    return;
-}
 
 var runFromSelfContainedLayout = !string.Equals(
     Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),

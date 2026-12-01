@@ -2,18 +2,15 @@ using ChatClient.Api.Services;
 
 namespace ChatClient.Api.Services.BuiltIn;
 
-public sealed class UserProfileEditorService(IMcpClientService mcpClientService)
+internal sealed class UserProfileEditorService(UserProfileStore store)
 {
-    public string StorageFilePath => UserProfileStore.Default.FilePath;
+    public string StorageFilePath => store.FilePath;
 
     public Task<Dictionary<string, string>> GetAsync(CancellationToken cancellationToken = default) =>
-        UserProfileStore.Default.GetAllAsync(cancellationToken);
+        store.GetAllAsync(cancellationToken);
 
-    public async Task SaveAsync(
+    public Task SaveAsync(
         IEnumerable<KeyValuePair<string, string>> values,
-        CancellationToken cancellationToken = default)
-    {
-        await UserProfileStore.Default.SaveAsync(values, cancellationToken);
-        await mcpClientService.InvalidateAsync(cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        store.SaveAsync(values, cancellationToken);
 }

@@ -12,35 +12,39 @@ public sealed class BuiltInUserMemoryMcpServerTools
         key: "built-in-user-memory",
         name: "Built-in User Memory MCP Server",
         description: "Get or update explicitly stored current-user profile fields.",
-        registerTools: static builder => builder.WithTools<BuiltInUserMemoryMcpServerTools>());
+        toolType: typeof(BuiltInUserMemoryMcpServerTools));
 
     [McpServerTool(Name = "profile_get", ReadOnly = true, UseStructuredContent = true)]
     [Description("Get a stored value from the current user's profile by key.")]
-    public static async Task<object> GetAsync(
+    internal static async Task<object> GetAsync(
         [Description("Profile key.")] string key,
+        UserProfileStore store,
         CancellationToken cancellationToken = default)
     {
         var normalizedKey = key?.Trim();
         if (string.IsNullOrEmpty(normalizedKey))
             throw new ArgumentException("User profile key must not be empty.", nameof(key));
 
-        var (exists, value) = await UserProfileStore.Default.GetAsync(normalizedKey, cancellationToken);
+        var (exists, value) = await store.GetAsync(normalizedKey, cancellationToken);
         return JsonSerializer.SerializeToElement(new { key = normalizedKey, exists, value });
     }
 
     [McpServerTool(Name = "profile_get_all", ReadOnly = true, UseStructuredContent = true)]
     [Description("Get all stored values from the current user's profile.")]
-    public static async Task<object> GetAllAsync(CancellationToken cancellationToken = default) =>
-        new { values = await UserProfileStore.Default.GetAllAsync(cancellationToken) };
+    internal static async Task<object> GetAllAsync(
+        UserProfileStore store,
+        CancellationToken cancellationToken = default) =>
+        new { values = await store.GetAllAsync(cancellationToken) };
 
     [McpServerTool(Name = "profile_set", UseStructuredContent = true)]
     [Description("Set a user profile value. An empty or null value deletes the key.")]
-    public static async Task<object> SetAsync(
+    internal static async Task<object> SetAsync(
         [Description("Profile key.")] string key,
         [Description("String value; empty or null deletes the key.")] string? value,
+        UserProfileStore store,
         CancellationToken cancellationToken = default)
     {
-        var result = await UserProfileStore.Default.SetAsync(key, value, cancellationToken);
+        var result = await store.SetAsync(key, value, cancellationToken);
         return JsonSerializer.SerializeToElement(new { key = result.Key, value = result.Value, deleted = result.Deleted });
     }
 }

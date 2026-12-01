@@ -1,10 +1,7 @@
-using ChatClient.Api.Services;
 using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Domain.Models;
 using ChatClient.Infrastructure.Services.TaskSessions;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
-using ModelContextProtocol.Protocol;
 using System.Text.Json;
 
 namespace ChatClient.Tests;
@@ -161,8 +158,7 @@ public sealed class TaskSessionMcpServerIntegrationTests
     {
         private readonly DirectoryInfo _root = Directory.CreateDirectory(
             Path.Combine(Path.GetTempPath(), "task-session-mcp", Guid.NewGuid().ToString("N")));
-        private readonly ILoggerFactory _loggerFactory = LoggerFactory.Create(static builder => builder.AddDebug().SetMinimumLevel(LogLevel.Debug));
-        private readonly List<McpClient> _clients = [];
+        private readonly BuiltInMcpTestHost _host = new();
 
         public string DatabaseFilePath => Path.Combine(_root.FullName, "task-sessions.db");
 
@@ -196,7 +192,6 @@ public sealed class TaskSessionMcpServerIntegrationTests
 
         public async Task<McpClient> CreateClientAsync(string? sessionId = null)
         {
-            var assemblyPath = ResolveServerAssemblyPath();
             var binding = new McpServerSessionBinding
             {
                 ServerId = BuiltInTaskSessionMcpServerTools.Descriptor.Id,
@@ -207,37 +202,12 @@ public sealed class TaskSessionMcpServerIntegrationTests
                 }
             };
 
-            var client = await McpClient.CreateAsync(
-                clientTransport: new StdioClientTransport(
-                    new StdioClientTransportOptions
-                    {
-                        Name = BuiltInTaskSessionMcpServerTools.Descriptor.Name,
-                        Command = "dotnet",
-                        Arguments = McpSessionBindingTransport.AppendArguments(
-                            [assemblyPath, "--mcp-builtin", BuiltInTaskSessionMcpServerTools.Descriptor.Key],
-                            binding),
-                        WorkingDirectory = Path.GetDirectoryName(assemblyPath)!
-                    },
-                    _loggerFactory),
-                clientOptions: new McpClientOptions
-                {
-                    ClientInfo = new Implementation
-                    {
-                        Name = "TaskSessionMcpServerIntegrationTests",
-                        Version = "1.0.0"
-                    }
-                });
-
-            _clients.Add(client);
-            return client;
+            return await _host.ConnectAsync(binding);
         }
 
         public async ValueTask DisposeAsync()
         {
-            foreach (var client in _clients)
-            {
-                await client.DisposeAsync();
-            }
+            await _host.DisposeAsync();
 
             try
             {
@@ -249,36 +219,6 @@ public sealed class TaskSessionMcpServerIntegrationTests
             catch
             {
             }
-
-            _loggerFactory.Dispose();
-        }
-
-        private static string ResolveServerAssemblyPath()
-        {
-            var localCopy = Path.Combine(AppContext.BaseDirectory, "ChatClient.Api.dll");
-            if (File.Exists(localCopy))
-            {
-                return localCopy;
-            }
-
-            var projectOutput = Path.GetFullPath(Path.Combine(
-                AppContext.BaseDirectory,
-                "..",
-                "..",
-                "..",
-                "..",
-                "ChatClient.Api",
-                "bin",
-                "Debug",
-                "net10.0",
-                "ChatClient.Api.dll"));
-
-            if (File.Exists(projectOutput))
-            {
-                return projectOutput;
-            }
-
-            throw new FileNotFoundException("Unable to locate ChatClient.Api.dll for built-in MCP server integration test.");
         }
     }
 }

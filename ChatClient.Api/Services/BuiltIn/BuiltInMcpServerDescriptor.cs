@@ -1,12 +1,13 @@
 using ChatClient.Domain.Models;
-using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Server;
+using System.Reflection;
 
 namespace ChatClient.Api.Services.BuiltIn;
 
 public interface IBuiltInMcpServerDescriptor : IMcpServerDescriptor
 {
     string Key { get; }
-    void RegisterTools(IMcpServerBuilder builder);
+    McpServerPrimitiveCollection<McpServerTool> CreateTools(IServiceProvider services);
 }
 
 public sealed class BuiltInMcpServerDescriptor(
@@ -14,12 +15,14 @@ public sealed class BuiltInMcpServerDescriptor(
     string key,
     string name,
     string description,
-    Action<IMcpServerBuilder> registerTools,
+    Type toolType,
     IReadOnlyList<McpOverrideDefinition>? overrideDefinitions = null,
     Func<string>? descriptionFactory = null) : IBuiltInMcpServerDescriptor
 {
-    private readonly Action<IMcpServerBuilder> _registerTools =
-        registerTools ?? throw new ArgumentNullException(nameof(registerTools));
+    private readonly MethodInfo[] _toolMethods = toolType
+        .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance)
+        .Where(static method => method.IsDefined(typeof(McpServerToolAttribute), inherit: false))
+        .ToArray();
     private readonly Func<string> _descriptionFactory =
         descriptionFactory ?? (() => description ?? string.Empty);
 
@@ -30,9 +33,17 @@ public sealed class BuiltInMcpServerDescriptor(
     public IReadOnlyList<McpOverrideDefinition> OverrideDefinitions { get; } =
         overrideDefinitions?.ToArray() ?? [];
 
-    public void RegisterTools(IMcpServerBuilder builder)
+    public McpServerPrimitiveCollection<McpServerTool> CreateTools(IServiceProvider services)
     {
-        ArgumentNullException.ThrowIfNull(builder);
-        _registerTools(builder);
+        McpServerPrimitiveCollection<McpServerTool> tools = [];
+        var options = new McpServerToolCreateOptions { Services = services };
+        foreach (var method in _toolMethods)
+        {
+            tools.Add(method.IsStatic
+                ? McpServerTool.Create(method, options: options)
+                : McpServerTool.Create(method, request => request.Services!.GetRequiredService(toolType), options));
+        }
+
+        return tools;
     }
 }

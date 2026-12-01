@@ -14,7 +14,7 @@ public sealed class BuiltInMarkdownDocumentMcpServerTools
         key: "built-in-markdown-document",
         name: "Built-in Markdown Document MCP Server",
         description: "Reads, updates, and cursor-scans one markdown document bound to the MCP session through a Markdig-based document model.",
-        registerTools: static builder => builder.WithTools<BuiltInMarkdownDocumentMcpServerTools>(),
+        toolType: typeof(BuiltInMarkdownDocumentMcpServerTools),
         overrideDefinitions:
         [
             new McpOverrideDefinition

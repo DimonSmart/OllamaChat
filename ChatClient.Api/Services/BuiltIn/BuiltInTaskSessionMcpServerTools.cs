@@ -14,7 +14,7 @@ public sealed class BuiltInTaskSessionMcpServerTools
         key: "built-in-workflow-state",
         name: "Built-in Workflow State MCP Server",
         description: "Provides workflow inputs, documents, parameters, phase, and named outputs without duplicating conversation history.",
-        registerTools: static builder => builder.WithTools<BuiltInTaskSessionMcpServerTools>(),
+        toolType: typeof(BuiltInTaskSessionMcpServerTools),
         overrideDefinitions:
         [
             new McpOverrideDefinition

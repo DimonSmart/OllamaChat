@@ -1,5 +1,4 @@
 using ChatClient.Domain.Models;
-using OllamaChat.Cli;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -13,14 +12,7 @@ public sealed class CliMcpProcessTests
     [Fact]
     public async Task SavedAgentBindingProvidesOnlyItsConfiguredMcpToolWithoutCliGrants()
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "OllamaChat.sln")))
-            directory = directory.Parent;
-        Assert.NotNull(directory);
-        var bin = Path.Combine(directory.FullName, "OllamaChat.Cli", "bin", "Release", "net10.0");
-        if (!File.Exists(Path.Combine(bin, "ollamachat.dll")))
-            bin = Path.Combine(directory.FullName, "OllamaChat.Cli", "bin", "Debug", "net10.0");
-        var dll = Path.Combine(bin, "ollamachat.dll");
+        var dll = Path.Combine(AppContext.BaseDirectory, "ollamachat.dll");
         Assert.True(File.Exists(dll));
 
         var root = Path.Combine(Path.GetTempPath(), "ollamachat-mcp-cli-" + Guid.NewGuid().ToString("N"));
@@ -72,7 +64,7 @@ public sealed class CliMcpProcessTests
                 await context.Response.OutputStream.WriteAsync(bytes);
                 context.Response.Close();
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         var serverId = Guid.NewGuid();
         var agent = new AgentTemplateDefinition
@@ -102,8 +94,8 @@ public sealed class CliMcpProcessTests
             ApiKey = "test-key",
             BaseUrl = $"http://127.0.0.1:{port}/v1"
         };
-        await File.WriteAllTextAsync(Path.Combine(userData, "agent_templates.json"), JsonSerializer.Serialize(new[] { agent }));
-        await File.WriteAllTextAsync(Path.Combine(userData, "llm_servers.json"), JsonSerializer.Serialize(new[] { server }));
+        await File.WriteAllTextAsync(Path.Combine(userData, "agent_templates.json"), JsonSerializer.Serialize(new[] { agent }), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(userData, "llm_servers.json"), JsonSerializer.Serialize(new[] { server }), TestContext.Current.CancellationToken);
         try
         {
             using var process = new Process();
@@ -123,10 +115,10 @@ public sealed class CliMcpProcessTests
             await process.WaitForExitAsync(deadline.Token);
             var stdout = await stdoutTask;
             var stderr = await stderrTask;
-            Assert.Equal(0, process.ExitCode);
+            Assert.True(process.ExitCode == 0, $"CLI exited with {process.ExitCode}: {stderr}");
             Assert.Equal("42", stdout);
             Assert.Equal("", stderr);
-            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
             Assert.Equal(2, seenRequests.Count);
             using var firstRequest = JsonDocument.Parse(seenRequests[0]);

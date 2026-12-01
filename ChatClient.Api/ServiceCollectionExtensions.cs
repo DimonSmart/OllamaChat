@@ -10,7 +10,6 @@ using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Api.Services.Rag;
 using ChatClient.Api.Services.Sandbox;
 using ChatClient.Api.Services.Scheduling;
-using Quartz;
 using ChatClient.Api.Services.Seed;
 using ChatClient.Api.VoiceInput;
 using ChatClient.Application.Repositories;
@@ -27,6 +26,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using MudBlazor.Services;
+using Quartz;
 using System.Net.Http;
 
 namespace ChatClient.Api;
@@ -76,7 +76,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IOrchestrationRuntimeWorkflowBuilder, GroupChatRuntimeWorkflowBuilder>();
         services.AddSingleton<IOrchestrationRuntimeWorkflowBuilder, SequentialRuntimeWorkflowBuilder>();
         services.AddSingleton<IOrchestrationRuntimeWorkflowBuilder, ConcurrentRuntimeWorkflowBuilder>();
-        services.AddSingleton(new McpServerSessionContext(null));
+        services.AddScoped<McpServerSessionContext>();
+        services.AddSingleton<BuiltInMcpConnectionFactory>();
+        services.AddSingleton<ChatManager>();
         services.AddSingleton<IMcpServerConfigService, McpServerConfigService>();
         services.AddSingleton<ILlmServerConfigService, LlmServerConfigService>();
         services.AddScoped<IMcpClientService, McpClientService>();
@@ -84,7 +86,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<McpSamplingService>();
         services.AddSingleton<IMcpUserInteractionService, McpUserInteractionService>();
         services.AddScoped<UserProfileEditorService>();
-        services.AddSingleton<TaskSessionStore>();
+        services.AddScoped<TaskSessionStore>();
+        services.AddSingleton<MarkdownDocumentRepository>();
+        services.AddSingleton<MarkdownDocumentEditor>();
+        services.AddScoped<MarkdownDocumentSession>();
+        services.AddSingleton(_ => UserProfileStore.OpenDefault());
         services.AddSingleton<MarkdownDocumentIntakeService>();
         services.AddSingleton<IOllamaClientService, OllamaService>();
         services.AddSingleton<IOpenAIClientService, OpenAIClientService>();
@@ -244,8 +250,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ChatSessionIdentity>();
         services.AddScoped<ChatElicitationMailbox>();
         services.AddScoped<UnifiedAgentRuntimeChatSessionService>();
-        
-        
+
+
         services.AddScoped<ILlmChatClientFactory, LlmChatClientFactory>();
         services.AddOptions<AgenticToolInvocationPolicyOptions>()
             .BindConfiguration("ChatEngine:ToolPolicy")
@@ -305,7 +311,6 @@ public static class ServiceCollectionExtensions
         services.AddMudServices();
         services.AddSingleton<IMcpServerInternalEditorRegistry, McpServerInternalEditorRegistry>();
 
-        services.AddSingleton<ChatManager>();
         services.AddHostedService(sp => sp.GetRequiredService<ChatManager>());
         services.AddSingleton<ChatSelection>();
 

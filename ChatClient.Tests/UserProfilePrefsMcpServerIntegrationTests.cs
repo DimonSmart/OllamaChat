@@ -1,14 +1,11 @@
-using ChatClient.Api.Services;
 using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Domain.Models;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
-using ModelContextProtocol.Protocol;
 using System.Text.Json;
 
 namespace ChatClient.Tests;
 
-[Collection("UserProfileMcp")]
 public sealed class UserProfilePrefsMcpServerIntegrationTests
 {
     [Fact]
@@ -57,7 +54,7 @@ public sealed class UserProfilePrefsMcpServerIntegrationTests
 
         var after = GetStructuredContent(await CallToolAsync(tools["profile_get_all"], []));
         Assert.Empty(GetProperty(after, "values").EnumerateObject());
-        var raw = await File.ReadAllTextAsync(fixture.ProfilePath);
+        var raw = await File.ReadAllTextAsync(fixture.ProfilePath, TestContext.Current.CancellationToken);
         using var document = JsonDocument.Parse(raw);
         Assert.Equal(JsonValueKind.Object, document.RootElement.ValueKind);
     }
@@ -102,83 +99,36 @@ public sealed class UserProfilePrefsMcpServerIntegrationTests
 
     private sealed class UserProfileMcpFixture : IAsyncDisposable
     {
-        private const string StorageRootEnvVar = "OLLAMACHAT_STORAGE_ROOT";
         private readonly DirectoryInfo _storageRoot = Directory.CreateDirectory(
             Path.Combine(Path.GetTempPath(), "user-profile-mcp", Guid.NewGuid().ToString("N")));
-        private readonly ILoggerFactory _loggerFactory = LoggerFactory.Create(static builder => builder.AddDebug());
-        private readonly string? _originalStorageRoot = Environment.GetEnvironmentVariable(StorageRootEnvVar);
-        private McpClient? _client;
+        private readonly BuiltInMcpTestHost _host;
 
         public UserProfileMcpFixture() =>
-            Environment.SetEnvironmentVariable(StorageRootEnvVar, _storageRoot.FullName);
+            _host = new(services => services.AddSingleton(new UserProfileStore(ProfilePath)));
 
         public string ProfilePath => Path.Combine(_storageRoot.FullName, "UserData", "user_profile.json");
 
         public async Task<McpClient> CreateClientAsync()
         {
-            if (_client is not null)
-                return _client;
-
-            var assemblyPath = ResolveServerAssemblyPath();
             var binding = new McpServerSessionBinding
             {
                 ServerId = BuiltInUserMemoryMcpServerTools.Descriptor.Id
             };
 
-            _client = await McpClient.CreateAsync(
-                clientTransport: new StdioClientTransport(
-                    new StdioClientTransportOptions
-                    {
-                        Name = BuiltInUserMemoryMcpServerTools.Descriptor.Name,
-                        Command = "dotnet",
-                        Arguments = McpSessionBindingTransport.AppendArguments(
-                            [assemblyPath, "--mcp-builtin", BuiltInUserMemoryMcpServerTools.Descriptor.Key],
-                            binding),
-                        WorkingDirectory = Path.GetDirectoryName(assemblyPath)!
-                    },
-                    _loggerFactory),
-                clientOptions: new McpClientOptions
-                {
-                    ClientInfo = new Implementation { Name = "UserProfileMcpTests", Version = "1.0.0" },
-                    Capabilities = new ClientCapabilities()
-                },
-                loggerFactory: _loggerFactory,
-                cancellationToken: CancellationToken.None);
-            return _client;
+            return await _host.ConnectAsync(binding);
         }
 
         public async Task<McpClient> RecreateClientAsync()
         {
-            if (_client is not null)
-                await _client.DisposeAsync();
-            _client = null;
+            await _host.DisconnectAsync();
             return await CreateClientAsync();
         }
 
         public async ValueTask DisposeAsync()
         {
-            if (_client is not null)
-                await _client.DisposeAsync();
-            Environment.SetEnvironmentVariable(StorageRootEnvVar, _originalStorageRoot);
+            await _host.DisposeAsync();
             if (_storageRoot.Exists)
                 _storageRoot.Delete(recursive: true);
-            _loggerFactory.Dispose();
-        }
-
-        private static string ResolveServerAssemblyPath()
-        {
-            var localCopy = Path.Combine(AppContext.BaseDirectory, "ChatClient.Api.dll");
-            if (File.Exists(localCopy))
-                return localCopy;
-            var projectOutput = Path.GetFullPath(Path.Combine(
-                AppContext.BaseDirectory, "..", "..", "..", "..",
-                "ChatClient.Api", "bin", "Debug", "net10.0", "ChatClient.Api.dll"));
-            if (File.Exists(projectOutput))
-                return projectOutput;
-            throw new FileNotFoundException("Unable to locate ChatClient.Api.dll for MCP tests.");
         }
     }
 }
-
-[CollectionDefinition("UserProfileMcp", DisableParallelization = true)]
-public sealed class UserProfileMcpCollectionDefinition;

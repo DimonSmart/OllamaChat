@@ -1,10 +1,7 @@
 using ChatClient.Api.Client.Pages;
-using ChatClient.Api.Services;
 using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Domain.Models;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
-using ModelContextProtocol.Protocol;
 using System.Text.Json;
 
 namespace ChatClient.Tests;
@@ -436,8 +433,7 @@ public class BuiltInMarkdownDocumentMcpServerIntegrationTests
     {
         private readonly DirectoryInfo _root = Directory.CreateDirectory(
             Path.Combine(Path.GetTempPath(), "markdown-document-mcp", Guid.NewGuid().ToString("N")));
-        private readonly ILoggerFactory _loggerFactory = LoggerFactory.Create(static builder => builder.AddDebug().SetMinimumLevel(LogLevel.Debug));
-        private McpClient? _client;
+        private readonly BuiltInMcpTestHost _host = new();
 
         public string SourceFilePath => Path.Combine(_root.FullName, "book.md");
 
@@ -448,12 +444,6 @@ public class BuiltInMarkdownDocumentMcpServerIntegrationTests
 
         public async Task<McpClient> CreateClientAsync()
         {
-            if (_client is not null)
-            {
-                return _client;
-            }
-
-            var assemblyPath = ResolveServerAssemblyPath();
             var binding = new McpServerSessionBinding
             {
                 ServerId = BuiltInMarkdownDocumentMcpServerTools.Descriptor.Id,
@@ -463,47 +453,18 @@ public class BuiltInMarkdownDocumentMcpServerIntegrationTests
                 }
             };
 
-            _client = await McpClient.CreateAsync(
-                clientTransport: new StdioClientTransport(
-                    new StdioClientTransportOptions
-                    {
-                        Name = BuiltInMarkdownDocumentMcpServerTools.Descriptor.Name,
-                        Command = "dotnet",
-                        Arguments = McpSessionBindingTransport.AppendArguments(
-                            [assemblyPath, "--mcp-builtin", BuiltInMarkdownDocumentMcpServerTools.Descriptor.Key],
-                            binding),
-                        WorkingDirectory = Path.GetDirectoryName(assemblyPath)!
-                    },
-                    _loggerFactory),
-                clientOptions: new McpClientOptions
-                {
-                    ClientInfo = new Implementation
-                    {
-                        Name = "BuiltInMarkdownDocumentMcpServerIntegrationTests",
-                        Version = "1.0.0"
-                    }
-                });
-
-            return _client;
+            return await _host.ConnectAsync(binding);
         }
 
         public async Task<McpClient> RecreateClientAsync()
         {
-            if (_client is not null)
-            {
-                await _client.DisposeAsync();
-                _client = null;
-            }
-
+            await _host.DisconnectAsync();
             return await CreateClientAsync();
         }
 
         public async ValueTask DisposeAsync()
         {
-            if (_client is not null)
-            {
-                await _client.DisposeAsync();
-            }
+            await _host.DisposeAsync();
 
             try
             {
@@ -515,29 +476,6 @@ public class BuiltInMarkdownDocumentMcpServerIntegrationTests
             catch
             {
             }
-
-            _loggerFactory.Dispose();
-            await Task.CompletedTask;
-        }
-
-        private static string ResolveServerAssemblyPath()
-        {
-            var testAssemblyDirectory = AppContext.BaseDirectory;
-            var candidatePaths = new[]
-            {
-                Path.GetFullPath(Path.Combine(testAssemblyDirectory, "ChatClient.Api.dll")),
-                Path.GetFullPath(Path.Combine(testAssemblyDirectory, "..", "..", "..", "..", "ChatClient.Api", "bin", "Debug", "net10.0", "ChatClient.Api.dll"))
-            };
-
-            foreach (var candidate in candidatePaths)
-            {
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-
-            throw new FileNotFoundException("Unable to locate ChatClient.Api.dll for built-in MCP server integration test.");
         }
     }
 }

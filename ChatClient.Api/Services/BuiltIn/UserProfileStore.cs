@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace ChatClient.Api.Services.BuiltIn;
 
-/// <summary>A single local string dictionary shared by the UI and the built-in MCP process.</summary>
+/// <summary>A single local string dictionary shared by the UI and the built-in MCP server.</summary>
 internal sealed class UserProfileStore
 {
     private const string FilePathConfigurationKey = "UserProfilePrefs:FilePath";
@@ -16,7 +16,7 @@ internal sealed class UserProfileStore
     };
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public static UserProfileStore Default { get; } = new(ResolvePath());
+    public static UserProfileStore OpenDefault() => new(ResolvePath());
 
     public UserProfileStore(string filePath)
     {
