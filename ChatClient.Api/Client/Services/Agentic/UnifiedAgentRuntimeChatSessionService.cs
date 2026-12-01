@@ -278,7 +278,15 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
     public ObservableCollection<IAppChatMessage> Messages => _chat.Messages;
 
-    IReadOnlyCollection<IAppChatMessage> IChatSessionService.Messages => _chat.Messages;
+    private readonly object _messagesGate = new();
+
+    internal IAppChatMessage[] GetMessageSnapshot()
+    {
+        lock (_messagesGate)
+            return _chat.Messages.ToArray();
+    }
+
+    IReadOnlyCollection<IAppChatMessage> IChatSessionService.Messages => GetMessageSnapshot();
 
     public async Task StartAsync(
         ChatEngineSessionStartRequest request,
@@ -310,7 +318,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 ChatSessionStartStage.PreparingRuntime,
                 "Preparing runtime..."));
             _parameters = request.Snapshot();
-            _chat.Reset(sessionIdentity?.Id);
+            lock (_messagesGate)
+                _chat.Reset(sessionIdentity?.Id);
             var sessionId = _chat.Id.ToString("N");
             ClearRunLocalState();
             _toolApprovalCoordinator = new SessionToolApprovalCoordinator();
@@ -583,7 +592,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             _toolApprovalCoordinator = null;
             _toolApprovalPolicy = null;
             PendingToolApproval = null;
-            _chat.Reset(sessionIdentity?.Id);
+            lock (_messagesGate)
+                _chat.Reset(sessionIdentity?.Id);
             ClearRunLocalState();
             _parameters = null;
             _activeSession = null;
@@ -765,7 +775,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 InvocationKind = includeUserMessage
                     ? AgentRuntimeInvocationKind.UserMessage
                     : AgentRuntimeInvocationKind.RunOnStart,
-                Messages = _chat.Messages
+                Messages = GetMessageSnapshot()
                     .Where(static message => !message.IsStreaming)
                     .Where(static message => message.Role is AppChatRole.System or AppChatRole.User or AppChatRole.Assistant)
                     .Select(static message => new AgentInputMessage(
@@ -1144,12 +1154,15 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         _savedChatPersistenceSuppressed = false;
         prepared.TransferOwnership();
 
-        _chat.Reset(prepared.Chat.Id);
-        _chat.SetAgents(_parameters.RuntimeParticipant is { } participant
-            ? [new AgentExecutionSpec { RuntimeAgentId = participant.Id, AgentName = participant.Name, Summary = participant.Description, ShortName = participant.AvatarText }]
-            : _parameters.Agents.Select(static agent => agent.Agent.Clone()));
-        foreach (var message in prepared.Chat.Messages)
-            _chat.Messages.Add(new AppChatMessage(message));
+        lock (_messagesGate)
+        {
+            _chat.Reset(prepared.Chat.Id);
+            _chat.SetAgents(_parameters.RuntimeParticipant is { } participant
+                ? [new AgentExecutionSpec { RuntimeAgentId = participant.Id, AgentName = participant.Name, Summary = participant.Description, ShortName = participant.AvatarText }]
+                : _parameters.Agents.Select(static agent => agent.Agent.Clone()));
+            foreach (var message in prepared.Chat.Messages)
+                _chat.Messages.Add(new AppChatMessage(message));
+        }
         ClearRunLocalState();
         RequiresReset = false;
         _persistenceHealthy = true;
@@ -1905,7 +1918,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         try
         {
             if (_savedChatPersistenceSuppressed || savedChatService is null || chatTitleGenerator is null || RequiresReset || PendingToolApproval is not null || _parameters?.RuntimeReference is null ||
-                _chat.Messages.Any(static message => message.IsStreaming) || !await savedChatService.IsAutoSaveEnabledAsync())
+                GetMessageSnapshot().Any(static message => message.IsStreaming) || !await savedChatService.IsAutoSaveEnabledAsync())
                 return;
 
             var handle = _savedChat;
@@ -1918,7 +1931,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 _savedChatPersistenceSuppressed = true;
                 return;
             }
-            var firstUserMessage = _chat.Messages.FirstOrDefault(static message => message.Role == AppChatRole.User)?.Content ?? string.Empty;
+            var firstUserMessage = GetMessageSnapshot().FirstOrDefault(static message => message.Role == AppChatRole.User)?.Content ?? string.Empty;
             var now = DateTime.UtcNow;
             var nativeSession = _parameters.RuntimeReference.Kind == AgentDefinitionKind.SavedAgent
                 ? new SavedChatNativeSession { SnapshotJson = await CreateHarnessSnapshotAsync() }
@@ -1944,7 +1957,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                         McpServerBindings = _parameters.Overrides.McpServerBindings?.Select(static binding => binding.Clone()).ToList()
                     }
                 },
-                Messages = _chat.Messages.Where(static message => !message.IsStreaming).Select(static message => new AppChatMessage(message)).ToList(),
+                Messages = GetMessageSnapshot().Where(static message => !message.IsStreaming).Select(static message => new AppChatMessage(message)).ToList(),
                 NativeSession = nativeSession,
                 StorageRoot = handle?.StorageRoot ?? existing?.StorageRoot
             };
@@ -2000,12 +2013,12 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
     private async Task AddMessageAsync(IAppChatMessage message)
     {
-        if (_chat.Messages.Any(existing => existing.Id == message.Id))
+        lock (_messagesGate)
         {
-            return;
+            if (_chat.Messages.Any(existing => existing.Id == message.Id))
+                return;
+            _chat.Messages.Add(message);
         }
-
-        _chat.Messages.Add(message);
         await NotifyAsync(MessageAdded, message);
     }
 
@@ -2053,14 +2066,14 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         IAppChatMessage source,
         IAppChatMessage replacement)
     {
-        var index = _chat.Messages.IndexOf(source);
-        if (index >= 0)
+        lock (_messagesGate)
         {
-            _chat.Messages[index] = replacement;
-            return;
+            var index = _chat.Messages.IndexOf(source);
+            if (index >= 0)
+                _chat.Messages[index] = replacement;
+            else
+                _chat.Messages.Add(replacement);
         }
-
-        _chat.Messages.Add(replacement);
     }
 
     private void UpdateAnsweringState(bool isAnswering)

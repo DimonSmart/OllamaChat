@@ -272,27 +272,31 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
     {
         if (GetSession(id) is not { } session) return Task.CompletedTask;
         lock (session.Gate)
+            return CancelSessionLocked(session);
+    }
+
+    // The caller holds session.Gate, including when targeting a specific managed run.
+    private Task CancelSessionLocked(ManagedChatSession session)
+    {
+        if (session.Closing is not null) return session.Closing;
+        if (session.Cancellation is { IsCompleted: false }) return session.Cancellation;
+        var managedRun = session.ActiveRun;
+        managedRun?.RequestCancellation();
+        session.Elicitation.CancelPending();
+        var signal = session.OperationCancellationSignal =
+            session.OperationCancellation?.CancelAsync() ?? Task.CompletedTask;
+        var operation = session.Operation;
+        return session.Cancellation = Task.Run(async () =>
         {
-            if (session.Closing is not null) return session.Closing;
-            if (session.Cancellation is { IsCompleted: false }) return session.Cancellation;
-            var managedRun = session.ActiveRun;
-            managedRun?.RequestCancellation();
-            session.Elicitation.CancelPending();
-            var signal = session.OperationCancellationSignal =
-                session.OperationCancellation?.CancelAsync() ?? Task.CompletedTask;
-            var operation = session.Operation;
-            return session.Cancellation = Task.Run(async () =>
-            {
-                try { await signal.ConfigureAwait(false); }
-                catch (Exception ex) { logger.LogDebug(ex, "Chat cancellation callback failed."); }
-                await session.Runtime.CancelAsync().ConfigureAwait(false);
-                if (operation is not null)
-                    try { await operation.ConfigureAwait(false); }
-                    catch (OperationCanceledException) { }
-                if (managedRun is not null)
-                    CompleteManagedRun(managedRun, session, ManagedChatRunStatus.Canceled, null, null);
-            });
-        }
+            try { await signal.ConfigureAwait(false); }
+            catch (Exception ex) { logger.LogDebug(ex, "Chat cancellation callback failed."); }
+            await session.Runtime.CancelAsync().ConfigureAwait(false);
+            if (operation is not null)
+                try { await operation.ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+            if (managedRun is not null)
+                CompleteManagedRun(managedRun, session, ManagedChatRunStatus.Canceled, null, null);
+        });
     }
 
     public Task CloseAsync(Guid id)
