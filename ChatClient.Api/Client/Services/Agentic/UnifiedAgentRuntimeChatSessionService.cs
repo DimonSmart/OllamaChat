@@ -75,6 +75,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
     private bool _persistenceHealthy = true;
 
     internal string? InitialTitle { get; set; }
+    internal Guid? ParentChatId { get; set; }
 
     public event Action<bool>? AnsweringStateChanged;
     public event Action? ChatReset;
@@ -1939,6 +1940,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             var document = new SavedChatDocument
             {
                 Id = Id,
+                ParentChatId = ParentChatId,
                 CreatedAtUtc = existing?.CreatedAtUtc ?? now,
                 UpdatedAtUtc = now,
                 Title = existing?.Title ?? InitialTitle ?? chatTitleGenerator.Generate(firstUserMessage),
