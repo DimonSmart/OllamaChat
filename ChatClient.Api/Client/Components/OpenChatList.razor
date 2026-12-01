@@ -1,4 +1,5 @@
 @using ChatClient.Api.Client.Services.Agentic
+@using Microsoft.AspNetCore.Components
 @using Microsoft.JSInterop
 @using MudBlazor
 @implements IAsyncDisposable
@@ -10,6 +11,11 @@
 <aside class="open-chat-list" aria-label="Open chats">
     <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
                StartIcon="@Icons.Material.Filled.Add" Disabled="Launching" OnClick="NewChat">New chat</MudButton>
+    @if (Selected is not null)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Default" Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.SubdirectoryArrowRight" Disabled="Launching" OnClick="NewChildChat">New child chat</MudButton>
+    }
     <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">OPEN CHATS</MudText>
     @if (rows.Length == 0)
     {
@@ -17,7 +23,22 @@
     }
     @foreach (var row in rows)
     {
-        <div @key="row.Session.Id" class="@(ReferenceEquals(Selected, row.Session) ? "open-chat-row selected" : "open-chat-row")">
+        <div @key="row.Session.Id"
+             class="@(ReferenceEquals(Selected, row.Session) ? "open-chat-row selected" : "open-chat-row")"
+             style="@($"--chat-tree-depth:{row.Depth}")">
+            @if (row.HasChildren)
+            {
+                <MudIconButton Icon="@(collapsed.Contains(row.Session.Id) ? Icons.Material.Filled.KeyboardArrowRight : Icons.Material.Filled.KeyboardArrowDown)"
+                               Size="Size.Small"
+                               Class="open-chat-expander"
+                               title="@(collapsed.Contains(row.Session.Id) ? "Expand branch" : "Collapse branch")"
+                               aria-label="@(collapsed.Contains(row.Session.Id) ? $"Expand {row.Title}" : $"Collapse {row.Title}")"
+                               OnClick="@(() => ToggleBranch(row.Session.Id))" />
+            }
+            else
+            {
+                <span class="open-chat-expander-spacer" aria-hidden="true"></span>
+            }
             <button type="button" class="open-chat-select" title="@row.Title" aria-current="@(ReferenceEquals(Selected, row.Session) ? "true" : "false")"
                     disabled="@(Launching || row.Status == OpenChatStatus.Closing)" @onclick="() => Selection.Select(row.Session)">
                 <span class="open-chat-title">@row.Title</span>
@@ -33,9 +54,11 @@
 @code {
     [Parameter] public ManagedChatSession? Selected { get; set; }
     [Parameter] public bool Launching { get; set; }
+    [Parameter] public EventCallback<Guid?> OnNewChatRequested { get; set; }
 
-    private sealed record Row(ManagedChatSession Session, string Title, OpenChatStatus Status);
+    private sealed record Row(ManagedChatSession Session, string Title, OpenChatStatus Status, int Depth, bool HasChildren);
     private Row[] rows = [];
+    private readonly HashSet<Guid> collapsed = [];
     private readonly CancellationTokenSource lifetime = new();
     private Task? observer;
 
@@ -46,14 +69,70 @@
         if (firstRender) observer = ObserveAsync(lifetime.Token);
     }
 
-    private void NewChat() => Selection.Select(null);
+    private Task NewChat() => OnNewChatRequested.InvokeAsync(null);
+
+    private Task NewChildChat() =>
+        Selected is null ? Task.CompletedTask : OnNewChatRequested.InvokeAsync(Selected.Id);
 
     private bool Refresh()
     {
-        var next = Manager.GetSessions().Select(session => new Row(session, session.Title, session.Status)).ToArray();
-        if (rows.SequenceEqual(next)) return false;
+        var sessions = Manager.GetSessions().ToArray();
+        var byId = sessions.ToDictionary(static session => session.Id);
+        collapsed.RemoveWhere(id => !byId.ContainsKey(id));
+
+        var roots = new List<ManagedChatSession>();
+        var children = new Dictionary<Guid, List<ManagedChatSession>>();
+        foreach (var session in sessions)
+        {
+            if (session.ParentChatId is Guid parentId &&
+                parentId != session.Id &&
+                byId.ContainsKey(parentId))
+            {
+                if (!children.TryGetValue(parentId, out var branch))
+                    children[parentId] = branch = [];
+                branch.Add(session);
+            }
+            else
+            {
+                roots.Add(session);
+            }
+        }
+
+        var visible = new List<Row>(sessions.Length);
+        var visited = new HashSet<Guid>();
+        void AddVisible(ManagedChatSession session, int depth)
+        {
+            if (!visited.Add(session.Id))
+                return;
+
+            var hasChildren = children.TryGetValue(session.Id, out var branch) && branch.Count > 0;
+            visible.Add(new Row(session, session.Title, session.Status, depth, hasChildren));
+            if (!hasChildren || collapsed.Contains(session.Id))
+                return;
+
+            foreach (var child in branch!)
+                AddVisible(child, depth + 1);
+        }
+
+        foreach (var root in roots)
+            AddVisible(root, 0);
+
+        foreach (var session in sessions)
+            if (!visited.Contains(session.Id))
+                AddVisible(session, 0);
+
+        var next = visible.ToArray();
+        if (rows.SequenceEqual(next))
+            return false;
         rows = next;
         return true;
+    }
+
+    private void ToggleBranch(Guid id)
+    {
+        if (!collapsed.Add(id))
+            collapsed.Remove(id);
+        Refresh();
     }
 
     private async Task ObserveAsync(CancellationToken token)
