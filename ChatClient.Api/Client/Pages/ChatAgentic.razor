@@ -17,7 +17,7 @@
 
 <OllamaCheck SkipCheck="@(ChatManager.GetSessions().Count > 0)">
     <div class="multi-chat-layout">
-        <OpenChatList Selected="SelectedSession" Launching="isStartingChat" />
+        <OpenChatList Selected="SelectedSession" Launching="isStartingChat" OnNewChatRequested="BeginNewChat" />
         <main class="multi-chat-content">
     <MudStack Class="chat-container">
     @if (isLoadingInitialData)
@@ -266,6 +266,7 @@
     private long validationVersion;
     private bool isValidatingLaunch;
     private bool isStartingChat;
+    private Guid? pendingParentChatId;
     private string? startStatus;
     private string? startError;
     private ServerModelSelection previousUiModelSelection = new(null, null);
@@ -341,6 +342,9 @@
 
     protected override async Task OnChatResetCoreAsync()
     {
+        if (SelectedSession is not null)
+            pendingParentChatId = null;
+
         if (SelectedSession?.Runtime.ActiveSession is { } activeSession)
         {
             selectedDefinition = catalogItems.FirstOrDefault(item => item.Reference == activeSession.RuntimeReference);
@@ -363,6 +367,13 @@
     protected override async Task LoadUserSettingsAsync()
     {
         userSettings = await UserSettingsService.GetSettingsAsync();
+    }
+
+    private Task BeginNewChat(Guid? parentChatId)
+    {
+        pendingParentChatId = parentChatId;
+        ChatSelection.Select(null);
+        return Task.CompletedTask;
     }
 
     private async Task StartChat()
@@ -411,7 +422,8 @@
                 _ = InvokeAsync(StateHasChanged);
             });
 
-            var session = await ChatManager.CreateAsync(request, progress: progress);
+            var session = await ChatManager.CreateAsync(request, progress: progress, parentChatId: pendingParentChatId);
+            pendingParentChatId = null;
             ChatSelection.Select(session);
             AttachSelectedSession();
             chatStarted = true;
