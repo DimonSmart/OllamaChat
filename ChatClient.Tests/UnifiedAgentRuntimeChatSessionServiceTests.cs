@@ -1712,6 +1712,72 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await manager.StopAsync(token);
     }
 
+    [Fact]
+    public async Task ChatManagementMcp_CancelingOldRunDoesNotCancelNewRunAndHistoryIsSafeDuringWrites()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var templateId = Guid.NewGuid();
+        var serverId = Guid.NewGuid();
+        var fixtures = new ConcurrentDictionary<Guid, DirectFixture>();
+        await using var provider = CreateChatManagementProvider(templateId, serverId, fixtures);
+        var manager = provider.GetRequiredService<ChatManager>();
+        var seed = CreateDirectFixture(fixedTemplateId: templateId, fixedServerId: serverId);
+        var caller = await manager.CreateAsync(seed.Request, token);
+        var client = await ConnectChatManagementAsync(caller, token);
+        var chat = await CreateManagedChatAsync(client, templateId, "Worker", token);
+        var worker = fixtures[chat].ChatClient;
+        worker.BlockSecondCall = true;
+
+        var first = manager.StartMessageRun(caller.Id, chat, "first");
+        Assert.Equal(ChatRunStartStatus.Accepted, first.Status);
+        Assert.Equal("Completed", (await WaitManagedRunAsync(client, first.RunId!.Value, token)).GetProperty("status").GetString());
+
+        var second = manager.StartMessageRun(caller.Id, chat, "second");
+        Assert.Equal(ChatRunStartStatus.Accepted, second.Status);
+        await worker.SecondCallStarted.Task.WaitAsync(token);
+
+        var oldCancellation = await client.CallToolAsync(
+            "cancel_run",
+            new Dictionary<string, object?> { ["runId"] = first.RunId.Value.ToString("D") },
+            cancellationToken: token);
+        Assert.NotEqual(true, oldCancellation.IsError);
+        Assert.Equal("Completed", oldCancellation.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.Equal(ManagedChatRunStatus.Running, manager.GetManagedRunSnapshot(second.RunId!.Value)!.Status);
+
+        // A previously obtained history snapshot must remain stable as the live transcript grows.
+        var session = manager.GetSession(chat)!;
+        var before = session.Runtime.GetMessageSnapshot();
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var reader = Task.Run(async () =>
+        {
+            while (!reading.IsCancellationRequested)
+            {
+                Assert.NotNull(manager.GetManagedChatMessages(chat, 20));
+                await Task.Yield();
+            }
+        }, token);
+        try
+        {
+            worker.ReleaseSecondCall.TrySetResult();
+            var result = await WaitManagedRunAsync(client, second.RunId.Value, token);
+            Assert.Equal("Completed", result.GetProperty("status").GetString());
+            Assert.Equal("answer-2", result.GetProperty("result").GetString());
+            for (var i = 0; i < 10; i++)
+            {
+                var next = manager.StartMessageRun(caller.Id, chat, $"next {i}");
+                Assert.Equal(ChatRunStartStatus.Accepted, next.Status);
+                Assert.Equal("Completed", (await WaitManagedRunAsync(client, next.RunId!.Value, token)).GetProperty("status").GetString());
+            }
+            Assert.True(session.Runtime.GetMessageSnapshot().Length > before.Length);
+            Assert.DoesNotContain(before, message => message.Content == "next 0");
+        }
+        finally
+        {
+            await reading.CancelAsync();
+            await reader;
+        }
+    }
+
     private static ServiceProvider CreateChatManagementProvider(
         Guid templateId,
         Guid serverId,
@@ -2105,6 +2171,11 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     {
         public List<RecordedChatRequest> Requests { get; } = [];
         public bool BlockFirstCall { get; set; }
+        public bool BlockSecondCall { get; set; }
+        public TaskCompletionSource SecondCallStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseSecondCall { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool FailFirstCall { get; set; }
         public string ResponsePrefix { get; set; } = "answer";
         public TaskCompletionSource FirstCallStarted { get; } =
@@ -2143,6 +2214,11 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 if (BlockFirstCall)
                     await ReleaseFirstCall.Task.WaitAsync(cancellationToken);
                 if (FailFirstCall) throw new InvalidOperationException("test model failure");
+            }
+            if (Requests.Count == 2 && BlockSecondCall)
+            {
+                SecondCallStarted.TrySetResult();
+                await ReleaseSecondCall.Task.WaitAsync(cancellationToken);
             }
             await Task.Yield();
             yield return new ChatResponseUpdate(ChatRole.Assistant, $"{ResponsePrefix}-{Requests.Count}");

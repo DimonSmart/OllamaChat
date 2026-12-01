@@ -161,7 +161,7 @@ public sealed partial class ChatManager
             return null;
 
         var safeLimit = Math.Clamp(limit, 1, MaximumReturnedMessages);
-        return session.Runtime.Messages
+        return session.Runtime.GetMessageSnapshot()
             .Where(static message => !message.IsStreaming)
             .TakeLast(safeLimit)
             .Select(static message => new ManagedChatMessageSnapshot(
@@ -189,8 +189,8 @@ public sealed partial class ChatManager
         if (target is null)
             return new ChatRunStartResult(ChatRunStartStatus.NotFound);
 
-        var baseline = target.Runtime.Messages.Select(static item => item.Id).ToHashSet();
-        var run = new ManagedChatRun(targetChatId, baseline);
+        var callerTitle = caller.Title;
+        ManagedChatRun run;
         Task operation;
         lock (target.Gate)
         {
@@ -203,6 +203,8 @@ public sealed partial class ChatManager
                 target.Runtime.PendingToolApproval is not null)
                 return new ChatRunStartResult(ChatRunStartStatus.Busy);
 
+            var baseline = target.Runtime.GetMessageSnapshot().Select(static item => item.Id).ToHashSet();
+            run = new ManagedChatRun(targetChatId, baseline);
             target.ActiveRun = run;
             try
             {
@@ -211,7 +213,7 @@ public sealed partial class ChatManager
                     token => target.Runtime.SendFromChatAsync(
                         message.Trim(),
                         callerChatId,
-                        caller.Title,
+                        callerTitle,
                         token),
                     default,
                     allowManagedRun: true);
@@ -286,14 +288,23 @@ public sealed partial class ChatManager
     {
         var run = GetRunRequired(runId);
         EnsureNotSelf(callerChatId, run.ChatId, "cancel");
-        var current = SnapshotRun(run);
-        if (ManagedChatRun.IsTerminal(current.Status))
-            return current;
+        var session = GetSession(run.ChatId);
+        if (session is null)
+            return run.Snapshot();
 
-        run.RequestCancellation();
-        await CancelAsync(run.ChatId).ConfigureAwait(false);
-        CompleteManagedRun(run, GetSession(run.ChatId), ManagedChatRunStatus.Canceled, null, null);
-        return SnapshotRun(run);
+        Task cancellation;
+        lock (session.Gate)
+        {
+            var current = run.Snapshot();
+            if (ManagedChatRun.IsTerminal(current.Status) ||
+                !ReferenceEquals(session.ActiveRun, run))
+                return current;
+
+            cancellation = CancelSessionLocked(session);
+        }
+
+        await cancellation.ConfigureAwait(false);
+        return run.Snapshot();
     }
 
     public async Task CloseManagedChatAsync(Guid callerChatId, Guid targetChatId)
@@ -392,7 +403,7 @@ public sealed partial class ChatManager
             return;
         }
 
-        var final = session.Runtime.Messages
+        var final = session.Runtime.GetMessageSnapshot()
             .Where(message =>
                 !message.IsStreaming &&
                 message.Role == AppChatRole.Assistant &&
@@ -408,17 +419,23 @@ public sealed partial class ChatManager
         string? result,
         string? error)
     {
-        if (!run.Complete(status, result, error))
-            return;
-
         if (session is not null)
         {
             lock (session.Gate)
             {
+                if (run.CancelRequested && status == ManagedChatRunStatus.Completed)
+                {
+                    status = ManagedChatRunStatus.Canceled;
+                    result = null;
+                }
+                if (!run.Complete(status, result, error))
+                    return;
                 if (ReferenceEquals(session.ActiveRun, run))
                     session.ActiveRun = null;
             }
         }
+        else if (!run.Complete(status, result, error))
+            return;
 
         lock (managedRunsGate)
         {
