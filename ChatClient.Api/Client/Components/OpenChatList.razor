@@ -77,51 +77,12 @@
     private bool Refresh()
     {
         var sessions = Manager.GetSessions().ToArray();
-        var byId = sessions.ToDictionary(static session => session.Id);
-        collapsed.RemoveWhere(id => !byId.ContainsKey(id));
+        var openIds = sessions.Select(session => session.Id).ToHashSet();
+        collapsed.RemoveWhere(id => !openIds.Contains(id));
 
-        var roots = new List<ManagedChatSession>();
-        var children = new Dictionary<Guid, List<ManagedChatSession>>();
-        foreach (var session in sessions)
-        {
-            if (session.ParentChatId is Guid parentId &&
-                parentId != session.Id &&
-                byId.ContainsKey(parentId))
-            {
-                if (!children.TryGetValue(parentId, out var branch))
-                    children[parentId] = branch = [];
-                branch.Add(session);
-            }
-            else
-            {
-                roots.Add(session);
-            }
-        }
-
-        var visible = new List<Row>(sessions.Length);
-        var visited = new HashSet<Guid>();
-        void AddVisible(ManagedChatSession session, int depth)
-        {
-            if (!visited.Add(session.Id))
-                return;
-
-            var hasChildren = children.TryGetValue(session.Id, out var branch) && branch.Count > 0;
-            visible.Add(new Row(session, session.Title, session.Status, depth, hasChildren));
-            if (!hasChildren || collapsed.Contains(session.Id))
-                return;
-
-            foreach (var child in branch!)
-                AddVisible(child, depth + 1);
-        }
-
-        foreach (var root in roots)
-            AddVisible(root, 0);
-
-        foreach (var session in sessions)
-            if (!visited.Contains(session.Id))
-                AddVisible(session, 0);
-
-        var next = visible.ToArray();
+        var next = OpenChatTree.Build(sessions, session => session.Id, session => session.ParentChatId, collapsed)
+            .Select(row => new Row(row.Item, row.Item.Title, row.Item.Status, row.Depth, row.HasChildren))
+            .ToArray();
         if (rows.SequenceEqual(next))
             return false;
         rows = next;
