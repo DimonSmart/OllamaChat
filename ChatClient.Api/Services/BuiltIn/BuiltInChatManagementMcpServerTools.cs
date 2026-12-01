@@ -68,6 +68,7 @@ public sealed class BuiltInChatManagementMcpServerTools
                         {
                             chatId = snapshot.ChatId,
                             title = snapshot.Title,
+                            parentChatId = snapshot.ParentChatId,
                             status = snapshot.Status.ToString(),
                             runStatus = snapshot.RunStatus?.ToString(),
                             isSelf = snapshot.ChatId == callerId
@@ -144,8 +145,9 @@ public sealed class BuiltInChatManagementMcpServerTools
             var session = await manager.CreateAsync(
                 request,
                 cancellationToken: cancellationToken,
-                title: title);
-            return new { chatId = session.Id };
+                title: title,
+                parentChatId: callerId);
+            return new { chatId = session.Id, parentChatId = session.ParentChatId };
         });
 
     [McpServerTool(Name = "send_message", UseStructuredContent = true)]
@@ -188,6 +190,7 @@ public sealed class BuiltInChatManagementMcpServerTools
             {
                 chatId = snapshot.ChatId,
                 title = snapshot.Title,
+                parentChatId = snapshot.ParentChatId,
                 status = snapshot.Status.ToString(),
                 runStatus = snapshot.RunStatus?.ToString()
             });
