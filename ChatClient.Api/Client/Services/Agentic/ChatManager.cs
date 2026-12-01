@@ -37,6 +37,7 @@ public sealed class ManagedChatSession
     internal Task? Cancellation { get; set; }
     internal Task? Closing { get; set; }
     public Guid Id => Runtime.Id;
+    public Guid? ParentChatId { get; internal set; }
     public ChatDraft Draft { get; } = new();
     private string? generatedTitle;
     public string? SavedTitle { get; internal set; }
@@ -96,9 +97,11 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
 
     public Task<ManagedChatSession> CreateAsync(ChatEngineSessionStartRequest request,
         CancellationToken cancellationToken = default, IProgress<ChatSessionStartProgress>? progress = null,
-        string? title = null)
+        string? title = null, Guid? parentChatId = null)
         => OpenAsync(Guid.NewGuid(), async (session, token) =>
         {
+            session.ParentChatId = parentChatId;
+            session.Runtime.ParentChatId = parentChatId;
             session.SavedTitle = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
             session.Runtime.InitialTitle = session.SavedTitle;
             await session.Runtime.StartAsync(request, token, progress);
@@ -108,6 +111,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
         CancellationToken cancellationToken = default, IProgress<ChatSessionRestoreProgress>? progress = null)
         => OpenAsync(chat.Id, async (session, token) =>
         {
+            session.ParentChatId = chat.ParentChatId;
+            session.Runtime.ParentChatId = chat.ParentChatId;
             await session.Runtime.RestoreSavedChatAsync(chat, token, progress);
             session.SavedTitle = chat.Title;
         }, cancellationToken);
