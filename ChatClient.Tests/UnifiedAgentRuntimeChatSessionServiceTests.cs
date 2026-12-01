@@ -1531,7 +1531,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Contains("wait_for_response", toolNames);
 
         var agents = await client.CallToolAsync("list_agents", cancellationToken: token);
-        Assert.False(agents.IsError, agents.StructuredContent?.ToString());
+        Assert.NotEqual(true, agents.IsError);
         var agent = Assert.Single(agents.StructuredContent!.Value.GetProperty("agents").EnumerateArray());
         Assert.Equal(templateId.ToString("D"), agent.GetProperty("agentId").GetString());
 
@@ -1554,8 +1554,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             "send_message",
             new Dictionary<string, object?> { ["chatId"] = chatB.ToString("D"), ["message"] = "task B" },
             cancellationToken: token);
-        Assert.False(sendA.IsError);
-        Assert.False(sendB.IsError);
+        Assert.NotEqual(true, sendA.IsError);
+        Assert.NotEqual(true, sendB.IsError);
         var runA = sendA.StructuredContent!.Value.GetProperty("runId").GetGuid();
         var runB = sendB.StructuredContent!.Value.GetProperty("runId").GetGuid();
         Assert.NotEqual(runA, runB);
@@ -1568,7 +1568,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             "send_message",
             new Dictionary<string, object?> { ["chatId"] = chatA.ToString("D"), ["message"] = "must not queue" },
             cancellationToken: token);
-        Assert.False(busy.IsError);
+        Assert.NotEqual(true, busy.IsError);
         Assert.Equal("Busy", busy.StructuredContent!.Value.GetProperty("status").GetString());
 
         var history = await client.CallToolAsync(
@@ -1798,7 +1798,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 ["title"] = title
             },
             cancellationToken: cancellationToken);
-        Assert.False(result.IsError, result.StructuredContent?.ToString());
+        Assert.NotEqual(true, result.IsError);
         return result.StructuredContent!.Value.GetProperty("chatId").GetGuid();
     }
 
