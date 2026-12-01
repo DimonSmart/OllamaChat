@@ -1620,18 +1620,31 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var grandchild = await CreateManagedChatAsync(childClient, templateId, "Grandchild", token);
         Assert.Equal(chatA, manager.GetSession(grandchild)!.ParentChatId);
 
+        fixtures[grandchild].ChatClient.BlockFirstCall = true;
+        var grandchildSend = await client.CallToolAsync(
+            "send_message",
+            new Dictionary<string, object?> { ["chatId"] = grandchild.ToString("D"), ["message"] = "keep running" },
+            cancellationToken: token);
+        var grandchildRun = grandchildSend.StructuredContent!.Value.GetProperty("runId").GetGuid();
+        await fixtures[grandchild].ChatClient.FirstCallStarted.Task.WaitAsync(token);
+
         await client.CallToolAsync(
             "close_chat",
             new Dictionary<string, object?> { ["chatId"] = chatA.ToString("D") },
             cancellationToken: token);
         Assert.Null(manager.GetSession(chatA));
         Assert.Equal(chatA, manager.GetSession(grandchild)!.ParentChatId);
+        Assert.True(manager.GetSession(grandchild)!.IsBusy);
+        Assert.Equal(ManagedChatRunStatus.Running, manager.GetManagedRunSnapshot(grandchildRun)!.Status);
 
         var orphanStatus = await client.CallToolAsync(
             "get_chat_status",
             new Dictionary<string, object?> { ["chatId"] = grandchild.ToString("D") },
             cancellationToken: token);
         Assert.Equal(chatA, orphanStatus.StructuredContent!.Value.GetProperty("parentChatId").GetGuid());
+
+        fixtures[grandchild].ChatClient.ReleaseFirstCall.TrySetResult();
+        Assert.Equal("Completed", (await WaitManagedRunAsync(client, grandchildRun, token)).GetProperty("status").GetString());
 
         await client.CallToolAsync(
             "close_chat",
