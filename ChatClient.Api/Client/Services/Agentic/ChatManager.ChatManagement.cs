@@ -37,6 +37,7 @@ public sealed record ManagedChatMessageSnapshot(
 public sealed record ManagedChatSnapshot(
     Guid ChatId,
     string Title,
+    Guid? ParentChatId,
     OpenChatStatus Status,
     ManagedChatRunStatus? RunStatus = null);
 
@@ -141,7 +142,7 @@ public sealed partial class ChatManager
             return null;
 
         var run = GetActiveRunSnapshot(chatId);
-        return new ManagedChatSnapshot(session.Id, session.Title, session.Status, run?.Status);
+        return new ManagedChatSnapshot(session.Id, session.Title, session.ParentChatId, session.Status, run?.Status);
     }
 
     public ManagedChatRunSnapshot? GetActiveRunSnapshot(Guid chatId)
