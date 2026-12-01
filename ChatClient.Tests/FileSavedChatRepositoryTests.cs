@@ -2,6 +2,7 @@ using ChatClient.Domain.Models;
 using ChatClient.Infrastructure.Repositories;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ChatClient.Tests;
 
@@ -20,7 +21,9 @@ public sealed class FileSavedChatRepositoryTests
             var summary = Assert.Single(await repository.GetAllAsync(root, TestContext.Current.CancellationToken));
             Assert.Equal(chat.Launch.RuntimeReference, summary.RuntimeReference);
             Assert.Equal(chat.Launch.AgentName, summary.AgentName);
+            Assert.Equal(chat.ParentChatId, summary.ParentChatId);
             var json = await File.ReadAllTextAsync(Path.Combine(root, $"{chat.Id:N}.json"), TestContext.Current.CancellationToken);
+            Assert.Contains("\"parentChatId\"", json, StringComparison.Ordinal);
             Assert.Contains("\"runtimeReference\"", json, StringComparison.Ordinal);
             Assert.Contains("\"agentName\"", json, StringComparison.Ordinal);
         }
@@ -56,6 +59,29 @@ public sealed class FileSavedChatRepositoryTests
             Assert.Equal(message.AgentName, restoredMessage.AgentName);
             Assert.Equal(message.Usage, restoredMessage.Usage);
             Assert.NotEqual(restoredMessage.Content, restoredMessage.Statistics);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task GetAsync_LegacyDocumentWithoutParentChatIdLoadsAsRoot()
+    {
+        var root = CreateRoot();
+        try
+        {
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var chat = CreateChat();
+            chat.ParentChatId = null;
+            await repository.SaveAsync(root, chat, TestContext.Current.CancellationToken);
+
+            var path = Path.Combine(root, $"{chat.Id:N}.json");
+            var document = JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken))!.AsObject();
+            Assert.True(document.Remove("parentChatId"));
+            await File.WriteAllTextAsync(path, document.ToJsonString(), TestContext.Current.CancellationToken);
+
+            var restored = await repository.GetAsync(root, chat.Id, TestContext.Current.CancellationToken);
+            Assert.NotNull(restored);
+            Assert.Null(restored.ParentChatId);
         }
         finally { Directory.Delete(root, true); }
     }
@@ -180,6 +206,7 @@ public sealed class FileSavedChatRepositoryTests
     private static SavedChatDocument CreateChat() => new()
     {
         Id = Guid.NewGuid(),
+        ParentChatId = Guid.NewGuid(),
         Title = "Chat",
         CreatedAtUtc = DateTime.UtcNow,
         UpdatedAtUtc = DateTime.UtcNow,
