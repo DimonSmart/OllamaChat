@@ -1,4 +1,5 @@
 using ChatClient.Api.Client.Services.Agentic;
+using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
@@ -84,6 +85,7 @@ public sealed class BuiltInChatManagementMcpServerTools
         ChatManager manager,
         IAgentDefinitionCatalog catalog,
         IAgentSessionDefinitionResolver resolver,
+        IUserSettingsService settingsService,
         ChatSessionIdentity identity,
         [Description("Saved agent id from list_agents.")] string agentId,
         [Description("Optional display title for the new chat.")] string? title = null,
@@ -118,9 +120,13 @@ public sealed class BuiltInChatManagementMcpServerTools
                     : null
             }.Snapshot();
 
+            var settings = await settingsService.GetSettingsAsync(cancellationToken);
+            var selection = AgentSessionDefinitionResolver.SelectChildModel(
+                descriptor.ConfiguredModel, manager.GetSession(callerId)?.Runtime.ActiveSession?.Model, settings.DefaultModel);
             var resolved = await resolver.ResolveAsync(reference, new AgentSessionDefinitionRequest
             {
-                UiModelSelection = new ServerModelSelection(null, null),
+                UiModelSelection = selection,
+                UseCompleteModelSelection = true,
                 Inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                 Overrides = overrides
             }, cancellationToken);

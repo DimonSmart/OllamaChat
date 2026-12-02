@@ -150,8 +150,8 @@
                                                          Disabled="@isStartingChat" />
                             }
 
-                            <ServerModelPicker Value="ModelSelectionContext.Value"
-                                               ValueChanged="ModelSelectionContext.SetValueAsync"
+                            <ServerModelPicker Value="LaunchModelSelection"
+                                               ValueChanged="OnLaunchModelChangedAsync"
                                                Presentation="ServerModelPickerPresentation.Toolbar"
                                                FillAvailableWidth="false"
                                                Disabled="isStartingChat"
@@ -267,6 +267,10 @@
     private bool isValidatingLaunch;
     private bool isStartingChat;
     private Guid? pendingParentChatId;
+    private ServerModel? parentModel;
+    private ServerModelSelection childModelSelection = new(null, null);
+    private bool childModelExplicitlySelected;
+    private ServerModelSelection LaunchModelSelection => pendingParentChatId.HasValue ? childModelSelection : ModelSelectionContext.Value;
     private string? startStatus;
     private string? startError;
     private ServerModelSelection previousUiModelSelection = new(null, null);
@@ -372,6 +376,9 @@
     private Task BeginNewChat(Guid? parentChatId)
     {
         pendingParentChatId = parentChatId;
+        parentModel = parentChatId is Guid id ? ChatManager.GetSession(id)?.Runtime.ActiveSession?.Model : null;
+        childModelExplicitlySelected = false;
+        UpdateChildModelDefault();
         ChatSelection.Select(null);
         return Task.CompletedTask;
     }
@@ -392,7 +399,8 @@
             var launchOverrides = await BuildResolvedOverridesAsync();
             var resolved = await SessionDefinitionResolver.ResolveAsync(selectedDefinition.Reference, new AgentSessionDefinitionRequest
             {
-                UiModelSelection = UiModelSelection,
+                UiModelSelection = LaunchModelSelection,
+                UseCompleteModelSelection = pendingParentChatId.HasValue,
                 Inputs = BuildInputs(),
                 Overrides = launchOverrides
             });
@@ -477,6 +485,7 @@
     private void SetSelectedDefinition(AgentDefinitionDescriptor? item)
     {
         selectedDefinition = item;
+        UpdateChildModelDefault();
         inputDefinitions = item?.Inputs ?? [];
         inputValues.Clear();
         mcpServerBindings = item?.DefaultMcpServerBindings
@@ -496,6 +505,25 @@
             else if (input.DefaultValue is not null)
                 inputValues[input.Key] = input.DefaultValue;
         }
+    }
+
+    private void UpdateChildModelDefault()
+    {
+        if (pendingParentChatId.HasValue && !childModelExplicitlySelected)
+            childModelSelection = AgentSessionDefinitionResolver.SelectChildModel(
+                selectedDefinition?.ConfiguredModel ?? new ServerModelSelection(null, null), parentModel, UiModelSelection);
+    }
+
+    private async Task OnLaunchModelChangedAsync(ServerModelSelection value)
+    {
+        if (pendingParentChatId.HasValue)
+        {
+            childModelSelection = value;
+            childModelExplicitlySelected = true;
+            await RefreshLaunchValidationAsync();
+        }
+        else
+            await ModelSelectionContext.SetValueAsync(value);
     }
 
     private AgentDefinitionDescriptor? GetDefaultDefinition() =>
@@ -678,7 +706,8 @@
         {
             var request = new AgentSessionDefinitionRequest
             {
-                UiModelSelection = UiModelSelection,
+                UiModelSelection = LaunchModelSelection,
+                UseCompleteModelSelection = pendingParentChatId.HasValue,
                 Inputs = BuildInputs(),
                 Overrides = await BuildResolvedOverridesAsync()
             };

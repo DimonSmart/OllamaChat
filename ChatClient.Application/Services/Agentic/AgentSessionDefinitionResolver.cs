@@ -12,6 +12,8 @@ public sealed record AgentSessionDefinitionRequest
 {
     public ServerModelSelection UiModelSelection { get; init; } = new(null, null);
 
+    public bool UseCompleteModelSelection { get; init; }
+
     public IReadOnlyDictionary<string, string> Inputs { get; init; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -162,6 +164,23 @@ public sealed class AgentSessionDefinitionResolver(
         };
     }
 
+    public static ServerModelSelection SelectChildModel(
+        ServerModelSelection configuredModel, ServerModel? parentModel, ServerModelSelection globalModel)
+    {
+        var empty = new ServerModelSelection(null, null);
+        foreach (var selection in new[]
+        {
+            configuredModel,
+            parentModel is null ? empty : new ServerModelSelection(parentModel.ServerId, parentModel.ModelName),
+            globalModel
+        })
+        {
+            if (ModelSelectionHelper.TryGetEffectiveModel(empty, selection, out var model))
+                return new ServerModelSelection(model.ServerId, model.ModelName);
+        }
+        return empty;
+    }
+
     private async Task<(AgentDefinitionLaunchValidation Validation, ServerModel? Model)> ValidateLaunchAsync(
         AgentDefinitionReference reference,
         AgentDefinitionDescriptor descriptor,
@@ -231,7 +250,7 @@ public sealed class AgentSessionDefinitionResolver(
         if (descriptor.ModelRequirement != AgentModelRequirement.None)
         {
             if (ModelSelectionHelper.TryGetEffectiveModel(
-                    descriptor.ConfiguredModel,
+                    request.UseCompleteModelSelection ? new ServerModelSelection(null, null) : descriptor.ConfiguredModel,
                     request.UiModelSelection,
                     out var resolved))
             {

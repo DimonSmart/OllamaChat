@@ -2,8 +2,8 @@ using ChatClient.Api.Client.Pages;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Diagnostics;
 using ChatClient.Api.Services;
-using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Api.Services.AgentRuntime;
+using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
@@ -15,8 +15,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using ModelContextProtocol.Client;
+using Moq;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -1545,6 +1545,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Equal("Worker A", manager.GetSession(chatA)!.Title);
         Assert.Equal("Worker B", manager.GetSession(chatB)!.Title);
         Assert.Equal(caller.Id, manager.GetSession(chatA)!.ParentChatId);
+        Assert.Equal(caller.Runtime.ActiveSession!.Model, manager.GetSession(chatA)!.Runtime.ActiveSession!.Model);
         Assert.Equal(caller.Id, manager.GetSession(chatB)!.ParentChatId);
 
         fixtures[chatA].ChatClient.ResponsePrefix = "worker-a";
@@ -1619,6 +1620,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var childClient = await ConnectChatManagementAsync(manager.GetSession(chatA)!, token);
         var grandchild = await CreateManagedChatAsync(childClient, templateId, "Grandchild", token);
         Assert.Equal(chatA, manager.GetSession(grandchild)!.ParentChatId);
+        Assert.Equal(caller.Runtime.ActiveSession!.Model, manager.GetSession(grandchild)!.Runtime.ActiveSession!.Model);
 
         fixtures[grandchild].ChatClient.BlockFirstCall = true;
         var grandchildSend = await client.CallToolAsync(
@@ -1835,7 +1837,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Name = "Managed Test Agent",
             Description = "Test agent for Chat Management MCP.",
             RuntimeKind = AgentRuntimeKind.LlmAgent,
-            ConfiguredModel = new ServerModelSelection(serverId, "test-model"),
+            ConfiguredModel = new ServerModelSelection(null, null),
             ModelRequirement = AgentModelRequirement.Required,
             LaunchCapabilities = new AgentLaunchCapabilities { SupportsMcpBindingOverrides = true }
         };
@@ -1866,7 +1868,12 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
 
         var resolver = new Mock<IAgentSessionDefinitionResolver>(MockBehavior.Strict);
         resolver.Setup(value => value.ResolveAsync(It.IsAny<AgentDefinitionReference>(), It.IsAny<AgentSessionDefinitionRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(resolved);
+            .ReturnsAsync((AgentDefinitionReference _, AgentSessionDefinitionRequest request, CancellationToken _) =>
+                resolved with
+                {
+                    DefaultModel = request.UiModelSelection.ServerId is Guid id && request.UiModelSelection.ModelName is { Length: > 0 } name
+                    ? new ServerModel(id, name) : null
+                });
         resolver.Setup(value => value.ValidateAsync(It.IsAny<AgentDefinitionReference>(), It.IsAny<AgentSessionDefinitionRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(validation);
 
@@ -1876,6 +1883,9 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         return BuiltInMcpTestHost.CreateServices(services =>
         {
             services.AddSingleton(config.Object);
+            var settings = new Mock<IUserSettingsService>();
+            settings.Setup(value => value.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings());
+            services.AddSingleton(settings.Object);
             services.AddScoped<IAgentDefinitionCatalog>(_ => catalog.Object);
             services.AddScoped<IAgentSessionDefinitionResolver>(_ => resolver.Object);
             services.AddScoped(sp =>
@@ -2259,7 +2269,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 FirstCallStarted.TrySetResult();
                 if (BlockFirstCall)
                     await ReleaseFirstCall.Task.WaitAsync(cancellationToken);
-                if (FailFirstCall) throw new InvalidOperationException("test model failure");
+                if (FailFirstCall)
+                    throw new InvalidOperationException("test model failure");
             }
             if (Requests.Count == 2 && BlockSecondCall)
             {

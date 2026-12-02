@@ -171,6 +171,44 @@ public sealed class AgentSessionDefinitionResolverTests
         Assert.True(validation.CanLaunch);
     }
 
+    [Fact]
+    public async Task ChildModelSelection_PreservesPairsPriorityAndValidation()
+    {
+        var agent = new ServerModelSelection(Guid.NewGuid(), "agent");
+        var parent = new ServerModel(Guid.NewGuid(), "parent");
+        var global = new ServerModelSelection(Guid.NewGuid(), "global");
+        var empty = new ServerModelSelection(null, null);
+        Assert.Equal(agent, AgentSessionDefinitionResolver.SelectChildModel(agent, parent, global));
+        Assert.Equal(new ServerModelSelection(parent.ServerId, parent.ModelName),
+            AgentSessionDefinitionResolver.SelectChildModel(empty, parent, global));
+        Assert.Equal(global, AgentSessionDefinitionResolver.SelectChildModel(new ServerModelSelection(agent.ServerId, null), null, global));
+        Assert.Equal(empty, AgentSessionDefinitionResolver.SelectChildModel(new ServerModelSelection(agent.ServerId, null), null, new ServerModelSelection(null, "model")));
+
+        var resolver = CreateResolver(new AgentDefinitionDescriptor
+        {
+            Reference = Reference,
+            Name = "Agent",
+            RuntimeKind = AgentRuntimeKind.LlmAgent,
+            ModelRequirement = AgentModelRequirement.Required,
+            ConfiguredModel = new ServerModelSelection(agent.ServerId, null),
+            LaunchCapabilities = new AgentLaunchCapabilities { RequiresFunctionCalling = true }
+        }, supportsFunctionCalling: false);
+        var invalid = await resolver.ResolveAsync(Reference, new AgentSessionDefinitionRequest
+        {
+            UiModelSelection = new ServerModelSelection(null, "model"),
+            UseCompleteModelSelection = true
+        }, TestContext.Current.CancellationToken);
+        Assert.False(invalid.Validation.CanLaunch);
+        Assert.Null(invalid.DefaultModel);
+        var incompatible = await resolver.ResolveAsync(Reference, new AgentSessionDefinitionRequest
+        {
+            UiModelSelection = new ServerModelSelection(parent.ServerId, parent.ModelName),
+            UseCompleteModelSelection = true
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(parent, incompatible.DefaultModel);
+        Assert.Contains(incompatible.Validation.Problems, problem => problem.Message.Contains("function calling", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static AgentDefinitionDescriptor DescriptorWithInput(AgentInputDefinitionKind kind) =>
         new()
         {
