@@ -7,6 +7,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.Protocol;
@@ -17,6 +18,30 @@ namespace ChatClient.Tests;
 
 public class AgenticToolSetBuilderTests
 {
+    [Fact]
+    public async Task InvokeAsync_LogsReadableUnicodeInNestedJsonWithoutChangingResult()
+    {
+        var innerJson = JsonSerializer.Serialize(new { result = "Привет, мир!" });
+        var toolResult = new { content = new[] { new { type = "text", text = innerJson } } };
+        var logger = new Mock<ILogger>();
+        var toolSet = AgenticToolSetBuilder.Build(
+            ["search"],
+            [CreateTool("docs", "search", executeAsync: (_, _) => Task.FromResult<object>(toolResult))],
+            TestPolicy,
+            TestInteractionService.Instance,
+            logger.Object);
+
+        var function = Assert.IsAssignableFrom<AIFunction>(Assert.Single(toolSet.MetadataByName).Value.Tool);
+        var result = await function.InvokeAsync(new AIFunctionArguments(), cancellationToken: TestContext.Current.CancellationToken);
+
+        var resultJson = Assert.IsType<JsonElement>(result);
+        Assert.Equal(innerJson, resultJson.GetProperty("content")[0].GetProperty("text").GetString());
+        logger.Verify(log => log.Log(
+            LogLevel.Information, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state != null && state.ToString()!.Contains("Result=") && state.ToString()!.Contains("Привет, мир!")),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
     [Fact]
     public void AddApplicationServices_BindsToolPolicyConfiguration()
     {

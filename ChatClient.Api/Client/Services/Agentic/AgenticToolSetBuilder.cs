@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
@@ -482,7 +483,12 @@ internal sealed class PolicyAgenticFunction : DelegatingAIFunction
             return "<empty>";
         }
 
-        var singleLine = payload.Replace("\r", " ").Replace("\n", " ").Trim();
+        var readable = Regex.Replace(payload, @"\\+u([0-9a-fA-F]{4})", match =>
+        {
+            var value = Convert.ToInt32(match.Groups[1].Value, 16);
+            return value >= 0x80 && !char.IsControl((char)value) ? ((char)value).ToString() : match.Value;
+        });
+        var singleLine = readable.Replace("\r", " ").Replace("\n", " ").Trim();
         if (singleLine.Length <= maxLength)
         {
             return singleLine;
