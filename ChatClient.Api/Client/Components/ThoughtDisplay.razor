@@ -5,9 +5,9 @@
 <MudXChatBubble Class="@($"think-line {(isExpanded ? "expanded" : "collapsed")}")" OnClick="Toggle">
     @if (isExpanded)
     {
-        <MudText Typo="Typo.caption" Class="mud-text-secondary font-italic">
+        <div class="app-markdown mud-typography-caption mud-text-secondary font-italic">
             @((MarkupString)HtmlText)
-        </MudText>
+        </div>
     }
     else
     {

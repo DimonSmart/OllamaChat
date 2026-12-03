@@ -1,0 +1,106 @@
+.app-markdown {
+    line-height: 1.55;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.app-markdown pre {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow-x: auto;
+}
+
+.app-markdown pre code {
+    white-space: pre;
+}
+
+.app-markdown :not(pre) > code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.app-markdown > :first-child {
+    margin-top: 0;
+}
+
+.app-markdown > :last-child {
+    margin-bottom: 0;
+}
+
+.app-markdown ul,
+.app-markdown ol {
+    margin: 0.5rem 0;
+}
+
+.app-markdown ul {
+    list-style: none;
+    padding-inline-start: 1.35rem;
+}
+
+.app-markdown ol {
+    list-style: none;
+    counter-reset: app-markdown-ordered-list;
+    padding-inline-start: 1.65rem;
+}
+
+.app-markdown ul > li,
+.app-markdown ol > li {
+    position: relative;
+    margin: 0.2rem 0;
+}
+
+.app-markdown ul > li::before {
+    content: "\2022";
+    position: absolute;
+    left: -0.78rem;
+    font-weight: 700;
+}
+
+.app-markdown ol > li {
+    counter-increment: app-markdown-ordered-list;
+}
+
+.app-markdown ol > li::before {
+    content: counter(app-markdown-ordered-list) ".";
+    position: absolute;
+    left: -1.5rem;
+    width: 1.15rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.app-markdown li > :first-child {
+    margin-top: 0;
+}
+
+.app-markdown li > :last-child {
+    margin-bottom: 0;
+}
+
+.app-markdown ul.task-list {
+    padding-inline-start: 1.35rem;
+}
+
+.app-markdown ul.task-list > li::before {
+    content: none;
+}
+
+.app-markdown p, .app-markdown blockquote, .app-markdown pre, .app-markdown table { margin-block: var(--app-control-gap); }
+.app-markdown :is(h1,h2,h3,h4,h5,h6) { margin-block: var(--app-section-gap) var(--app-control-gap); font-weight: 600; line-height: 1.3; }
+.app-markdown h1 { font-size: 1.4em; }
+.app-markdown h2 { font-size: 1.25em; }
+.app-markdown h3 { font-size: 1.125em; }
+.app-markdown :is(h4,h5,h6) { font-size: 1em; }
+.app-markdown a { color: var(--mud-palette-primary); text-decoration: underline; overflow-wrap: anywhere; }
+.app-markdown blockquote { border-inline-start: 3px solid var(--mud-palette-lines-default); padding-inline-start: var(--app-section-gap); color: var(--mud-palette-text-secondary); }
+.app-markdown :not(pre) > code, .app-markdown pre { background: var(--mud-palette-background-gray, var(--mud-palette-background)); border-radius: var(--mud-default-borderradius); }
+.app-markdown :not(pre) > code { padding: .1em .25em; }
+.app-markdown pre { padding: var(--app-control-gap); }
+.app-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.app-markdown :is(th,td) { border: 1px solid var(--mud-palette-lines-default); padding: var(--app-space-xs) var(--app-control-gap); text-align: start; }
+.app-markdown th { background: var(--mud-palette-background-gray, var(--mud-palette-background)); }
+.app-markdown img { max-width: 100%; height: auto; }
+.app-markdown { overflow-wrap: anywhere; }
+.app-markdown > :first-child { margin-top: 0; }
+.app-markdown > :last-child { margin-bottom: 0; }
