@@ -646,12 +646,12 @@
 
     private bool HasConfiguredMcpBindings(AgentTemplateDefinition agent)
     {
-        return agent.McpServerBindings.Any(binding => binding.Enabled && binding.HasIdentity);
+        return agent.McpServerBindings.Any(McpBindingEditorState.IsActive);
     }
 
     private string GetToolingDisplayText(AgentTemplateDefinition agent)
     {
-        var activeBindings = agent.McpServerBindings.Count(binding => binding.Enabled && binding.HasIdentity);
+        var activeBindings = agent.McpServerBindings.Count(McpBindingEditorState.IsActive);
         if (activeBindings > 0)
         {
             return activeBindings == 1 ? "1 MCP" : $"{activeBindings} MCP";
@@ -662,7 +662,7 @@
 
     private string GetToolingTooltip(AgentTemplateDefinition agent)
     {
-        var activeBindings = agent.McpServerBindings.Where(binding => binding.Enabled && binding.HasIdentity).ToList();
+        var activeBindings = agent.McpServerBindings.Where(McpBindingEditorState.IsActive).ToList();
         if (activeBindings.Count == 0)
         {
             return "No MCP attachments configured.";
@@ -741,21 +741,8 @@
                 .Where(pair => allowedKeys.Contains(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
 
-            if (binding.Enabled)
-            {
-                foreach (var definition in serverDescriptor.OverrideDefinitions.Where(static definition => definition.Required))
-                {
-                    if (binding.Parameters.TryGetValue(definition.Key, out var value) &&
-                        !string.IsNullOrWhiteSpace(value))
-                    {
-                        continue;
-                    }
-
-                    var label = string.IsNullOrWhiteSpace(definition.Label) ? definition.Key : definition.Label;
-                    return $"Attachment '{GetBindingDisplayName(binding, serverDescriptor)}' requires override '{label}'.";
-                }
-
-            }
+            if (binding.Enabled && McpBindingEditorState.GetParameterError(binding, serverDescriptor) is { } error)
+                return $"Attachment '{GetBindingDisplayName(binding, serverDescriptor)}': {error}";
 
             normalizedBindings.Add(binding);
         }

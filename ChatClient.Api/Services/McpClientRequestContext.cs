@@ -11,14 +11,17 @@ public sealed class McpClientRequestContext
 
     public static McpClientRequestContext Empty { get; } = new([]);
 
-    public McpClientRequestContext(IReadOnlyCollection<McpServerSessionBinding>? bindings)
+    public McpClientRequestContext(IReadOnlyCollection<McpServerSessionBinding>? bindings, bool strictDiscovery = false)
     {
+        StrictDiscovery = strictDiscovery;
         Bindings = bindings?
             .Where(static binding => binding is not null && binding.HasIdentity && binding.Enabled)
             .Select(static binding => binding.Clone())
             .OrderBy(static binding => binding.GetBindingKey(), StringComparer.OrdinalIgnoreCase)
             .ToArray() ?? [];
     }
+
+    public bool StrictDiscovery { get; }
 
     public IReadOnlyList<McpServerSessionBinding> Bindings { get; }
 
@@ -36,7 +39,9 @@ public sealed class McpClientRequestContext
         ArgumentNullException.ThrowIfNull(serverDescriptor);
 
         return Bindings
-            .Where(binding => binding.Matches(serverDescriptor))
+            .Where(binding => StrictDiscovery && binding.ServerId is Guid id && id != Guid.Empty
+                ? serverDescriptor.Id == id
+                : binding.Matches(serverDescriptor))
             .ToArray();
     }
 

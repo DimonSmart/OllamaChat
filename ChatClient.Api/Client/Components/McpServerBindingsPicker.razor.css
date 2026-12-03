@@ -1,88 +1,37 @@
-.mcp-bindings-picker {
-    min-width: 0;
-    max-width: 100%;
-}
-
-.mcp-bindings-picker__summary {
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
+.mcp-bindings-picker { min-width: 0; max-width: 100%; }
+.mcp-bindings-picker__summary { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-bindings-picker__popover {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    width: min(24rem, calc(100vw - 2rem));
-    max-height: min(38rem, calc(100vh - 4rem));
-    overflow: auto;
-    padding: 0.5rem;
-}
-
-.mcp-bindings-picker__rows {
-    display: flex;
-    flex-direction: column;
+    gap: var(--app-control-gap, .375rem);
+    width: min(33rem, calc(100vw - 2rem));
+    max-height: min(36rem, calc(100dvh - 5rem));
+    padding: .5rem;
     min-width: 0;
 }
-
+.mcp-bindings-picker__filters, .mcp-bindings-picker__footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    flex-shrink: 0;
+}
+.mcp-bindings-picker__rows { overflow-y: auto; min-height: 0; min-width: 0; overscroll-behavior: contain; }
 .mcp-bindings-picker__row {
-    min-width: 0;
-}
-
-.mcp-bindings-picker__rows ::deep .mcp-bindings-picker__row .mud-button-label {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-auto-flow: column;
     align-items: center;
-    justify-content: flex-start;
-    gap: 0.5rem;
-    width: 100%;
-    text-align: left;
-    text-transform: none;
+    min-height: 2rem;
+    gap: .125rem;
 }
-
-.mcp-bindings-picker__row--off {
-    opacity: 0.72;
-}
-
-.mcp-bindings-picker__name {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.mcp-bindings-picker__state,
-.mcp-bindings-picker__loading,
-.mcp-bindings-picker__empty {
-    color: var(--mud-palette-text-secondary);
-}
-
-.mcp-bindings-picker__state {
-    flex: 0 0 auto;
-    white-space: nowrap;
-}
-
-.mcp-bindings-picker__empty,
-.mcp-bindings-picker__loading {
-    padding: 0.5rem;
-}
-
-.mcp-bindings-picker__detail-header {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
-}
-
-.mcp-bindings-picker__detail-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.mcp-bindings-picker__detail {
-    min-width: 0;
+.mcp-bindings-picker__row:has(> :nth-child(6)) { grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; }
+.mcp-bindings-picker__row:has(> :nth-child(7)) { grid-template-columns: auto auto minmax(0, 1fr) auto auto auto auto; }
+.mcp-bindings-picker__name, .mcp-bindings-picker__state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mcp-bindings-picker__state { font-size: .75rem; color: var(--mud-palette-text-secondary); }
+.mcp-bindings-picker__warning { color: var(--mud-palette-warning); font-size: .75rem; overflow-wrap: anywhere; padding-inline: .5rem; }
+.mcp-bindings-picker__tools { padding-inline-start: 2rem; }
+.mcp-bindings-picker__popover ::deep :focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: -2px; }
+@media (max-width: 480px) {
+    .mcp-bindings-picker__state { max-width: 5rem; }
+    .mcp-bindings-picker__tools { padding-inline-start: .75rem; }
 }

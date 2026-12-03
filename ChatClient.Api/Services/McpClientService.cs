@@ -45,16 +45,22 @@ public class McpClientService(
         var cached = false;
         try
         {
-            if (_clientSets.TryGetValue(fingerprint, out var cachedClientSet))
+            if (!normalizedContext.StrictDiscovery && _clientSets.TryGetValue(fingerprint, out var cachedClientSet))
             {
                 cachedClientSet.LastAccessUtc = DateTime.UtcNow;
                 return cachedClientSet.Clients;
             }
 
+            if (normalizedContext.StrictDiscovery && !normalizedContext.HasBindings)
+                throw new InvalidOperationException("Discovery requires an explicit binding.");
+
             if (mcpServerDescriptors.Count == 0)
             {
                 logger.LogWarning("No MCP server configurations found");
+                if (normalizedContext.StrictDiscovery)
+                    throw new InvalidOperationException("MCP server is not registered.");
                 _clientSets[fingerprint] = new CachedClientSet(newClients);
+                cached = true;
                 return newClients;
             }
 
@@ -110,10 +116,19 @@ public class McpClientService(
                 catch (Exception ex)
                 {
                     logger.LogError(ex, "Failed to create MCP client for server: {ServerName}", serverDescriptor.Name);
+                    if (normalizedContext.StrictDiscovery) throw;
                 }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (normalizedContext.StrictDiscovery)
+            {
+                if (newClients.Count == 0)
+                    throw new InvalidOperationException("MCP connection failed.");
+                // The discovery catalog owns these short-lived handles; never evict session clients for UI discovery.
+                cached = true;
+                return newClients;
+            }
             _clientSets[fingerprint] = new CachedClientSet(newClients);
             cached = true;
             await EvictIfNeededAsync(fingerprint);
