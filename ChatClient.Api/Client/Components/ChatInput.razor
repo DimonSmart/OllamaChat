@@ -26,7 +26,7 @@
                   ValueChanged="OnCurrentTextChanged"
                   Immediate="true"
                   Lines="3"
-                  MaxLines="15"
+                  MaxLines="8"
                   Sizing="InputSizing.Auto"
                   InputId="@_messageInputId"
                   Placeholder="@Label"
@@ -35,7 +35,7 @@
                   Margin="Margin.Dense"
                   OnKeyDown="HandleKeyDown" />
 
-    <div class="d-flex align-center gap-1">
+    <div class="d-flex align-center gap-1 chat-composer-actions">
         @if (AllowFileAttachments)
         {
             <MudFileUpload T="IReadOnlyList<IBrowserFile>"
@@ -134,6 +134,7 @@
                     <MudChip T="string"
                              OnClose="() => RemoveFile(file)"
                              CloseIcon="@Icons.Material.Filled.Clear"
+                             Class="chat-composer-attachment"
                              Color="Color.Info"
                              Size="Size.Small">
                         <MudIcon Icon="@ChatDisplayHelper.GetFileIcon(file.ContentType)" Class="mr-1" />

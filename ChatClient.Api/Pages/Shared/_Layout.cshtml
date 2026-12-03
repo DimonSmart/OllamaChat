@@ -45,6 +45,7 @@
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>
     <script src="_content/Z.Blazor.Diagrams/script.min.js"></script>
     <script src="js/voice-input.js" asp-append-version="true"></script>
+    <script src="js/chat-message-scroll.js" asp-append-version="true"></script>
     <script src="_framework/blazor.server.js" autostart="false"></script>
     <script>
         Blazor.start({
@@ -68,9 +69,6 @@
     <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 
     <script>
-        window.scrollToBottom = function () {
-            window.scrollTo(0, document.documentElement.scrollHeight);
-        }
         window.copyText = function (text) {
             return navigator.clipboard.writeText(text);
         }

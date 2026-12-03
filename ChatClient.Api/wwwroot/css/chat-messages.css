@@ -1,14 +1,22 @@
 /* MudX renders bubbles and icons outside the owning Razor scope. Keep overrides feature-qualified. */
 .chat-messages-container {
-    padding: 1rem;
-    padding-bottom: 10rem;
+    display: block;
+    padding: var(--app-space-lg);
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+}
+
+.chat-messages-content {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    overflow-x: hidden;
 }
 
-.chat-messages-container > *,
+.chat-messages-content > *,
 .chat-messages-container .mudx-chat,
 .chat-messages-container .mcp-call {
     min-width: 0;

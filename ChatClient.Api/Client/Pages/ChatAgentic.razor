@@ -19,7 +19,7 @@
     <div class="multi-chat-layout">
         <OpenChatList Selected="SelectedSession" Launching="isStartingChat" OnNewChatRequested="BeginNewChat" />
         <main class="multi-chat-content">
-    <MudStack Class="chat-container">
+    <MudStack Class="@(chatStarted ? "chat-container chat-container--active" : "chat-container chat-container--launch")">
     @if (isLoadingInitialData)
     {
         <MudOverlay Visible="true" DarkBackground="true" Absolute="true">

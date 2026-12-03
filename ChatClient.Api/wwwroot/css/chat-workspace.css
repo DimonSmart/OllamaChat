@@ -1,15 +1,67 @@
-/* Chat styles */
+/* Shared workspace geometry crosses MudBlazor component boundaries. */
+.multi-chat-layout {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    gap: var(--app-section-gap);
+}
+
+.multi-chat-content {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+}
+
 .chat-container {
+    flex: 1 1 0;
+    width: 100%;
     max-width: 1000px;
-    margin: 0 auto;
+    min-width: 0;
+    min-height: 0;
+    margin-inline: auto;
+    position: relative;
+}
+
+.chat-container--launch {
+    overflow: auto;
+}
+
+.chat-container--active > * {
+    flex-shrink: 0;
+}
+
+.chat-current-title { padding: .25rem 1rem; }
+
+/* The temporary MudDrawer is local to this bounded workspace. */
+.session-state-drawer-container {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.chat-workspace {
+    container-type: size;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
 }
 
 .chat-input-panel {
-    position: fixed;
-    z-index: 1000;
-    bottom: 1.5rem;
-    left: max(1rem, calc(50% + 8rem - 24rem));
-    width: min(48rem, calc(100vw - 18rem));
+    width: min(100%, 48rem);
+    min-width: 0;
+    max-height: 65cqh;
+    margin-inline: auto;
+    padding-bottom: var(--app-space-md);
+    overflow: auto;
+    overscroll-behavior: contain;
 }
 
 .chat-composer {
@@ -17,10 +69,32 @@
     border: 1px solid var(--mud-palette-lines-default);
     border-radius: 1.5rem;
     background: var(--mud-palette-surface);
+    min-width: 0;
 }
 
 .chat-composer .mud-input-control {
     margin: 0;
+    min-width: 0;
+}
+
+.chat-composer textarea {
+    max-block-size: min(12rem, 35cqh);
+    overflow-y: auto;
+}
+
+.chat-composer-actions {
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.chat-composer-actions > * {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.chat-composer-attachment {
+    min-width: 0;
+    max-width: 100%;
 }
 
 .chat-launch-model-selector {
@@ -29,30 +103,8 @@
 }
 
 @media (max-width: 959px) {
-    .chat-input-panel {
-        left: 1rem;
-        width: calc(100vw - 2rem);
+    .multi-chat-layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: fit-content(30%) minmax(0, 1fr);
     }
-}
-
-/* Open chats are separate from the application navigation and runtime inspector. */
-.multi-chat-layout {
-    display: grid;
-    grid-template-columns: 15rem minmax(0, 1fr);
-    gap: .75rem;
-    align-items: start;
-}
-.multi-chat-content { min-width: 0; }
-
-.chat-current-title { padding: .25rem 1rem; }
-@media (min-width: 960px) {
-    .multi-chat-layout .chat-input-panel {
-        left: calc((100vw + var(--chat-nav-width, 16rem) + 15rem) / 2);
-        transform: translateX(-50%);
-        width: min(48rem, calc(100vw - var(--chat-nav-width, 16rem) - 17rem));
-    }
-}
-
-@media (max-width: 959px) {
-    .multi-chat-layout { grid-template-columns: minmax(0, 1fr); }
 }
