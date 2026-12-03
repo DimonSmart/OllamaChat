@@ -163,6 +163,7 @@
     min-width: 0;
     max-width: 100%;
 }
+/* The activator itself may be the classed element or a nested MudButton. */
 .app-picker-summary .mud-button-label {
     display: block;
     overflow: hidden;
@@ -182,3 +183,5 @@
 .server-model-picker--bounded { max-width: 37.5rem; min-width: 0; }
 .server-model-picker--compact { min-width: 0; max-width: 100%; }
 .server-model-picker__compact-popover { width: min(22rem, calc(100vw - 2rem)); }
+
+.app-preformatted-text { white-space: pre-wrap; overflow-wrap: anywhere; }

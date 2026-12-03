@@ -4,13 +4,6 @@
     margin: 0 auto;
 }
 
-.chat-actions {
-    display: flex;
-    justify-content: flex-end;
-    padding: 0.5rem;
-    flex: 0 0 auto;
-}
-
 .chat-input-panel {
     position: fixed;
     z-index: 1000;

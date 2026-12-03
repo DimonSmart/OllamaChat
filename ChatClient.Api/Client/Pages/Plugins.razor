@@ -6,7 +6,7 @@
 
 <AppPage Title="Plugins">
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
-        <MudTextField @bind-Value="directory" Label="Local plugin directory" Placeholder="/path/to/idd-intent" Variant="Variant.Outlined" Margin="Margin.Dense" Style="flex: 1" />
+        <MudTextField @bind-Value="directory" Label="Local plugin directory" Placeholder="/path/to/idd-intent" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-grow-1" />
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Register">Connect plugin</MudButton>
     </MudStack>
     <MudText Typo="Typo.caption" Class="mb-3">Plugins are loaded from their original directories. Removing a registration never deletes plugin files.</MudText>

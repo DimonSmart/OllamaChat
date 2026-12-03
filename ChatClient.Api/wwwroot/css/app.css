@@ -1,20 +1,21 @@
 /* Document typography and colors are supplied by AppTheme. */
 
 .valid.modified:not([type=checkbox]) {
-    outline: 1px solid var(--mud-palette-success);
+    outline: 1px solid var(--mud-palette-success, #26b050);
 }
 
 .invalid {
-    outline: 1px solid var(--mud-palette-error);
+    outline: 1px solid var(--mud-palette-error, #b32121);
 }
 
 .validation-message {
-    color: var(--mud-palette-error);
+    color: var(--mud-palette-error, #b32121);
 }
 
 #blazor-error-ui {
     color-scheme: light only;
-    background: lightyellow;
+    background: var(--mud-palette-warning, lightyellow);
+    color: var(--mud-palette-dark, #202020);
     bottom: 0;
     box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
     box-sizing: border-box;
@@ -42,37 +43,3 @@
     .blazor-error-boundary::after {
         content: "An error has occurred."
     }
-
-.loading-progress {
-    position: relative;
-    display: block;
-    width: 8rem;
-    height: 8rem;
-    margin: 20vh auto 1rem auto;
-}
-
-    .loading-progress circle {
-        fill: none;
-        stroke: #e0e0e0;
-        stroke-width: 0.6rem;
-        transform-origin: 50% 50%;
-        transform: rotate(-90deg);
-    }
-
-        .loading-progress circle:last-child {
-            stroke: #1b6ec2;
-            stroke-dasharray: calc(3.141 * var(--blazor-load-percentage, 0%) * 0.8), 500%;
-            transition: stroke-dasharray 0.05s ease-in-out;
-        }
-
-.loading-progress-text {
-    position: absolute;
-    text-align: center;
-    font-weight: bold;
-    inset: calc(20vh + 3.25rem) 0 auto 0.2rem;
-}
-
-    .loading-progress-text:after {
-        content: var(--blazor-load-percentage-text, "Loading");
-    }
-
