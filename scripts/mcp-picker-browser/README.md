@@ -19,4 +19,4 @@ npx playwright install chromium
 npm test
 ```
 
-The test saves desktop/dark and narrow/light screenshots under the Playwright test-results directory. The dedicated GitHub Actions workflow uploads these artifacts along with the application log. No production registry files or user data are edited.
+The test saves desktop/dark and narrow/light screenshots under the Playwright test-results directory. The dedicated browser job in the existing regression workflow uploads these artifacts along with the application log. No production registry files or user data are edited.
