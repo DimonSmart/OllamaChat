@@ -181,6 +181,10 @@ public sealed class McpBindingEditorStateTests
         Assert.Equal("previous-tool", Assert.Single(row.Binding.SelectedTools));
         Assert.False(row.Binding.SelectAllTools);
         Assert.Equal(2, catalog.Calls);
+        Assert.Equal("previous-tool", Assert.Single(McpBindingEditorState.GetUnavailableSelectedTools(row)));
+        Assert.True(McpBindingEditorState.IsVisible(row, "previous-tool", true));
+        state.ToggleTool(row, "previous-tool", false);
+        Assert.False(row.Binding.Enabled);
     }
 
     [Fact]

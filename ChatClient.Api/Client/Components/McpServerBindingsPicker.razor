@@ -1,4 +1,5 @@
 @using ChatClient.Api.Services
+@implements IDisposable
 @inject IMcpServerConfigService McpServerConfigService
 @inject IAppToolCatalog AppToolCatalog
 
@@ -95,7 +96,7 @@
                                     }
                                     else if (row.Tools is not null)
                                     {
-                                        <McpServerToolSelector Binding="@row.Binding" Tools="@FilteredTools(row)"
+                                        <McpServerToolSelector Binding="@row.Binding" Tools="@FilteredTools(row)" UnavailableSelectedTools="@FilteredMissingTools(row)"
                                                                Disabled="@Disabled"
                                                                SelectionChanged="@(selection => ToggleToolAsync(row, selection.Name, selection.Selected))" />
                                     }
@@ -206,16 +207,21 @@
         var selected = row.Binding.GetCompatibleSelectedTools().Count;
         if (row.Tools is null) return $"{selected} explicit";
         var known = row.Tools.Count(tool => McpBindingEditorState.IsToolSelected(row.Binding, tool.ToolName));
-        return $"{known}/{row.Tools.Count} explicit";
+        var missing = McpBindingEditorState.GetUnavailableSelectedTools(row).Count;
+        return $"{known}/{row.Tools.Count} explicit" + (missing > 0 ? $" +{missing} missing" : string.Empty);
     }
 
     private bool HasToolMatch(McpBindingEditorState.Row row) =>
         Query.Length > 0 && !McpBindingEditorState.MatchesName(row, Query) &&
-        row.Tools?.Any(tool => McpBindingEditorState.MatchesTool(tool, Query)) == true;
+        McpBindingEditorState.HasToolMatch(row, Query);
 
     private IReadOnlyList<AppToolDescriptor> FilteredTools(McpBindingEditorState.Row row) =>
         row.Tools?.Where(tool => Query.Length == 0 || McpBindingEditorState.MatchesName(row, Query) ||
             McpBindingEditorState.MatchesTool(tool, Query)).ToArray() ?? [];
+
+    private IReadOnlyList<string> FilteredMissingTools(McpBindingEditorState.Row row) =>
+        McpBindingEditorState.GetUnavailableSelectedTools(row).Where(name => Query.Length == 0 ||
+            McpBindingEditorState.MatchesName(row, Query) || name.Contains(Query, StringComparison.OrdinalIgnoreCase)).ToArray();
 
     private bool IsExpanded(McpBindingEditorState.Row row) =>
         row.Expanded || (HasToolMatch(row) && !_searchCollapsed.Contains(row));
@@ -299,5 +305,11 @@
     private void OnKeyDown(KeyboardEventArgs args)
     {
         if (args.Key == "Escape") _open = false;
+    }
+
+    public void Dispose()
+    {
+        _open = false;
+        _state?.Dispose();
     }
 }

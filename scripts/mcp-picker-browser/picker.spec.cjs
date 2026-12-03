@@ -15,8 +15,9 @@ const entries = page => panel(page).locator('.mcp-bindings-picker__entry');
 const dialog = page => page.locator('.mud-dialog:visible');
 
 async function openPicker(page) {
-  await dialog(page).getByText('Tools', { exact: true }).click();
-  await dialog(page).getByRole('button', { name: 'Configure MCP servers' }).click();
+  const picker = dialog(page).getByRole('button', { name: 'Configure MCP servers' });
+  if (!(await picker.isVisible())) await dialog(page).getByText('Tools', { exact: true }).click();
+  await picker.click();
   await expect(panel(page)).toBeVisible();
 }
 
@@ -24,6 +25,8 @@ async function startTemplate(page) {
   await page.goto(baseUrl + '/agent-templates');
   await page.getByRole('button', { name: 'Add Agent Template' }).click();
   await expect(dialog(page)).toBeVisible();
+  await dialog(page).getByLabel('Agent Name').fill('MCP picker smoke template');
+  await dialog(page).getByLabel('Instructions').fill('Test agent for MCP bindings verification.');
   await openPicker(page);
 }
 
@@ -56,6 +59,7 @@ test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive
 
   await tool(first, 'tool_01').locator('.mud-checkbox').click();
   await expect(status(first)).toHaveText('49/50 explicit');
+  await panel(page).screenshot({ path: testInfo.outputPath('dark-expanded.png') });
   await tool(first, 'tool_01').locator('.mud-checkbox').click();
   await expect(status(first)).toHaveText('50/50 explicit');
   await toggle(first).click();
@@ -100,10 +104,22 @@ test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive
   await failing.getByRole('button', { name: 'Retry' }).click();
   await expect(failing).toContainText('Tool discovery failed.');
   await search.fill('');
-  await page.screenshot({ path: testInfo.outputPath('dark-desktop.png'), fullPage: true });
+  await expect.poll(() => entries(page).count()).toBeGreaterThanOrEqual(20);
+  await page.screenshot({ path: testInfo.outputPath('dark-desktop.png') });
 
   await panel(page).getByRole('button', { name: 'Done' }).click();
   await expect(panel(page)).not.toBeVisible();
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog(page)).not.toBeVisible();
+  await page.getByRole('textbox', { name: 'Search agent templates...' }).fill('MCP picker smoke template');
+  const saved = page.getByRole('row').filter({ hasText: 'MCP picker smoke template' });
+  await saved.getByRole('button', { name: 'Edit template' }).click();
+  await openPicker(page);
+  await panel(page).getByRole('textbox', { name: 'Search servers and tools' }).fill('Demo MCP 03');
+  await expect(status(row(page, 'Demo MCP 03'))).toHaveText('All tools');
+  await row(page, 'Demo MCP 03').getByRole('button', { name: 'Settings for Demo MCP 03' }).click();
+  await expect(row(page, 'Demo MCP 03').getByLabel('Document *', { exact: true })).toHaveValue('demo.md');
+  await panel(page).getByRole('button', { name: 'Done' }).click();
   await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Toggle light and dark theme' }).click();
   await page.setViewportSize({ width: 420, height: 800 });
@@ -118,7 +134,7 @@ test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive
   expect(metrics.scrollHeight).toBeGreaterThan(metrics.height);
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.width + 2);
   await expect(panel(page).getByText('Manage MCP Servers', { exact: true })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('light-narrow.png'), fullPage: true });
+  await panel(page).screenshot({ path: testInfo.outputPath('light-narrow.png') });
   await page.keyboard.press('Escape');
   await expect(panel(page)).not.toBeVisible();
   expect(errors).toEqual([]);

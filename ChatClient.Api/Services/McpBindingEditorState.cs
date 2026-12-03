@@ -3,7 +3,7 @@ using ChatClient.Domain.Models;
 
 namespace ChatClient.Api.Services;
 
-public sealed class McpBindingEditorState(IAppToolCatalog catalog)
+public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
 {
     public sealed class Row(IMcpServerDescriptor? server, McpServerSessionBinding binding)
     {
@@ -203,10 +203,28 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
     private static bool Contains(string? value, string query) =>
         value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
 
+    public static IReadOnlyList<string> GetUnavailableSelectedTools(Row row)
+    {
+        if (row.Tools is null || !IsActive(row.Binding) || row.Binding.SelectAllTools) return [];
+        var known = row.Tools.Select(tool => tool.ToolName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return row.Binding.GetCompatibleSelectedTools().Where(name => !known.Contains(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public static bool HasToolMatch(Row row, string query) =>
+        row.Tools?.Any(tool => MatchesTool(tool, query)) == true ||
+        GetUnavailableSelectedTools(row).Any(name => Contains(name, query));
+
     public static bool IsVisible(Row row, string query, bool enabledOnly) =>
         (!enabledOnly || IsActive(row.Binding)) &&
         (string.IsNullOrWhiteSpace(query) || MatchesName(row, query) ||
-            row.Tools?.Any(tool => MatchesTool(tool, query)) == true);
+            HasToolMatch(row, query));
+
+    public void Dispose()
+    {
+        foreach (var row in Rows) Invalidate(row);
+        Rows.Clear();
+    }
 
     public void Invalidate(Row row)
     {
