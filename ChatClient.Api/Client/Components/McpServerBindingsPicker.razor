@@ -45,7 +45,7 @@
                     @foreach (var row in VisibleRows)
                     {
                         var warning = McpBindingEditorState.ConfigurationError(row);
-                        var expanded = row.Expanded || HasToolMatch(row);
+                        var expanded = IsExpanded(row);
                         <div @key="row" role="listitem" class="mcp-bindings-picker__entry">
                             <div class="mcp-bindings-picker__row">
                                 <MudCheckBox T="bool?" Value="@McpBindingEditorState.CheckState(row.Binding)"
@@ -126,6 +126,7 @@
     private McpBindingEditorState _state = default!;
     private IReadOnlyList<IMcpServerDescriptor> _servers = [];
     private string _query = string.Empty;
+    private readonly HashSet<McpBindingEditorState.Row> _searchCollapsed = [];
     private bool _enabledOnly;
     private bool _open;
     private bool _loading;
@@ -216,7 +217,14 @@
         row.Tools?.Where(tool => Query.Length == 0 || McpBindingEditorState.MatchesName(row, Query) ||
             McpBindingEditorState.MatchesTool(tool, Query)).ToArray() ?? [];
 
-    private void OnSearchChanged(string? value) => _query = value ?? string.Empty;
+    private bool IsExpanded(McpBindingEditorState.Row row) =>
+        row.Expanded || (HasToolMatch(row) && !_searchCollapsed.Contains(row));
+
+    private void OnSearchChanged(string? value)
+    {
+        _query = value ?? string.Empty;
+        _searchCollapsed.Clear();
+    }
 
     private async Task SearchUndiscoveredAsync()
     {
@@ -238,8 +246,13 @@
 
     private async Task ToggleExpandedAsync(McpBindingEditorState.Row row)
     {
-        row.Expanded = !row.Expanded;
-        if (row.Expanded) await DiscoverAsync(row);
+        row.Expanded = !IsExpanded(row);
+        if (row.Expanded)
+        {
+            _searchCollapsed.Remove(row);
+            await DiscoverAsync(row);
+        }
+        else if (HasToolMatch(row)) _searchCollapsed.Add(row);
     }
 
     private async Task DiscoverAsync(McpBindingEditorState.Row row, bool retry = false)

@@ -1,0 +1,61 @@
+name: MCP picker browser verification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ChatClient.Api/**'
+      - 'ChatClient.Domain/**'
+      - 'ChatClient.Application/**'
+      - 'ChatClient.Infrastructure/**'
+      - 'scripts/mcp-picker-browser/**'
+      - '.github/workflows/mcp-picker-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mcp-picker-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OLLAMACHAT_STORAGE_ROOT: ${{ runner.temp }}/mcp-picker-user-data
+      MCP_PICKER_BASE_URL: http://127.0.0.1:5080
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build application
+        run: dotnet build ChatClient.Api/ChatClient.Api.csproj
+      - name: Install browser
+        working-directory: scripts/mcp-picker-browser
+        run: |
+          npm install --no-package-lock
+          npx playwright install --with-deps chromium
+      - name: Exercise picker
+        run: |
+          python3 scripts/mcp-picker-browser/fixture.py seed "$OLLAMACHAT_STORAGE_ROOT"
+          dotnet run --no-build --project ChatClient.Api --launch-profile backend > "$RUNNER_TEMP/mcp-picker-app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if curl --fail --silent "$MCP_PICKER_BASE_URL/healthz"; then break; fi
+            sleep 1
+          done
+          curl --fail "$MCP_PICKER_BASE_URL/healthz"
+          cd scripts/mcp-picker-browser
+          npm test
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-picker-browser
+          path: |
+            scripts/mcp-picker-browser/test-results/
+            ${{ runner.temp }}/mcp-picker-app.log
+            ${{ env.OLLAMACHAT_STORAGE_ROOT }}/discovery.log

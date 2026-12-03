@@ -17,6 +17,8 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
         public bool Loading { get; internal set; }
         internal string? CacheKey { get; set; }
         internal long Generation { get; set; }
+        internal CancellationTokenSource? PendingDiscovery { get; set; }
+        internal bool Persisted { get; set; }
 
         public string Name => string.IsNullOrWhiteSpace(Binding.DisplayName)
             ? Server?.Name ?? Binding.ServerName ?? "Unavailable server"
@@ -44,8 +46,12 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
 
         foreach (var row in Rows.ToArray())
         {
-            if (_bindings.Contains(row.Binding)) continue;
-            if (row.Server is not null && !_bindings.Any(b => ReferenceEquals(Resolve(b), row.Server)))
+            if (_bindings.Contains(row.Binding))
+            {
+                row.Persisted = true;
+                continue;
+            }
+            if (!row.Persisted && row.Server is not null && !_bindings.Any(b => ReferenceEquals(Resolve(b), row.Server)))
                 continue;
             Invalidate(row);
             Rows.Remove(row);
@@ -53,7 +59,7 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
         foreach (var binding in _bindings)
         {
             if (!Rows.Any(row => ReferenceEquals(row.Binding, binding)))
-                Rows.Add(new Row(Resolve(binding), binding));
+                Rows.Add(new Row(Resolve(binding), binding) { Persisted = true });
         }
         foreach (var server in servers)
         {
@@ -81,7 +87,13 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
     public void Persist(Row row)
     {
         if (!row.Binding.HasBindingIdentity) row.Binding.BindingId = row.DiscoveryId;
+        if (row.Server is not null)
+        {
+            row.Binding.ServerId = row.Server.Id;
+            row.Binding.ServerName = row.Server.Name;
+        }
         if (!IsPersisted(row)) _bindings.Add(row.Binding);
+        row.Persisted = true;
     }
 
     public Row AddBinding(Row row)
@@ -199,6 +211,8 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
     public void Invalidate(Row row)
     {
         row.Generation++;
+        row.PendingDiscovery?.Cancel();
+        row.PendingDiscovery = null;
         row.CacheKey = null;
         row.Tools = null;
         row.Error = null;
@@ -226,6 +240,7 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
         var generation = row.Generation;
         row.Loading = true;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        row.PendingDiscovery = timeout;
         try
         {
             var tools = await catalog.ListToolsAsync(context, timeout.Token);
@@ -241,7 +256,11 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
         }
         finally
         {
-            if (row.Generation == generation) row.Loading = false;
+            if (row.Generation == generation)
+            {
+                row.Loading = false;
+                row.PendingDiscovery = null;
+            }
         }
     }
 }
