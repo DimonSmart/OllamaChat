@@ -69,8 +69,13 @@ jobs:
         if: always()
         with:
           name: visual-${{ matrix.revision }}
+          path: visual-evidence/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostics-${{ matrix.revision }}
           path: |
-            visual-evidence/
             scripts/design-system-browser/test-results/
             ${{ runner.temp }}/visual-app.log
             ${{ runner.temp }}/visual-llm.log
@@ -90,7 +95,7 @@ jobs:
       - name: Compare screenshots
         run: |
           python3 -m pip install Pillow
-          python3 scripts/design-system-browser/compare.py evidence/visual-before/visual-evidence evidence/visual-after/visual-evidence visual-comparison
+          python3 scripts/design-system-browser/compare.py evidence/visual-before evidence/visual-after visual-comparison
       - uses: actions/upload-artifact@v4
         if: always()
         with:

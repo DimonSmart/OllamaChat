@@ -165,13 +165,22 @@
 }
 /* The activator itself may be the classed element or a nested MudButton. */
 .app-picker-summary .mud-button-label {
+    position: relative;
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     min-width: 0;
+    padding-inline-end: calc(1.25rem + var(--app-control-gap));
 }
-.app-picker-summary .mud-button-end-icon { flex-shrink: 0; }
+/* MudMenu renders its label and end icon in the same MudButton label span. */
+.app-picker-summary .mud-button-icon-end {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    margin: 0;
+}
 .app-picker-summary:focus-visible,
 .app-picker-summary :focus-visible,
 .app-picker-popover :focus-visible {
