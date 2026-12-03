@@ -1,12 +1,11 @@
 .mcp-bindings-picker { min-width: 0; max-width: 100%; }
-.mcp-bindings-picker__summary { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-bindings-picker__popover {
     display: flex;
     flex-direction: column;
-    gap: var(--app-control-gap, .375rem);
+    gap: var(--app-control-gap);
     width: min(33rem, calc(100vw - 2rem));
     max-height: min(36rem, calc(100dvh - 5rem));
-    padding: .5rem;
+    padding: var(--app-control-gap);
     min-width: 0;
 }
 .mcp-bindings-picker__filters, .mcp-bindings-picker__footer {
@@ -14,23 +13,23 @@
     flex-wrap: wrap;
     justify-content: space-between;
     flex-shrink: 0;
+    gap: var(--app-space-xs);
 }
-.mcp-bindings-picker__rows { overflow-y: auto; min-height: 0; min-width: 0; overscroll-behavior: contain; }
+.mcp-bindings-picker__rows { overflow-y: auto; min-height: 0; min-width: 0; overscroll-behavior: contain; overflow-x: hidden; }
 .mcp-bindings-picker__row {
     display: grid;
     grid-template-columns: auto auto minmax(0, 1fr) auto auto;
     grid-auto-flow: column;
     align-items: center;
-    min-height: 2rem;
+    min-height: var(--app-compact-row-height);
     gap: .125rem;
 }
 .mcp-bindings-picker__row:has(> :nth-child(6)) { grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; }
 .mcp-bindings-picker__row:has(> :nth-child(7)) { grid-template-columns: auto auto minmax(0, 1fr) auto auto auto auto; }
 .mcp-bindings-picker__name, .mcp-bindings-picker__state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mcp-bindings-picker__state { font-size: .75rem; color: var(--mud-palette-text-secondary); }
-.mcp-bindings-picker__warning { color: var(--mud-palette-warning); font-size: .75rem; overflow-wrap: anywhere; padding-inline: .5rem; }
+.mcp-bindings-picker__warning { color: var(--mud-palette-warning); font-size: .75rem; overflow-wrap: anywhere; padding-inline: var(--app-control-gap); }
 .mcp-bindings-picker__tools { padding-inline-start: 2rem; }
-.mcp-bindings-picker__popover ::deep :focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: -2px; }
 @media (max-width: 480px) {
     .mcp-bindings-picker__state { max-width: 5rem; }
     .mcp-bindings-picker__tools { padding-inline-start: .75rem; }

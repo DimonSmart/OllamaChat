@@ -1,2 +1,2 @@
-.user-profile-key-column { width: 36%; }
-.user-profile-actions-column { width: 60px; }
+.user-profile-editor-scope ::deep .user-profile-key-column { width: 36%; }
+.user-profile-editor-scope ::deep .user-profile-actions-column { width: 60px; }

@@ -1,0 +1,58 @@
+/* Chat styles */
+.chat-container {
+    max-width: 1000px;
+    margin: 0 auto;
+}
+
+.chat-input-panel {
+    position: fixed;
+    z-index: 1000;
+    bottom: 1.5rem;
+    left: max(1rem, calc(50% + 8rem - 24rem));
+    width: min(48rem, calc(100vw - 18rem));
+}
+
+.chat-composer {
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 1.5rem;
+    background: var(--mud-palette-surface);
+}
+
+.chat-composer .mud-input-control {
+    margin: 0;
+}
+
+.chat-launch-model-selector {
+    min-width: 0;
+    max-width: 100%;
+}
+
+@media (max-width: 959px) {
+    .chat-input-panel {
+        left: 1rem;
+        width: calc(100vw - 2rem);
+    }
+}
+
+/* Open chats are separate from the application navigation and runtime inspector. */
+.multi-chat-layout {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: .75rem;
+    align-items: start;
+}
+.multi-chat-content { min-width: 0; }
+
+.chat-current-title { padding: .25rem 1rem; }
+@media (min-width: 960px) {
+    .multi-chat-layout .chat-input-panel {
+        left: calc((100vw + var(--chat-nav-width, 16rem) + 15rem) / 2);
+        transform: translateX(-50%);
+        width: min(48rem, calc(100vw - var(--chat-nav-width, 16rem) - 17rem));
+    }
+}
+
+@media (max-width: 959px) {
+    .multi-chat-layout { grid-template-columns: minmax(0, 1fr); }
+}

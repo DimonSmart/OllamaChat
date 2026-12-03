@@ -1,0 +1,114 @@
+/* Session drawer and trace share this namespace across MudBlazor component boundaries. */
+.session-state-drawer {
+    height: calc(100dvh - var(--mud-appbar-height) + var(--mud-appbar-height) / 4);
+    max-width: 100vw;
+    position: fixed !important;
+    top: calc(var(--mud-appbar-height) - var(--mud-appbar-height) / 4);
+    right: 0;
+    overflow: hidden;
+}
+
+.session-state-drawer-layout {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.session-state-drawer-header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.session-state-drawer-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 0.65rem 0.75rem;
+}
+
+.session-state-value {
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    text-overflow: ellipsis;
+}
+
+.session-state-section {
+    margin-top: 0.95rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.session-state-section:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+}
+
+.session-state-section-heading {
+    margin-bottom: 0.55rem;
+}
+
+.session-state-section-title {
+    font-weight: 600;
+}
+
+.session-state-section-count {
+    color: var(--mud-palette-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.session-state-agent + .session-state-agent {
+    margin-top: 0.65rem;
+}
+
+.session-state-agent-name {
+    font-weight: 600;
+}
+
+.session-state-agent-description {
+    margin-top: 0.1rem;
+    color: var(--mud-palette-text-secondary);
+    line-height: 1.4;
+}
+
+.session-state-field + .session-state-field {
+    margin-top: 0.6rem;
+}
+
+.session-state-field-label {
+    display: block;
+    margin-bottom: 0.1rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.session-state-subsection {
+    margin-top: 0.7rem;
+}
+
+.session-state-subsection-header {
+    min-height: 1.75rem;
+}
+
+.session-state-status-row {
+    margin-top: 0.7rem;
+}
+
+.session-state-status-row .session-state-field-label {
+    margin-bottom: 0;
+}
+
+.session-state-todo {
+    min-height: 1.4rem;
+}
+
+.session-state-todo-complete {
+    color: var(--mud-palette-text-secondary);
+    text-decoration: line-through;
+}

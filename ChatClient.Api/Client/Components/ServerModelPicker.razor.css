@@ -1,31 +1,21 @@
-.server-model-picker--fluid {
-    flex: 1;
-    min-width: 0;
-}
-
-.server-model-picker--bounded {
-    max-width: 37.5rem;
-    min-width: 0;
-}
-
 .server-model-picker__fields {
     display: flex;
     flex: 1 1 auto;
-    gap: 0.25rem;
+    gap: var(--app-space-xs);
     min-width: 0;
 }
 
-.server-model-picker__select--fluid {
-    min-width: 7.5rem;
+.server-model-picker__fields ::deep .server-model-picker__select--fluid {
+    min-width: 0;
     flex: 1;
 }
 
-.server-model-picker__select--bounded {
-    min-width: 13.75rem;
+.server-model-picker__fields ::deep .server-model-picker__select--bounded {
+    min-width: 0;
     flex: 1 1 13.75rem;
 }
 
-.server-model-picker__fields > * {
+.server-model-picker__fields ::deep > * {
     min-width: 0;
 }
 
@@ -34,20 +24,8 @@
     max-width: 100%;
 }
 
-.server-model-picker__summary {
-    max-width: 100%;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 
-.server-model-picker__compact-popover {
-    min-width: 16rem;
-    max-width: min(22rem, calc(100vw - 2rem));
-}
-
-.server-model-picker--compact {
-    min-width: 0;
-    max-width: 100%;
+@media (max-width: 600px) {
+    .server-model-picker__fields { flex-wrap: wrap; }
+    .server-model-picker__fields ::deep .mud-input-control { flex-basis: 100%; }
 }

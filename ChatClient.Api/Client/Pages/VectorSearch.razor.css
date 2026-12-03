@@ -1,4 +1,4 @@
-.score-bar {
+.vector-search-scope ::deep .score-bar {
     width: 8.75rem;
     max-width: 100%;
 }

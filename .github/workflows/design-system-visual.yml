@@ -1,0 +1,103 @@
+name: Design system visual verification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ChatClient.Api/**/*.razor'
+      - 'ChatClient.Api/**/*.css'
+      - 'ChatClient.Api/**/*.cshtml'
+      - 'ChatClient.Api/Client/Styling/**'
+      - 'scripts/design-system-browser/**'
+      - 'scripts/mcp-picker-browser/**'
+      - '.github/workflows/design-system-visual.yml'
+concurrency:
+  group: visual-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [before, after]
+    env:
+      VISUAL_REVISION: ${{ matrix.revision }}
+      MCP_PICKER_BASE_URL: http://127.0.0.1:5080
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.revision == 'before' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
+          path: revision
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build selected revision
+        run: dotnet build revision/ChatClient.Api/ChatClient.Api.csproj
+      - name: Install browser
+        working-directory: scripts/design-system-browser
+        run: |
+          npm install --no-package-lock
+          npx playwright install --with-deps chromium
+      - name: Capture actual application
+        run: |
+          export OLLAMACHAT_STORAGE_ROOT="$RUNNER_TEMP/visual-user-data"
+          export VISUAL_EVIDENCE_DIR="$GITHUB_WORKSPACE/visual-evidence"
+          python3 scripts/design-system-browser/fixture.py seed "$OLLAMACHAT_STORAGE_ROOT"
+          python3 scripts/design-system-browser/fixture.py serve > "$RUNNER_TEMP/visual-llm.log" 2>&1 &
+          llm_pid=$!
+          dotnet run --no-build --project revision/ChatClient.Api --launch-profile backend > "$RUNNER_TEMP/visual-app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" "$llm_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if curl --fail --silent "$MCP_PICKER_BASE_URL/healthz"; then break; fi
+            sleep 1
+          done
+          curl --fail "$MCP_PICKER_BASE_URL/healthz"
+          curl --fail http://127.0.0.1:11435/api/tags
+          cd scripts/design-system-browser
+          npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-${{ matrix.revision }}
+          path: visual-evidence/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostics-${{ matrix.revision }}
+          path: |
+            scripts/design-system-browser/test-results/
+            ${{ runner.temp }}/visual-app.log
+            ${{ runner.temp }}/visual-llm.log
+          if-no-files-found: warn
+  compare:
+    needs: visual
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: visual-*
+          path: evidence
+      - name: Compare screenshots
+        run: |
+          python3 -m pip install Pillow
+          python3 scripts/design-system-browser/compare.py evidence/visual-before evidence/visual-after visual-comparison
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-comparison
+          path: visual-comparison/

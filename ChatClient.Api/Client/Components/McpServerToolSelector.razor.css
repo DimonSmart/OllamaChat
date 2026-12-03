@@ -1,2 +1,2 @@
-.mcp-tool-row { display: flex; align-items: center; gap: .25rem; min-height: 2rem; min-width: 0; }
+.mcp-tool-row { display: flex; align-items: center; gap: var(--app-space-xs); min-height: var(--app-compact-row-height); min-width: 0; }
 .mcp-tool-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .875rem; }

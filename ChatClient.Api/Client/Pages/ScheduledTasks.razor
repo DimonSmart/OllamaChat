@@ -339,7 +339,7 @@
                 }
                 @if (run.FinalText is not null)
                 {
-                    <MudText Typo="Typo.body2" Style="white-space:pre-wrap;overflow-wrap:anywhere">@run.FinalText</MudText>
+                    <MudText Typo="Typo.body2" Class="app-preformatted-text">@run.FinalText</MudText>
                     @if (run.IsTruncated)
                     {
                         <MudAlert Severity="Severity.Warning" Dense="true">Output was truncated.</MudAlert>
