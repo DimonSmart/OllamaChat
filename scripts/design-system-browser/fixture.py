@@ -1,6 +1,7 @@
 """Isolated UI fixtures: real app, deterministic local Ollama/OpenAI and MCP transports."""
 import json
 import sys
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -88,7 +89,24 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
-                for delta, reason in [({"role": "assistant", "content": MARKDOWN}, None), ({}, "stop")]:
+                last_user = next((message for message in reversed(request.get("messages", []))
+                                  if message.get("role") == "user"), {})
+                slow_stream = "workspace streaming fixture" in json.dumps(last_user)
+                if slow_stream:
+                    parts = [
+                        "Workspace stream part 01\n\n" + "\n\n".join(f"Initial paragraph {i} " + "test text " * 12 for i in range(40)) + "\n\n"
+                    ] + [
+                        f"Workspace stream part {n:02d}\n\n" + "\n\n".join(f"Continued paragraph {i} " + "test text " * 12 for i in range(6)) + "\n\n"
+                        for n in range(2, 9)
+                    ]
+                    chunks = [({"role": "assistant", "content": parts[0]}, None)] + [
+                        ({"content": part}, None) for part in parts[1:]
+                    ]
+                else:
+                    chunks = [({"role": "assistant", "content": MARKDOWN}, None)]
+                for index, (delta, reason) in enumerate(chunks + [({}, "stop")]):
+                    if slow_stream and index > 0:
+                        time.sleep(0.7)
                     chunk = dict(common, object="chat.completion.chunk", choices=[{"index": 0, "delta": delta, "finish_reason": reason}])
                     self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
                     self.wfile.flush()
