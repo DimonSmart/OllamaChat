@@ -1,0 +1,191 @@
+const { test, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const baseUrl = process.env.MCP_PICKER_BASE_URL || 'http://127.0.0.1:5080';
+const output = path.resolve(process.env.VISUAL_EVIDENCE_DIR || 'visual-evidence');
+const verify = process.env.VISUAL_REVISION !== 'before';
+const sizes = [[1920,1080], [1280,800], [768,1024], [390,844]];
+const themeButton = page => page.getByRole('button', { name: 'Toggle light and dark theme' });
+const panel = page => page.locator('.mcp-bindings-picker__popover:visible');
+const dialog = page => page.locator('.mud-dialog:visible');
+const row = (page, name) => panel(page).locator('.mcp-bindings-picker__entry')
+  .filter({ has: page.getByText(name, { exact: true }) });
+const surface = page => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mud-palette-surface').trim());
+
+async function open(page, route, ready, theme, width, height) {
+  await page.setViewportSize({ width, height });
+  await page.goto(baseUrl + route);
+  await expect(ready(page)).toBeVisible({ timeout: 20000 });
+  await expect(themeButton(page)).toBeVisible();
+  await expect.poll(() => surface(page)).not.toBe('');
+  if (theme === 'light') {
+    const dark = await surface(page);
+    await themeButton(page).click();
+    await expect.poll(() => surface(page)).not.toBe(dark);
+  }
+  if (width < 960) {
+    const drawer = page.locator('#nav-drawer');
+    if (await drawer.count() && await drawer.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.right > 1 && r.left >= -1;
+    })) {
+      await page.getByRole('button', { name: 'Toggle navigation' }).click();
+    }
+  }
+  await expect(ready(page)).toBeVisible();
+}
+
+async function capture(page, theme, width, height, name) {
+  const folder = path.join(output, theme, width + 'x' + height);
+  fs.mkdirSync(folder, { recursive: true });
+  const metrics = await page.evaluate(() => {
+    const root = document.documentElement;
+    const toolbar = document.querySelector('.application-toolbar');
+    const title = document.querySelector('.application-toolbar__title');
+    const picker = [...document.querySelectorAll('.mcp-bindings-picker__popover')].find(e => e.getBoundingClientRect().width);
+    const row = picker?.querySelector('.mcp-bindings-picker__row');
+    const list = picker?.querySelector('.mcp-bindings-picker__rows');
+    const bounds = e => { const r = e.getBoundingClientRect(); return { x:r.x, right:r.right, width:r.width, height:r.height }; };
+    return {
+      viewport: { width: innerWidth, height: innerHeight },
+      documentWidth: root.scrollWidth,
+      surface: getComputedStyle(root).getPropertyValue('--mud-palette-surface').trim(),
+      controlGap: getComputedStyle(root).getPropertyValue('--app-control-gap').trim(),
+      compactRow: getComputedStyle(root).getPropertyValue('--app-compact-row-height').trim(),
+      toolbar: toolbar ? bounds(toolbar) : null,
+      titleDisplay: title ? getComputedStyle(title).display : null,
+      picker: picker ? bounds(picker) : null,
+      rowDisplay: row ? getComputedStyle(row).display : null,
+      rowMinHeight: row ? parseFloat(getComputedStyle(row).minHeight) : null,
+      listOverflow: list ? list.scrollWidth - list.clientWidth : null,
+      markdown: [...document.querySelectorAll('.chat-markdown-content pre')].map(e => ({
+        width:e.clientWidth, scrollWidth:e.scrollWidth, overflowX:getComputedStyle(e).overflowX
+      }))
+    };
+  });
+  fs.writeFileSync(path.join(folder, name + '.json'), JSON.stringify(metrics, null, 2));
+  await page.screenshot({ path: path.join(folder, name + '.png'), animations: 'disabled', caret: 'hide' });
+  if (verify) {
+    expect.soft(metrics.documentWidth, name + ' must not overflow the viewport').toBeLessThanOrEqual(width + 2);
+    expect.soft(metrics.controlGap).not.toBe('');
+    expect.soft(metrics.compactRow).not.toBe('');
+    if (width <= 800 && metrics.titleDisplay) expect.soft(metrics.titleDisplay).toBe('none');
+    if (metrics.picker) {
+      expect.soft(metrics.picker.x).toBeGreaterThanOrEqual(-2);
+      expect.soft(metrics.picker.right).toBeLessThanOrEqual(width + 2);
+      expect.soft(metrics.rowDisplay).toBe('grid');
+      expect.soft(metrics.rowMinHeight).toBeGreaterThanOrEqual(32);
+      expect.soft(metrics.listOverflow).toBeLessThanOrEqual(2);
+    }
+    for (const pre of metrics.markdown) expect.soft(pre.overflowX).toBe('auto');
+  }
+}
+
+async function checkPicker(page, theme, w, h, save) {
+  const trigger = page.getByRole('button', { name: 'Configure MCP servers' }).last();
+  await trigger.click();
+  await expect(panel(page)).toBeVisible();
+  await expect.poll(() => panel(page).locator('.mcp-bindings-picker__entry').count()).toBeGreaterThanOrEqual(21);
+  const first = row(page, 'Demo MCP 01');
+  await first.locator('.mud-checkbox').first().click();
+  await first.getByRole('button', { name: 'Tools for Demo MCP 01' }).click();
+  await expect(first.locator('.mcp-tool-row')).toHaveCount(50);
+  await first.locator('.mcp-tool-row .mud-checkbox').first().click();
+  await expect(first.locator('.mcp-bindings-picker__state')).toHaveText('49/50 explicit');
+  await save('mcp-expanded');
+  const search = panel(page).getByRole('textbox', { name: 'Search servers and tools' });
+  await search.fill('A very long MCP');
+  await expect(panel(page).locator('.mcp-bindings-picker__entry')).toHaveCount(1);
+  await save('mcp-long-name');
+  await search.fill('Demo MCP 20');
+  const error = row(page, 'Demo MCP 20');
+  await error.getByRole('button', { name: 'Tools for Demo MCP 20' }).click();
+  await expect(error).toContainText('Tool discovery failed.');
+  await save('mcp-error');
+  await search.focus();
+  await page.keyboard.press('Tab');
+  if (verify) {
+    const focus = await panel(page).evaluate(el => {
+      const active = document.activeElement;
+      return { inside: el.contains(active), outline: getComputedStyle(active).outlineStyle,
+        width: parseFloat(getComputedStyle(active).outlineWidth) };
+    });
+    expect.soft(focus.inside).toBe(true);
+    expect.soft(focus.outline).not.toBe('none');
+    expect.soft(focus.width).toBeGreaterThanOrEqual(2);
+  }
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).not.toBeVisible();
+}
+
+for (const [width, height] of sizes) for (const theme of ['dark','light']) {
+  const suffix = theme + ' ' + width + 'x' + height;
+  const screen = (name, route, ready, exercise) => test(name + ' ' + suffix, async ({ page }) => {
+    test.setTimeout(90000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await open(page, route, ready, theme, width, height);
+    const save = n => capture(page, theme, width, height, n);
+    await save(name);
+    if (exercise) await exercise(page, save);
+    if (verify) expect.soft(errors).toEqual([]);
+  });
+
+  screen('chat-launch', '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), async (p, save) => {
+    const picker = p.getByRole('button', { name: 'Select server and model' });
+    await picker.click();
+    await expect(p.locator('.server-model-picker__compact-popover:visible')).toBeVisible();
+    await save('model-picker');
+    await p.keyboard.press('Escape');
+    await p.getByRole('button', { name: 'Start Chat', exact: true }).click();
+    const composer = p.locator('.chat-composer textarea');
+    await expect(composer).toBeVisible({ timeout: 30000 });
+    await composer.fill('Show the deterministic Markdown sample.');
+    await p.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(p.locator('.chat-markdown-content h1')).toHaveText('Design system sample', { timeout: 30000 });
+    await save('active-chat');
+    const close = p.locator('.open-chat-list button[aria-label^="Close "]').last();
+    if (await close.count()) await close.click();
+  });
+
+  screen('agent-templates', '/agent-templates', p => p.getByRole('button', { name: 'Add Agent Template' }), async (p, save) => {
+    await p.getByRole('button', { name: 'Add Agent Template' }).click();
+    await expect(dialog(p)).toBeVisible();
+    await dialog(p).getByLabel('Agent Name').fill('Visual fixture agent with a long descriptive name');
+    await dialog(p).getByLabel('Instructions').fill('Deterministic instructions for visual verification.');
+    await save('agent-template-form');
+    if (!(await dialog(p).getByRole('button', { name: 'Configure MCP servers' }).isVisible()))
+      await dialog(p).getByText('Tools', { exact: true }).click();
+    await checkPicker(p, theme, width, height, save);
+  });
+
+  for (const [name, route, label] of [['mcp-servers','/mcp-servers','Add Server'],
+      ['llm-servers','/llm-servers','Add Server'], ['workflow-definitions','/workflow-definitions','Add Workflow']]) {
+    screen(name, route, p => p.getByRole('button', { name: label, exact: true }), async (p, save) => {
+      await p.getByRole('button', { name: label, exact: true }).click();
+      await expect(dialog(p)).toBeVisible();
+      await save(name + '-dialog');
+    });
+  }
+
+  screen('mcp-playground', '/mcp-playground', p => p.getByRole('button', { name: 'Go', exact: true }), async (p, save) => {
+    const selects = p.locator('.app-compact-form .mud-select');
+    await selects.nth(0).click();
+    await p.getByText('Demo MCP 01', { exact: true }).last().click();
+    await selects.nth(1).click();
+    await p.getByText('tool_01', { exact: true }).last().click();
+    await p.getByRole('button', { name: 'Go', exact: true }).click();
+    await expect(p.locator('.mcp-result')).toContainText('Deterministic MCP response', { timeout: 15000 });
+    await save('mcp-playground-result');
+  });
+
+  screen('knowledge-stores', '/knowledge-stores', p => p.getByRole('button', { name: 'New store' }), async (p, save) => {
+    const stores = p.locator('.knowledge-store-row');
+    if (await stores.count()) await stores.first().click();
+    else await p.getByRole('button', { name: 'New store' }).click();
+    await expect(p.getByLabel('Name', { exact: true })).toBeVisible();
+    await save('knowledge-store-detail');
+  });
+  screen('application-settings', '/app-settings', p => p.getByText('Application Settings', { exact: true }).first());
+}

@@ -1,0 +1,25 @@
+# Design system browser verification
+
+The PR workflow builds the exact PR base and head independently, seeds identical isolated data and runs the same Playwright scenarios on the real application. It captures dark/light screenshots at 1920×1080, 1280×800, 768×1024 and 390×844, along with viewport and computed-style metrics. The mock HTTP server implements the local Ollama discovery and OpenAI-compatible chat endpoints; the stdio MCP fixture provides deterministic tools, discovery errors and tool results. No real LLM inference or user storage is required.
+
+The workflow publishes `visual-before`, `visual-after`, and `visual-comparison` artifacts. The comparison reports changed pixel percentages and difference images; inspect the original pairs to determine whether differences are intended. There is no automatic baseline update. The baseline records metrics; the new revision enforces viewport, picker and focus contracts. Existing MCP interaction tests remain a separate required check.
+
+For local verification from the repository root:
+
+```bash
+export OLLAMACHAT_STORAGE_ROOT="$(mktemp -d)"
+python3 scripts/design-system-browser/fixture.py seed "$OLLAMACHAT_STORAGE_ROOT"
+python3 scripts/design-system-browser/fixture.py serve &
+dotnet run --project ChatClient.Api --launch-profile backend
+```
+
+In a second terminal:
+
+```bash
+cd scripts/design-system-browser
+npm install --no-package-lock
+npx playwright install chromium
+VISUAL_REVISION=after npm test
+```
+
+Set `VISUAL_EVIDENCE_DIR` to an absolute output directory and run against a checkout of the baseline with `VISUAL_REVISION=before` to record baseline metrics without asserting the new CSS tokens. Inspect screenshots and JSON metrics. The fixture data is disposable.

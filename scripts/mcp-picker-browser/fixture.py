@@ -61,6 +61,8 @@ def server(index, log):
                     }
                     for i in range(1, (50 if index == 1 else 3) + 1)
                 ]}
+        elif method == "tools/call":
+            response["result"] = {"content": [{"type": "text", "text": "Deterministic MCP response for visual verification."}]}
         elif method == "ping":
             response["result"] = {}
         else:
