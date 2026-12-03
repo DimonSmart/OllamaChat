@@ -43,7 +43,7 @@ jobs:
 
   mcp-picker-browser:
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       MCP_PICKER_BASE_URL: http://127.0.0.1:5080
