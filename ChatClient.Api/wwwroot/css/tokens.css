@@ -1,0 +1,18 @@
+:root {
+    --app-control-gap: 0.5rem;
+    --app-section-gap: 0.75rem;
+    --app-surface-padding: 0.75rem 1rem;
+    --app-compact-panel-gap: 0.5rem;
+    --app-numeric-width: 13rem;
+    --app-numeric-width-short: 9rem;
+    --app-numeric-width-wide: 20rem;
+    --app-select-width: 14rem;
+    --app-select-width-short: 10rem;
+    --app-select-width-wide: 20rem;
+    --app-space-xs: 0.25rem;
+    --app-space-sm: 0.5rem;
+    --app-space-md: 0.75rem;
+    --app-space-lg: 1rem;
+    --app-compact-row-height: 2rem;
+    --app-focus-width: 2px;
+}
