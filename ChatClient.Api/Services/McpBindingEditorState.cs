@@ -87,7 +87,11 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
     public Row AddBinding(Row row)
     {
         var server = row.Server ?? throw new InvalidOperationException("Server is not registered.");
-        Persist(row);
+        if (!IsPersisted(row))
+        {
+            Persist(row);
+            return row;
+        }
         var added = new Row(server, NewBinding(server)) { DetailsOpen = true };
         Rows.Add(added);
         Persist(added);
@@ -207,6 +211,8 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog)
         // Discover the full catalog independently of the user's enabled/allow-list state.
         var request = row.Binding.Clone();
         request.BindingId = row.DiscoveryId;
+        request.ServerId = row.Server!.Id;
+        request.ServerName = row.Server.Name;
         request.Enabled = true;
         request.SelectAllTools = true;
         request.SelectedTools.Clear();

@@ -38,14 +38,14 @@ public class McpClientService(
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var normalizedContext = requestContext ?? McpClientRequestContext.Empty;
-        var fingerprint = BuildFingerprint(mcpServerDescriptors, normalizedContext) + (normalizedContext.StrictDiscovery ? ":discovery" : string.Empty);
+        var fingerprint = BuildFingerprint(mcpServerDescriptors, normalizedContext);
 
         await _syncLock.WaitAsync(cancellationToken);
         var newClients = new List<McpClientHandle>();
         var cached = false;
         try
         {
-            if (_clientSets.TryGetValue(fingerprint, out var cachedClientSet))
+            if (!normalizedContext.StrictDiscovery && _clientSets.TryGetValue(fingerprint, out var cachedClientSet))
             {
                 cachedClientSet.LastAccessUtc = DateTime.UtcNow;
                 return cachedClientSet.Clients;
@@ -121,8 +121,14 @@ public class McpClientService(
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (normalizedContext.StrictDiscovery && newClients.Count == 0)
-                throw new InvalidOperationException("MCP connection failed.");
+            if (normalizedContext.StrictDiscovery)
+            {
+                if (newClients.Count == 0)
+                    throw new InvalidOperationException("MCP connection failed.");
+                // The discovery catalog owns these short-lived handles; never evict session clients for UI discovery.
+                cached = true;
+                return newClients;
+            }
             _clientSets[fingerprint] = new CachedClientSet(newClients);
             cached = true;
             await EvictIfNeededAsync(fingerprint);

@@ -13,7 +13,7 @@
             @switch (definition.GetNormalizedKind())
             {
                 case "int":
-                    <MudNumericField T="int?" Label="@label" HelperText="@definition.Description"
+                    <MudNumericField Class="app-numeric-field app-numeric-field--wide" T="int?" Label="@label" HelperText="@definition.Description"
                                      Value="@(int.TryParse(current, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : (int?)null)"
                                      ValueChanged="@(value => SetParameterAsync(definition.Key, value?.ToString(CultureInfo.InvariantCulture)))"
                                      Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@Disabled" />
@@ -49,7 +49,7 @@
     }
     <MudButton Size="Size.Small" Disabled="@Disabled" OnClick="AddRootAsync">Add root</MudButton>
     <div class="mcp-binding-details__actions">
-        <MudButton Size="Size.Small" Disabled="@(Disabled || Server is null)" OnClick="@(() => Add.InvokeAsync())">Add another binding</MudButton>
+        <MudButton Size="Size.Small" Disabled="@(Disabled || Server is null)" OnClick="@(() => Add.InvokeAsync())">@(CanRemove ? "Add another binding" : "Add binding")</MudButton>
         @if (CanRemove)
         {
             <MudButton Size="Size.Small" Color="Color.Error" Disabled="@Disabled" OnClick="@(() => Remove.InvokeAsync())">Remove binding</MudButton>

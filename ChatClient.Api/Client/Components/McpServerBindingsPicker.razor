@@ -150,7 +150,7 @@
             var summary = active.Length switch
             {
                 0 => "MCP · None",
-                1 => $"MCP · {RowName(active[0])}",
+                1 => $"MCP · {active[0].Name}",
                 _ => $"MCP · {active.Length} servers"
             };
             return _registryError is not null || active.Any(row => McpBindingEditorState.ConfigurationError(row) is not null || row.Error is not null)
@@ -187,17 +187,25 @@
         finally { _loading = false; }
     }
 
-    private string RowName(McpBindingEditorState.Row row) =>
-        row.Server is not null && _state.Rows.Count(other => ReferenceEquals(other.Server, row.Server)) > 1
-            ? McpBindingPresentation.GetServerDisplayName(row.Server, row.Binding)
-            : row.Name;
+    private string RowName(McpBindingEditorState.Row row)
+    {
+        if (row.Server is null) return row.Name;
+        var siblings = _state.Rows.Where(other => ReferenceEquals(other.Server, row.Server)).ToArray();
+        if (siblings.Length <= 1) return row.Name;
+        var name = McpBindingPresentation.GetServerDisplayName(row.Server, row.Binding);
+        return siblings.Count(other => McpBindingPresentation.GetServerDisplayName(row.Server, other.Binding) == name) > 1
+            ? $"{name} · {row.DiscoveryId.ToString("N")[..8]}"
+            : name;
+    }
 
     private static string ToolState(McpBindingEditorState.Row row)
     {
         if (!McpBindingEditorState.IsActive(row.Binding)) return "Off";
         if (row.Binding.SelectAllTools) return row.Tools is null ? "All tools" : $"All · {row.Tools.Count}";
         var selected = row.Binding.GetCompatibleSelectedTools().Count;
-        return row.Tools is null ? $"{selected} explicit" : $"{selected}/{row.Tools.Count} explicit";
+        if (row.Tools is null) return $"{selected} explicit";
+        var known = row.Tools.Count(tool => McpBindingEditorState.IsToolSelected(row.Binding, tool.ToolName));
+        return $"{known}/{row.Tools.Count} explicit";
     }
 
     private bool HasToolMatch(McpBindingEditorState.Row row) =>
