@@ -6,6 +6,8 @@ const baseUrl = process.env.MCP_PICKER_BASE_URL || 'http://127.0.0.1:5080';
 const output = path.resolve(process.env.VISUAL_EVIDENCE_DIR || 'visual-evidence');
 const verify = process.env.VISUAL_REVISION !== 'before';
 const sizes = [[1920,1080], [1280,800], [768,1024], [390,844]];
+const modelName = 'visual-model-with-a-long-technical-name-for-responsive-layout:latest';
+test.use({ actionTimeout: 15000, navigationTimeout: 20000, colorScheme: 'dark' });
 const themeButton = page => page.getByRole('button', { name: 'Toggle light and dark theme' });
 const panel = page => page.locator('.mcp-bindings-picker__popover:visible');
 const dialog = page => page.locator('.mud-dialog:visible');
@@ -137,8 +139,14 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await picker.click();
     await expect(p.locator('.server-model-picker__compact-popover:visible')).toBeVisible();
     await save('model-picker');
-    await p.keyboard.press('Escape');
-    await p.getByRole('button', { name: 'Start Chat', exact: true }).click();
+    const modelSelect = p.locator('.server-model-picker__compact-popover:visible .mud-select').nth(1);
+    await expect(modelSelect.locator('input').first()).toBeEnabled();
+    await modelSelect.click();
+    await p.locator('.mud-popover-open:visible').getByText(modelName, { exact: true }).last().click();
+    const start = p.getByRole('button', { name: 'Start Chat', exact: true });
+    await expect(start).toBeEnabled();
+    await save('chat-launch-ready');
+    await start.click();
     const composer = p.locator('.chat-composer textarea');
     await expect(composer).toBeVisible({ timeout: 30000 });
     await composer.fill('Show the deterministic Markdown sample.');
@@ -149,7 +157,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     if (await close.count()) await close.click();
   });
 
-  screen('agent-templates', '/agent-templates', p => p.getByRole('button', { name: 'Add Agent Template' }), async (p, save) => {
+  screen('agent-templates', '/agent-templates', p => p.getByRole('row').filter({ hasText: 'Default Assistant' }).first(), async (p, save) => {
     await p.getByRole('button', { name: 'Add Agent Template' }).click();
     await expect(dialog(p)).toBeVisible();
     await dialog(p).getByLabel('Agent Name').fill('Visual fixture agent with a long descriptive name');
@@ -169,12 +177,12 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     });
   }
 
-  screen('mcp-playground', '/mcp-playground', p => p.getByRole('button', { name: 'Go', exact: true }), async (p, save) => {
+  screen('mcp-playground', '/mcp-playground?server=Demo%20MCP%2001', p => p.getByRole('button', { name: 'Go', exact: true }), async (p, save) => {
     const selects = p.locator('.app-compact-form .mud-select');
-    await selects.nth(0).click();
-    await p.getByText('Demo MCP 01', { exact: true }).last().click();
+    await expect(selects.nth(1).locator('input').first()).toBeEnabled({ timeout: 30000 });
     await selects.nth(1).click();
-    await p.getByText('tool_01', { exact: true }).last().click();
+    await p.locator('.mud-popover-open:visible').getByText('tool_01', { exact: true }).last().click();
+    await expect(p.getByRole('button', { name: 'Go', exact: true })).toBeEnabled();
     await p.getByRole('button', { name: 'Go', exact: true }).click();
     await expect(p.locator('.mcp-result')).toContainText('Deterministic MCP response', { timeout: 15000 });
     await save('mcp-playground-result');
