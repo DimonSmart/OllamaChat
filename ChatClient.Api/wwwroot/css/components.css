@@ -155,3 +155,30 @@
 .mcp-result { width: 100%; max-height: 400px; overflow: auto; }
 .tool-approval-arguments { max-width: 100%; max-height: 35vh; }
 .tool-approval-arguments pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+
+/* Shared compact picker contract. MudMenu activators and portal content cannot
+   be styled through the caller's isolated scope. Classes are explicitly assigned. */
+.app-picker-summary,
+.app-picker-summary .mud-button-root {
+    min-width: 0;
+    max-width: 100%;
+}
+.app-picker-summary .mud-button-label {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.app-picker-summary .mud-button-end-icon { flex-shrink: 0; }
+.app-picker-summary:focus-visible,
+.app-picker-summary :focus-visible,
+.app-picker-popover :focus-visible {
+    outline: var(--app-focus-width) solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+.app-picker-popover { min-width: 0; max-width: calc(100vw - 2rem); }
+.server-model-picker--fluid { flex: 1; min-width: 0; }
+.server-model-picker--bounded { max-width: 37.5rem; min-width: 0; }
+.server-model-picker--compact { min-width: 0; max-width: 100%; }
+.server-model-picker__compact-popover { width: min(22rem, calc(100vw - 2rem)); }

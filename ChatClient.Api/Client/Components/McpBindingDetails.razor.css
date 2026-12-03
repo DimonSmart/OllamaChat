@@ -1,3 +1,3 @@
-.mcp-binding-details { padding: .375rem .5rem .5rem 1rem; background: var(--mud-palette-background-grey); display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+.mcp-binding-details { padding: var(--app-space-xs) var(--app-control-gap) var(--app-control-gap) var(--app-space-lg); background: var(--mud-palette-background-gray, var(--mud-palette-background)); display: flex; flex-direction: column; gap: var(--app-space-xs); min-width: 0; }
 .mcp-binding-details__root { display: flex; align-items: center; gap: .25rem; min-width: 0; }
 .mcp-binding-details__actions { display: flex; flex-wrap: wrap; gap: .25rem; }

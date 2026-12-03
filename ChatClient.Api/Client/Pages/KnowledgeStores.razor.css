@@ -1,72 +1,27 @@
-.knowledge-stores-workspace {
-    display: grid;
-    grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
-    gap: 1rem;
+/* MudGrid owns responsive columns. The native wrapper supplies the isolation scope. */
+.knowledge-stores-scope { min-width: 0; }
+.knowledge-stores-scope ::deep .knowledge-stores-workspace {
     width: 100%;
-    padding: 0.75rem 0;
+    padding-block: var(--app-section-gap);
 }
-
-.knowledge-stores-master {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
+.knowledge-stores-scope ::deep .knowledge-stores-master {
     min-width: 0;
-    padding-right: 0.75rem;
-    border-right: 1px solid var(--mud-palette-lines-default);
+    padding-inline-end: var(--app-section-gap);
+    border-inline-end: 1px solid var(--mud-palette-lines-default);
 }
-
-.knowledge-store-list {
-    flex: 1;
-    overflow-y: auto;
-}
-
-.knowledge-store-item {
-    border-left: 3px solid transparent;
-    border-radius: var(--mud-default-borderradius);
-}
-
-.knowledge-store-item.selected {
-    border-left-color: var(--mud-palette-primary);
-    background-color: var(--mud-palette-primary-hover);
-}
-
-.knowledge-store-name,
-.knowledge-store-title {
+.knowledge-stores-scope ::deep .knowledge-store-name,
+.knowledge-stores-scope ::deep .knowledge-store-title {
     min-width: 0;
     overflow-wrap: anywhere;
 }
-
-.knowledge-store-row {
-    width: 100%;
-    min-width: 0;
-}
-
-.knowledge-picker-label {
-    min-width: 7.5rem;
-    flex: 1;
-}
-
-.knowledge-stores-detail {
-    min-width: 0;
-}
-
-.knowledge-document-search {
-    width: min(280px, 100%);
-}
-
-.knowledge-document-progress {
-    width: 72px;
-}
-
+.knowledge-stores-scope ::deep .knowledge-store-row { width: 100%; min-width: 0; }
+.knowledge-stores-scope ::deep .knowledge-document-search { width: min(17.5rem, 100%); }
+.knowledge-stores-scope ::deep .knowledge-document-progress { width: 4.5rem; }
 @media (max-width: 959.98px) {
-    .knowledge-stores-workspace {
-        grid-template-columns: 1fr;
-    }
-
-    .knowledge-stores-master {
-        padding-right: 0;
-        padding-bottom: 0.75rem;
-        border-right: 0;
+    .knowledge-stores-scope ::deep .knowledge-stores-master {
+        padding-inline-end: 0;
+        padding-bottom: var(--app-section-gap);
+        border-inline-end: 0;
         border-bottom: 1px solid var(--mud-palette-lines-default);
     }
 }

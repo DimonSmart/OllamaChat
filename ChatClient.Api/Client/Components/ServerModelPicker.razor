@@ -17,12 +17,12 @@
                      EndIcon="@Icons.Material.Filled.ArrowDropDown"
                      Variant="Variant.Text"
                      Size="Size.Small"
-                     Class="server-model-picker__summary"
+                     Class="server-model-picker__summary app-picker-summary"
                      title="@GetCompactSelectionText()"
                      AnchorOrigin="@CompactAnchorOrigin"
                      TransformOrigin="@CompactTransformOrigin">
                 <ChildContent>
-                <MudStack Spacing="1" Class="pa-2 server-model-picker__compact-popover" @onkeydown="OnCompactPickerKeyDown">
+                <MudStack Spacing="1" Class="pa-2 server-model-picker__compact-popover app-picker-popover" @onkeydown="OnCompactPickerKeyDown">
                     <MudSelect T="Guid?" Value="selectedServerId" ValueChanged="OnServerChanged" Label="Server"
                                Variant="Variant.Text" Disabled="Disabled" Dense="true" Margin="Margin.Dense"
                                FullWidth="true"

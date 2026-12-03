@@ -7,16 +7,16 @@
     <MudMenu @bind-Open="_open" Disabled="@Disabled" Dense="true"
              Label="@Summary" AriaLabel="Configure MCP servers" title="@Summary"
              EndIcon="@Icons.Material.Filled.ArrowDropDown" Variant="Variant.Text" Size="Size.Small"
-             Class="mcp-bindings-picker__summary" AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
+             Class="mcp-bindings-picker__summary app-picker-summary" AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
         <ChildContent>
-            <div class="mcp-bindings-picker__popover" @onkeydown="OnKeyDown">
+            <div class="mcp-bindings-picker__popover app-picker-popover" @onkeydown="OnKeyDown">
                 <MudTextField T="string" Value="@_query" ValueChanged="OnSearchChanged" Immediate="true"
                               Label="Search servers and tools" Margin="Margin.Dense" Variant="Variant.Outlined"
                               Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
                 <div class="mcp-bindings-picker__filters">
-                    <MudButton Size="Size.Small" Variant="@(!_enabledOnly ? Variant.Filled : Variant.Text)"
+                    <MudButton Size="Size.Small" Color="@(!_enabledOnly ? Color.Primary : Color.Default)" Variant="@(!_enabledOnly ? Variant.Filled : Variant.Text)"
                                OnClick="@(() => _enabledOnly = false)">All servers</MudButton>
-                    <MudButton Size="Size.Small" Variant="@(_enabledOnly ? Variant.Filled : Variant.Text)"
+                    <MudButton Size="Size.Small" Color="@(_enabledOnly ? Color.Primary : Color.Default)" Variant="@(_enabledOnly ? Variant.Filled : Variant.Text)"
                                OnClick="@(() => _enabledOnly = true)">Enabled only</MudButton>
                 </div>
                 @if (HasUndiscoveredSearchRows)
