@@ -3,6 +3,7 @@
 @inject UserProfileEditorService ProfileEditorService
 @inject ISnackbar Snackbar
 
+<div class="user-profile-editor-scope">
 @if (_loading)
 {
     <MudStack AlignItems="AlignItems.Center" Class="py-6">
@@ -54,6 +55,8 @@ else
         </MudTable>
     </MudStack>
 }
+
+</div>
 
 @code {
     [Parameter] public IMcpServerDescriptor? ServerDescriptor { get; set; }

@@ -6,6 +6,7 @@
 @inject ISnackbar Snackbar
 
 <PageTitle>Vector Search</PageTitle>
+<div class="vector-search-scope">
 <MudContainer MaxWidth="MaxWidth.Medium" Class="app-compact-surface">
     <MudStack Spacing="0" Class="app-compact-form">
         <MudSelect T="Guid?" Label="Knowledge Store" @bind-Value="selectedStoreId" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Disabled="@isSearching">
@@ -54,6 +55,8 @@
         }
     </MudStack>
 </MudContainer>
+
+</div>
 
 @code {
     private List<KnowledgeStore> stores = [];

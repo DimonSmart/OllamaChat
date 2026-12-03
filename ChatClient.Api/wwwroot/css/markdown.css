@@ -20,14 +20,6 @@
     word-break: break-word;
 }
 
-.app-markdown > :first-child {
-    margin-top: 0;
-}
-
-.app-markdown > :last-child {
-    margin-bottom: 0;
-}
-
 .app-markdown ul,
 .app-markdown ol {
     margin: 0.5rem 0;

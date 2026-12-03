@@ -12,7 +12,8 @@
             <MudAlert Severity="Severity.Error" Dense="true">@error</MudAlert>
         }
         <MudText Typo="Typo.subtitle2">Saved Workspaces</MudText>
-        <MudStack Spacing="0" Class="workspace-directory-list">
+        <div class="workspace-directory-list">
+        <MudStack Spacing="0">
             @foreach (var workspace in saved)
             {
                 <MudButton @key="workspace.Id" FullWidth="true" Variant="@(selectedId == workspace.Id ? Variant.Filled : Variant.Text)"
@@ -25,6 +26,7 @@
                 </MudButton>
             }
         </MudStack>
+        </div>
         @if (selectedId is not null)
         {
             <MudTextField T="string" Label="Name" @bind-Value="editName" Margin="Margin.Dense" />
@@ -49,7 +51,8 @@
         }
         <MudText Typo="Typo.subtitle2" Class="mt-2">Browse</MudText>
         <MudText Typo="Typo.caption" Class="mud-text-secondary text-break">@currentPath</MudText>
-        <MudStack Spacing="0" Class="mt-2 workspace-directory-list">
+        <div class="mt-2 workspace-directory-list">
+        <MudStack Spacing="0">
             @if (parentPath is not null)
             {
                 <MudButton FullWidth="true" Variant="Variant.Text" Class="justify-start" OnClick="GoToParentAsync"><MudIcon Icon="@Icons.Material.Filled.DriveFolderUpload" />[..]</MudButton>
@@ -63,6 +66,7 @@
                 <MudButton @key="directory" FullWidth="true" Variant="Variant.Text" Class="justify-start" OnClick="@(() => NavigateAsync(directory))"><MudIcon Icon="@Icons.Material.Filled.Folder" />@Path.GetFileName(directory)</MudButton>
             }
         </MudStack>
+        </div>
         <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
             <MudTextField T="string" Label="Save current as..." @bind-Value="newName" Margin="Margin.Dense" />
             <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="SaveCurrentAsync" Disabled="@string.IsNullOrWhiteSpace(newName)">Save Current</MudButton>
