@@ -46,7 +46,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      OLLAMACHAT_STORAGE_ROOT: ${{ runner.temp }}/mcp-picker-user-data
       MCP_PICKER_BASE_URL: http://127.0.0.1:5080
     steps:
       - uses: actions/checkout@v5
@@ -56,6 +55,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Configure isolated storage
+        run: echo "OLLAMACHAT_STORAGE_ROOT=$RUNNER_TEMP/mcp-picker-user-data" >> "$GITHUB_ENV"
       - name: Build application
         run: dotnet build ChatClient.Api/ChatClient.Api.csproj
       - name: Install browser
