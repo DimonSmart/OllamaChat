@@ -38,7 +38,7 @@ public class McpClientService(
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var normalizedContext = requestContext ?? McpClientRequestContext.Empty;
-        var fingerprint = BuildFingerprint(mcpServerDescriptors, normalizedContext);
+        var fingerprint = BuildFingerprint(mcpServerDescriptors, normalizedContext) + (normalizedContext.StrictDiscovery ? ":discovery" : string.Empty);
 
         await _syncLock.WaitAsync(cancellationToken);
         var newClients = new List<McpClientHandle>();
@@ -51,10 +51,16 @@ public class McpClientService(
                 return cachedClientSet.Clients;
             }
 
+            if (normalizedContext.StrictDiscovery && !normalizedContext.HasBindings)
+                throw new InvalidOperationException("Discovery requires an explicit binding.");
+
             if (mcpServerDescriptors.Count == 0)
             {
                 logger.LogWarning("No MCP server configurations found");
+                if (normalizedContext.StrictDiscovery)
+                    throw new InvalidOperationException("MCP server is not registered.");
                 _clientSets[fingerprint] = new CachedClientSet(newClients);
+                cached = true;
                 return newClients;
             }
 
@@ -110,10 +116,13 @@ public class McpClientService(
                 catch (Exception ex)
                 {
                     logger.LogError(ex, "Failed to create MCP client for server: {ServerName}", serverDescriptor.Name);
+                    if (normalizedContext.StrictDiscovery) throw;
                 }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (normalizedContext.StrictDiscovery && newClients.Count == 0)
+                throw new InvalidOperationException("MCP connection failed.");
             _clientSets[fingerprint] = new CachedClientSet(newClients);
             cached = true;
             await EvictIfNeededAsync(fingerprint);

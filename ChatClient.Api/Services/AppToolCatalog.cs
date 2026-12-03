@@ -50,7 +50,9 @@ public sealed class AppToolCatalog(IMcpClientService mcpClientService) : IAppToo
 
             var bindingId = clientHandle.BindingId;
             var bindingDisplayName = clientHandle.BindingDisplayName?.Trim();
-            var tools = await mcpClientService.GetMcpTools(clientHandle.Client, cancellationToken);
+            var tools = requestContext?.StrictDiscovery == true
+                ? (await clientHandle.Client.ListToolsAsync(cancellationToken: cancellationToken)).ToList()
+                : await mcpClientService.GetMcpTools(clientHandle.Client, cancellationToken);
             foreach (var tool in tools)
             {
                 var toolName = tool.Name?.Trim();

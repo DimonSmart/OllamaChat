@@ -1,0 +1,102 @@
+@using System.Globalization
+
+<div class="mcp-binding-details">
+    <MudTextField T="string" Label="Display name (optional)" Value="@Binding.DisplayName"
+                  ValueChanged="SetDisplayNameAsync" Margin="Margin.Dense" Variant="Variant.Outlined" Disabled="@Disabled" />
+    @if (Server is not null && Server.OverrideDefinitions.Count > 0)
+    {
+        <MudText Typo="Typo.subtitle2">Per-Usage Overrides</MudText>
+        @foreach (var definition in Server.OverrideDefinitions)
+        {
+            var label = (string.IsNullOrWhiteSpace(definition.Label) ? definition.Key : definition.Label) + (definition.Required ? " *" : "");
+            var current = Binding.Parameters.GetValueOrDefault(definition.Key);
+            @switch (definition.GetNormalizedKind())
+            {
+                case "int":
+                    <MudNumericField T="int?" Label="@label" HelperText="@definition.Description"
+                                     Value="@(int.TryParse(current, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : (int?)null)"
+                                     ValueChanged="@(value => SetParameterAsync(definition.Key, value?.ToString(CultureInfo.InvariantCulture)))"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@Disabled" />
+                    break;
+                case "bool":
+                    <MudSelect T="string" Label="@label" HelperText="@definition.Description" Value="@current"
+                               ValueChanged="@(value => SetParameterAsync(definition.Key, value))" Clearable="true"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@Disabled">
+                        <MudSelectItem T="string" Value="@("true")">True</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("false")">False</MudSelectItem>
+                    </MudSelect>
+                    break;
+                default:
+                    <MudTextField T="string" Label="@label" HelperText="@definition.Description" Value="@current"
+                                  ValueChanged="@(value => SetParameterAsync(definition.Key, value))"
+                                  InputType="@(definition.Secret ? InputType.Password : InputType.Text)"
+                                  Margin="Margin.Dense" Variant="Variant.Outlined" Disabled="@Disabled" />
+                    break;
+            }
+        }
+    }
+    <MudText Typo="Typo.subtitle2">Roots</MudText>
+    @for (var index = 0; index < Binding.Roots.Count; index++)
+    {
+        var i = index;
+        <div class="mcp-binding-details__root">
+            <MudTextField T="string" Label="@($"Root {i + 1}")" Value="@Binding.Roots[i]"
+                          ValueChanged="@(value => SetRootAsync(i, value))" Margin="Margin.Dense"
+                          Variant="Variant.Outlined" Disabled="@Disabled" />
+            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Disabled="@Disabled"
+                           aria-label="@($"Remove root {i + 1}")" OnClick="@(() => RemoveRootAsync(i))" />
+        </div>
+    }
+    <MudButton Size="Size.Small" Disabled="@Disabled" OnClick="AddRootAsync">Add root</MudButton>
+    <div class="mcp-binding-details__actions">
+        <MudButton Size="Size.Small" Disabled="@(Disabled || Server is null)" OnClick="@(() => Add.InvokeAsync())">Add another binding</MudButton>
+        @if (CanRemove)
+        {
+            <MudButton Size="Size.Small" Color="Color.Error" Disabled="@Disabled" OnClick="@(() => Remove.InvokeAsync())">Remove binding</MudButton>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public McpServerSessionBinding Binding { get; set; } = default!;
+    [Parameter] public IMcpServerDescriptor? Server { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool CanRemove { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public EventCallback ConnectionChanged { get; set; }
+    [Parameter] public EventCallback Remove { get; set; }
+    [Parameter] public EventCallback Add { get; set; }
+
+    private Task SetDisplayNameAsync(string? value)
+    {
+        Binding.DisplayName = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        return Changed.InvokeAsync();
+    }
+
+    private Task SetParameterAsync(string key, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) Binding.Parameters.Remove(key);
+        else Binding.Parameters[key] = value;
+        return ConnectionChanged.InvokeAsync();
+    }
+
+    private Task AddRootAsync()
+    {
+        Binding.Roots.Add(string.Empty);
+        return ConnectionChanged.InvokeAsync();
+    }
+
+    private Task SetRootAsync(int index, string? value)
+    {
+        if (index >= Binding.Roots.Count) return Task.CompletedTask;
+        Binding.Roots[index] = value ?? string.Empty;
+        return ConnectionChanged.InvokeAsync();
+    }
+
+    private Task RemoveRootAsync(int index)
+    {
+        if (index >= Binding.Roots.Count) return Task.CompletedTask;
+        Binding.Roots.RemoveAt(index);
+        return ConnectionChanged.InvokeAsync();
+    }
+}

@@ -1,137 +1,117 @@
-@using ChatClient.Application.Services
-@using ChatClient.Domain.Models
 @using ChatClient.Api.Services
 @inject IMcpServerConfigService McpServerConfigService
-@inject ISnackbar Snackbar
+@inject IAppToolCatalog AppToolCatalog
 
-<div class="mcp-bindings-picker @Class" @onkeydown="OnKeyDown">
-    <MudMenu @bind-Open="_open"
-             Disabled="Disabled"
-             Dense="true"
-             Label="@GetSummary()"
-             AriaLabel="Configure MCP servers"
-             EndIcon="@Icons.Material.Filled.ArrowDropDown"
-             Variant="Variant.Text"
-             Size="Size.Small"
-             Class="mcp-bindings-picker__summary"
-             title="@GetSummary()"
-             AnchorOrigin="Origin.BottomCenter"
-             TransformOrigin="Origin.TopCenter">
+<div class="mcp-bindings-picker @Class">
+    <MudMenu @bind-Open="_open" Disabled="@Disabled" Dense="true"
+             Label="@Summary" AriaLabel="Configure MCP servers" title="@Summary"
+             EndIcon="@Icons.Material.Filled.ArrowDropDown" Variant="Variant.Text" Size="Size.Small"
+             Class="mcp-bindings-picker__summary" AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
         <ChildContent>
             <div class="mcp-bindings-picker__popover" @onkeydown="OnKeyDown">
-                @if (_loadingServers)
+                <MudTextField T="string" Value="@_query" ValueChanged="OnSearchChanged" Immediate="true"
+                              Label="Search servers and tools" Margin="Margin.Dense" Variant="Variant.Outlined"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
+                <div class="mcp-bindings-picker__filters">
+                    <MudButton Size="Size.Small" Variant="@(!_enabledOnly ? Variant.Filled : Variant.Text)"
+                               OnClick="@(() => _enabledOnly = false)">All servers</MudButton>
+                    <MudButton Size="Size.Small" Variant="@(_enabledOnly ? Variant.Filled : Variant.Text)"
+                               OnClick="@(() => _enabledOnly = true)">Enabled only</MudButton>
+                </div>
+                @if (HasUndiscoveredSearchRows)
                 {
-                    <div class="mcp-bindings-picker__loading" role="status">Loading…</div>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@_searching"
+                               OnClick="SearchUndiscoveredAsync">Search undiscovered tools</MudButton>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Search includes loaded tools. Discover more tools on request.</MudText>
                 }
-                else if (_selectedBinding is not null)
-                {
-                    <div class="mcp-bindings-picker__detail-header">
-                        <MudIconButton Icon="@Icons.Material.Filled.ArrowBack"
-                                       Size="Size.Small"
-                                       aria-label="Back to MCP servers"
-                                       OnClick="ShowBindings" />
-                        <MudText Typo="Typo.subtitle2" Class="mcp-bindings-picker__detail-title">
-                            @GetBindingName(_selectedBinding)
-                        </MudText>
-                    </div>
-                    <div class="mcp-bindings-picker__detail">
-                        <McpServerToolSelector Binding="@_selectedBinding"
-                                               BindingChanged="OnSelectedBindingChanged"
-                                               ToolLoadFailed="OnToolLoadFailed"
-                                               ToolLoadSucceeded="OnToolLoadSucceeded"
-                                               Disabled="@Disabled" />
-                    </div>
-                }
-                else if (_adding)
-                {
-                    <div class="mcp-bindings-picker__detail-header">
-                        <MudIconButton Icon="@Icons.Material.Filled.ArrowBack"
-                                       Size="Size.Small"
-                                       aria-label="Cancel adding MCP server"
-                                       OnClick="CancelAdding" />
-                        <MudText Typo="Typo.subtitle2">Add MCP server</MudText>
-                    </div>
-                    <MudSelect T="Guid?"
-                               Label="Server"
-                               Value="@((Guid?)null)"
-                               ValueChanged="AddSelectedServerAsync"
-                               Variant="Variant.Text"
-                               Dense="true"
-                               Margin="Margin.Dense"
-                               FullWidth="true"
-                               Disabled="@Disabled">
-                        @foreach (var server in _availableServers.Where(static server => server.Id.HasValue))
-                        {
-                            <MudSelectItem Value="@server.Id">@server.Name</MudSelectItem>
-                        }
-                    </MudSelect>
-                }
-                else
-                {
-                    @if (_availableServers.Count == 0)
+                <div class="mcp-bindings-picker__rows" role="list" aria-label="MCP servers and bindings">
+                    @if (_loading)
                     {
-                        <MudText Typo="Typo.body2" Class="mcp-bindings-picker__empty">
-                            No MCP servers configured
-                        </MudText>
-                        <MudButton Variant="Variant.Text"
-                                   Color="Color.Primary"
-                                   Size="Size.Small"
-                                   Href="/mcp-servers">
-                            Configure MCP servers
-                        </MudButton>
+                        <MudProgressCircular Indeterminate="true" Size="Size.Small" />
                     }
-                    else
+                    else if (_registryError is not null)
                     {
-                        @if (Bindings.Count == 0)
-                        {
-                            <MudText Typo="Typo.body2" Class="mcp-bindings-picker__empty">
-                                No MCP servers
-                            </MudText>
-                        }
-                        else
-                        {
-                            <div class="mcp-bindings-picker__rows" role="list" aria-label="MCP server bindings">
-                                @foreach (var binding in Bindings)
+                        <MudAlert Severity="Severity.Warning" Dense="true">@_registryError</MudAlert>
+                        <MudButton Size="Size.Small" OnClick="LoadServersAsync">Retry</MudButton>
+                    }
+                    else if (_state.Rows.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2">No MCP servers registered.</MudText>
+                    }
+                    else if (!VisibleRows.Any())
+                    {
+                        <MudText Typo="Typo.body2">No matching MCP servers.</MudText>
+                    }
+                    @foreach (var row in VisibleRows)
+                    {
+                        var warning = McpBindingEditorState.ConfigurationError(row);
+                        var expanded = row.Expanded || HasToolMatch(row);
+                        <div @key="row" role="listitem" class="mcp-bindings-picker__entry">
+                            <div class="mcp-bindings-picker__row">
+                                <MudCheckBox T="bool?" Value="@McpBindingEditorState.CheckState(row.Binding)"
+                                             ValueChanged="@((bool? _) => ToggleServerAsync(row))" TriState="true" Dense="true"
+                                             Disabled="@(Disabled || row.Server is null)" aria-label="@($"Toggle {RowName(row)}")" />
+                                <MudIconButton Icon="@(expanded ? Icons.Material.Filled.ExpandMore : Icons.Material.Filled.ChevronRight)"
+                                               Size="Size.Small" aria-label="@($"Tools for {RowName(row)}")" aria-expanded="@expanded"
+                                               OnClick="@(() => ToggleExpandedAsync(row))" />
+                                <span class="mcp-bindings-picker__name" title="@RowName(row)">@RowName(row)</span>
+                                <span class="mcp-bindings-picker__state" title="@ToolState(row)">@ToolState(row)</span>
+                                @if (row.Loading)
                                 {
-                                    var state = GetBindingState(binding);
-                                    <MudStack Row="true" Spacing="0" AlignItems="AlignItems.Center" role="listitem">
-                                        <MudButton Variant="Variant.Text"
-                                                   Color="Color.Default"
-                                                   FullWidth="true"
-                                                   Class="@GetRowClass(binding)"
-                                                   OnClick="@(() => ShowBindingAsync(binding))">
-                                            <span class="mcp-bindings-picker__name">@GetBindingName(binding)</span>
-                                            @if (!string.IsNullOrWhiteSpace(state))
-                                            {
-                                                <span class="mcp-bindings-picker__state">@state</span>
-                                            }
-                                            <MudIcon Icon="@Icons.Material.Filled.ChevronRight"
-                                                     Size="Size.Small"
-                                                     aria-hidden="true" />
-                                        </MudButton>
-                                        <MudTooltip Text="Remove MCP server">
-                                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                                           Size="Size.Small"
-                                                           Color="Color.Error"
-                                                           aria-label="Remove MCP server"
-                                                           Disabled="@Disabled"
-                                                           OnClick="@(() => RemoveBindingAsync(binding))" />
-                                        </MudTooltip>
-                                    </MudStack>
+                                    <MudProgressCircular Indeterminate="true" Size="Size.Small" />
                                 }
+                                @if ((warning is not null && (row.Binding.Enabled || row.Server is null)) || row.Error is not null)
+                                {
+                                    <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small"
+                                             title="@(warning ?? row.Error)" aria-label="MCP warning" />
+                                }
+                                <MudIconButton Icon="@Icons.Material.Filled.Settings" Size="Size.Small"
+                                               aria-label="@($"Settings for {RowName(row)}")" aria-expanded="@row.DetailsOpen"
+                                               OnClick="@(() => row.DetailsOpen = !row.DetailsOpen)" />
                             </div>
-                        }
-
-                        <MudButton Variant="Variant.Text"
-                                   Color="Color.Primary"
-                                   Size="Size.Small"
-                                   StartIcon="@Icons.Material.Filled.Add"
-                                   OnClick="BeginAdding"
-                                   Disabled="@Disabled">
-                            Add MCP server
-                        </MudButton>
+                            @if (warning is not null && (row.Binding.Enabled || row.DetailsOpen || expanded || row.Server is null))
+                            {
+                                <div class="mcp-bindings-picker__warning" role="status">@warning</div>
+                            }
+                            @if (row.DetailsOpen)
+                            {
+                                <McpBindingDetails Binding="@row.Binding" Server="@row.Server" Disabled="@Disabled"
+                                                   Changed="@(() => SettingsChangedAsync(row, false))"
+                                                   ConnectionChanged="@(() => SettingsChangedAsync(row, true))"
+                                                   Remove="@(() => RemoveAsync(row))" Add="@(() => AddAsync(row))"
+                                                   CanRemove="@_state.IsPersisted(row)" />
+                            }
+                            @if (expanded)
+                            {
+                                <div class="mcp-bindings-picker__tools">
+                                    @if (row.Loading)
+                                    {
+                                        <MudText Typo="Typo.caption" role="status">Loading tools…</MudText>
+                                    }
+                                    else if (row.Error is not null)
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Warning">@row.Error</MudText>
+                                        <MudButton Size="Size.Small" OnClick="@(() => DiscoverAsync(row, true))">Retry</MudButton>
+                                    }
+                                    else if (row.Tools is not null)
+                                    {
+                                        <McpServerToolSelector Binding="@row.Binding" Tools="@FilteredTools(row)"
+                                                               Disabled="@Disabled"
+                                                               SelectionChanged="@(selection => ToggleToolAsync(row, selection.Name, selection.Selected))" />
+                                    }
+                                    else if (warning is null)
+                                    {
+                                        <MudButton Size="Size.Small" OnClick="@(() => DiscoverAsync(row))">Load tools</MudButton>
+                                    }
+                                </div>
+                            }
+                        </div>
                     }
-                }
+                </div>
+                <div class="mcp-bindings-picker__footer">
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Href="/mcp-servers">Manage MCP Servers</MudButton>
+                    <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => _open = false)">Done</MudButton>
+                </div>
             </div>
         </ChildContent>
     </MudMenu>
@@ -143,185 +123,160 @@
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Class { get; set; }
 
-    private List<IMcpServerDescriptor> _availableServers = [];
-    private McpServerSessionBinding? _selectedBinding;
-    private readonly HashSet<Guid> _warningBindings = [];
-    private bool _loadingServers;
-    private bool _adding;
+    private McpBindingEditorState _state = default!;
+    private IReadOnlyList<IMcpServerDescriptor> _servers = [];
+    private string _query = string.Empty;
+    private bool _enabledOnly;
     private bool _open;
+    private bool _loading;
+    private bool _searching;
+    private string? _registryError;
+    private string Query => _query.Trim();
+
+    private IEnumerable<McpBindingEditorState.Row> VisibleRows => _state.Rows
+        .Where(row => McpBindingEditorState.IsVisible(row, Query, _enabledOnly))
+        .OrderBy(row => row.Server?.Name ?? row.Name, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase);
+
+    private bool HasUndiscoveredSearchRows => Query.Length > 0 && _state.Rows.Any(row =>
+        (!_enabledOnly || McpBindingEditorState.IsActive(row.Binding)) &&
+        row.Tools is null && row.Error is null && McpBindingEditorState.ConfigurationError(row) is null);
+
+    private string Summary
+    {
+        get
+        {
+            var active = _state.Rows.Where(row => _state.IsPersisted(row) && McpBindingEditorState.IsActive(row.Binding)).ToArray();
+            var summary = active.Length switch
+            {
+                0 => "MCP · None",
+                1 => $"MCP · {RowName(active[0])}",
+                _ => $"MCP · {active.Length} servers"
+            };
+            return _registryError is not null || active.Any(row => McpBindingEditorState.ConfigurationError(row) is not null || row.Error is not null)
+                ? summary + " ⚠" : summary;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
-        try
-        {
-            _loadingServers = true;
-            _availableServers = (await McpServerConfigService.GetAllAsync())
-                .OrderBy(static server => server.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Failed to load MCP servers: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _loadingServers = false;
-        }
+        _state = new McpBindingEditorState(AppToolCatalog);
+        _state.Synchronize(Bindings, _servers);
+        await LoadServersAsync();
     }
 
     protected override void OnParametersSet()
     {
-        if (Disabled)
-        {
-            _open = false;
-        }
-
-        if (_selectedBinding is not null && !Bindings.Contains(_selectedBinding))
-        {
-            _selectedBinding = null;
-        }
+        if (Disabled) _open = false;
+        _state.Synchronize(Bindings, _servers);
     }
 
-    private string GetSummary()
+    private async Task LoadServersAsync()
     {
-        if (_loadingServers)
+        _loading = true;
+        _registryError = null;
+        try
         {
-            return "MCP · Loading…";
+            _servers = (await McpServerConfigService.GetAllAsync()).ToArray();
+            _state.Synchronize(Bindings, _servers);
         }
-
-        return Bindings.Count switch
+        catch (Exception)
         {
-            0 => "MCP · None",
-            1 => $"MCP · {GetBindingName(Bindings[0])}",
-            _ => $"MCP · {Bindings.Count} servers"
-        };
-    }
-
-    private string GetBindingName(McpServerSessionBinding binding)
-    {
-        var displayName = binding.DisplayName?.Trim();
-        if (!string.IsNullOrWhiteSpace(displayName))
-        {
-            return displayName;
+            _registryError = "Failed to load MCP servers.";
         }
-
-        return _availableServers.FirstOrDefault(binding.Matches)?.Name
-            ?? binding.ServerName
-            ?? "Unavailable server";
+        finally { _loading = false; }
     }
 
-    private string? GetBindingState(McpServerSessionBinding binding)
+    private string RowName(McpBindingEditorState.Row row) =>
+        row.Server is not null && _state.Rows.Count(other => ReferenceEquals(other.Server, row.Server)) > 1
+            ? McpBindingPresentation.GetServerDisplayName(row.Server, row.Binding)
+            : row.Name;
+
+    private static string ToolState(McpBindingEditorState.Row row)
     {
-        if (binding.Enabled &&
-            binding.BindingId is Guid bindingId &&
-            _warningBindings.Contains(bindingId))
+        if (!McpBindingEditorState.IsActive(row.Binding)) return "Off";
+        if (row.Binding.SelectAllTools) return row.Tools is null ? "All tools" : $"All · {row.Tools.Count}";
+        var selected = row.Binding.GetCompatibleSelectedTools().Count;
+        return row.Tools is null ? $"{selected} explicit" : $"{selected}/{row.Tools.Count} explicit";
+    }
+
+    private bool HasToolMatch(McpBindingEditorState.Row row) =>
+        Query.Length > 0 && !McpBindingEditorState.MatchesName(row, Query) &&
+        row.Tools?.Any(tool => McpBindingEditorState.MatchesTool(tool, Query)) == true;
+
+    private IReadOnlyList<AppToolDescriptor> FilteredTools(McpBindingEditorState.Row row) =>
+        row.Tools?.Where(tool => Query.Length == 0 || McpBindingEditorState.MatchesName(row, Query) ||
+            McpBindingEditorState.MatchesTool(tool, Query)).ToArray() ?? [];
+
+    private void OnSearchChanged(string? value) => _query = value ?? string.Empty;
+
+    private async Task SearchUndiscoveredAsync()
+    {
+        if (_searching) return;
+        _searching = true;
+        var query = Query;
+        try
         {
-            return "Warning";
+            foreach (var row in _state.Rows.ToArray())
+            {
+                if (!_open || Query != query) break;
+                if ((_enabledOnly && !McpBindingEditorState.IsActive(row.Binding)) ||
+                    row.Tools is not null || row.Error is not null) continue;
+                await DiscoverAsync(row);
+            }
         }
-
-        return McpBindingPresentation.GetCompactToolState(binding);
+        finally { _searching = false; }
     }
 
-    private static string GetRowClass(McpServerSessionBinding binding) =>
-        binding.Enabled
-            ? "mcp-bindings-picker__row"
-            : "mcp-bindings-picker__row mcp-bindings-picker__row--off";
-
-    private void BeginAdding()
+    private async Task ToggleExpandedAsync(McpBindingEditorState.Row row)
     {
-        _selectedBinding = null;
-        _adding = true;
+        row.Expanded = !row.Expanded;
+        if (row.Expanded) await DiscoverAsync(row);
     }
 
-    private void CancelAdding() => _adding = false;
-
-    private void ShowBindings()
+    private async Task DiscoverAsync(McpBindingEditorState.Row row, bool retry = false)
     {
-        _selectedBinding = null;
-        _adding = false;
+        var pending = _state.DiscoverAsync(row, retry);
+        StateHasChanged();
+        await pending;
+        StateHasChanged();
     }
 
-    private async Task ShowBindingAsync(McpServerSessionBinding binding)
+    private async Task ToggleServerAsync(McpBindingEditorState.Row row)
     {
-        _adding = false;
-        _selectedBinding = binding;
-        await Task.CompletedTask;
-    }
-
-    private async Task AddSelectedServerAsync(Guid? serverId)
-    {
-        if (serverId is not Guid resolvedServerId || resolvedServerId == Guid.Empty)
-        {
-            return;
-        }
-
-        var server = _availableServers.FirstOrDefault(candidate => candidate.Id == resolvedServerId);
-        if (server is null)
-        {
-            return;
-        }
-
-        var binding = new McpServerSessionBinding
-        {
-            BindingId = Guid.NewGuid(),
-            ServerId = server.Id,
-            ServerName = server.Name,
-            Enabled = true,
-            SelectAllTools = true,
-            SelectedTools = []
-        };
-
-        Bindings.Add(binding);
-        _adding = false;
-        _selectedBinding = null;
+        _state.ToggleServer(row);
+        if (row.Binding.Enabled && McpBindingEditorState.ConfigurationError(row) is not null)
+            row.DetailsOpen = true;
         await BindingsChanged.InvokeAsync(Bindings);
     }
 
-    private async Task RemoveBindingAsync(McpServerSessionBinding binding)
+    private async Task ToggleToolAsync(McpBindingEditorState.Row row, string name, bool selected)
     {
-        if (!Bindings.Remove(binding))
-        {
-            return;
-        }
-
-        if (binding.BindingId is Guid bindingId)
-        {
-            _warningBindings.Remove(bindingId);
-        }
-
-        if (ReferenceEquals(_selectedBinding, binding))
-        {
-            _selectedBinding = null;
-        }
-
+        _state.ToggleTool(row, name, selected);
         await BindingsChanged.InvokeAsync(Bindings);
     }
 
-    private Task OnSelectedBindingChanged(McpServerSessionBinding binding) =>
-        BindingsChanged.InvokeAsync(Bindings);
-
-    private void OnToolLoadFailed(McpServerSessionBinding binding)
+    private async Task SettingsChangedAsync(McpBindingEditorState.Row row, bool connectionChanged)
     {
-        if (binding.BindingId is Guid bindingId)
-        {
-            _warningBindings.Add(bindingId);
-        }
+        _state.Persist(row);
+        if (connectionChanged) _state.Invalidate(row);
+        await BindingsChanged.InvokeAsync(Bindings);
     }
 
-    private void OnToolLoadSucceeded(McpServerSessionBinding binding)
+    private async Task RemoveAsync(McpBindingEditorState.Row row)
     {
-        if (binding.BindingId is Guid bindingId)
-        {
-            _warningBindings.Remove(bindingId);
-        }
+        _state.Remove(row);
+        await BindingsChanged.InvokeAsync(Bindings);
+    }
+
+    private async Task AddAsync(McpBindingEditorState.Row row)
+    {
+        _state.AddBinding(row);
+        await BindingsChanged.InvokeAsync(Bindings);
     }
 
     private void OnKeyDown(KeyboardEventArgs args)
     {
-        if (args.Key == "Escape")
-        {
-            _open = false;
-            ShowBindings();
-        }
+        if (args.Key == "Escape") _open = false;
     }
 }
