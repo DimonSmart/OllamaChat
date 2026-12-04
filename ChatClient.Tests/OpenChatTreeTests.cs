@@ -4,7 +4,7 @@ namespace ChatClient.Tests;
 
 public class OpenChatTreeTests
 {
-    private sealed record Chat(Guid Id, Guid? ParentId = null);
+    private sealed record Chat(Guid Id, Guid? ParentId = null, OpenChatStatus Status = OpenChatStatus.Idle);
 
     private static IReadOnlyList<OpenChatTree.Row<Chat>> Build(Chat[] chats, params Guid[] collapsed) =>
         OpenChatTree.Build(chats, chat => chat.Id, chat => chat.ParentId, collapsed.ToHashSet());
@@ -68,5 +68,36 @@ public class OpenChatTreeTests
         Assert.Equal(chats, Build(chats).Select(row => row.Item));
         Assert.Equal(new[] { 0, 1, 2 }, Build(chats).Select(row => row.Depth));
         Assert.Equal(first, Assert.Single(Build(chats, first.Id)).Item);
+    }
+    [Fact]
+    public void HiddenStates_IncludeAllDescendantsButExcludeParentAndUnrelatedChats()
+    {
+        var root = new Chat(Guid.NewGuid(), Status: OpenChatStatus.Error);
+        var waiting = new Chat(Guid.NewGuid(), root.Id, OpenChatStatus.WaitingForUser);
+        var error = new Chat(Guid.NewGuid(), waiting.Id, OpenChatStatus.Error);
+        var running = new Chat(Guid.NewGuid(), root.Id, OpenChatStatus.Running);
+        var dependency = new Chat(Guid.NewGuid(), running.Id, OpenChatStatus.WaitingForDependency);
+        var unrelated = new Chat(Guid.NewGuid(), Status: OpenChatStatus.WaitingForUser);
+        Chat[] chats = [root, waiting, error, running, dependency, unrelated];
+        var children = chats.Where(chat => chat.ParentId.HasValue).ToLookup(chat => chat.ParentId!.Value);
+
+        Assert.Equal(new OpenChatTree.HiddenStates(1, 1, 2),
+            OpenChatTree.SummarizeDescendants(root.Id, children, chat => chat.Id, chat => chat.Status));
+    }
+
+    [Fact]
+    public void SelectingNewChild_RevealsItsAncestorsOnly()
+    {
+        var root = new Chat(Guid.NewGuid());
+        var parent = new Chat(Guid.NewGuid(), root.Id);
+        var child = new Chat(Guid.NewGuid(), parent.Id);
+        var unrelated = new Chat(Guid.NewGuid());
+        Chat[] chats = [root, parent, child, unrelated];
+        var collapsed = new HashSet<Guid> { root.Id, parent.Id, unrelated.Id };
+
+        OpenChatTree.ExpandAncestors(chats, chat => chat.Id, chat => chat.ParentId, child.Id, collapsed);
+
+        Assert.Equal(unrelated.Id, Assert.Single(collapsed));
+        Assert.Contains(Build(chats, collapsed.ToArray()), row => row.Item == child && row.Depth == 2);
     }
 }

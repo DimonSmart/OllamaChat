@@ -30,7 +30,13 @@ async function closeAllChats(page) {
   try {
     let count = await rows.count();
     while (count > 0) {
-      await rows.first().getByRole('button', { name: /^Close / }).click();
+      const actions = rows.first().getByRole('button', { name: /^Actions for / });
+      if (await actions.count()) {
+        await actions.click();
+        await page.locator('.open-chat-context-menu:visible').getByText('Close chat', { exact: true }).click();
+      } else {
+        await rows.first().getByRole('button', { name: /^Close / }).click();
+      }
       await expect(rows).toHaveCount(count - 1, { timeout: 30000 });
       count--;
     }
@@ -299,7 +305,7 @@ if (verify) {
         messages: rect('.chat-messages-container'),
         composer: rect('.chat-input-panel'),
         workspace: rect('.chat-workspace'),
-        chats: rect('.open-chat-list'),
+        chats: rect(document.querySelector('.open-chat-tree') ? '.open-chat-tree' : '.open-chat-list'),
         toolbar: rect('.application-toolbar'),
         pageWidth: document.scrollingElement.scrollWidth,
         pageHeight: document.scrollingElement.scrollHeight,
@@ -590,4 +596,147 @@ if (verify) {
       await closeAllChats(page);
     }
   });
+}
+
+if (verify) {
+  for (const theme of ['dark', 'light']) {
+    test('compact chat tree context actions ' + theme, async ({ page }) => {
+      test.setTimeout(180000);
+      const width = 1280, height = 800;
+      await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), theme, width, height);
+      const sidebar = page.locator('.open-chat-list');
+      const rows = sidebar.locator('.open-chat-row');
+      const menu = page.locator('.open-chat-context-menu:visible');
+      const findRow = title => rows.filter({ has: page.getByText(title, { exact: true }) });
+      const action = (r, name) => r.getByRole('button', { name: 'Actions for ' + name });
+      const select = r => r.locator('.open-chat-select');
+      const selectedRow = () => rows.filter({ has: page.locator('.open-chat-select[aria-current="true"]') });
+      const launch = async () => {
+        const start = page.getByRole('button', { name: 'Start Chat', exact: true });
+        await expect(start).toBeEnabled({ timeout: 30000 });
+        await start.click();
+        await expect(page.locator('.chat-composer textarea')).toBeVisible({ timeout: 30000 });
+      };
+      const rename = async (r, title) => {
+        await select(r).click({ button: 'right' });
+        await expect(menu).toBeVisible();
+        await menu.getByText('Rename', { exact: true }).click();
+        const editor = dialog(page);
+        await editor.getByLabel('Chat name').fill(title);
+        await editor.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(findRow(title)).toHaveCount(1);
+      };
+
+      try {
+        await selectFixtureModel(page);
+        await launch();
+        await expect(rows).toHaveCount(1);
+        const firstTitle = 'Coordinator with a deliberately long descriptive name for ellipsis';
+        await rename(rows.first(), firstTitle);
+        await sidebar.getByRole('button', { name: 'New chat', exact: true }).click();
+        await launch();
+        await expect(rows).toHaveCount(2);
+        await rename(selectedRow(), 'Independent root');
+        const root = findRow(firstTitle);
+        const independent = findRow('Independent root');
+
+        await expect(select(independent)).toHaveAttribute('aria-current', 'true');
+        await action(root, firstTitle).click();
+        await expect(menu).toBeVisible();
+        await expect(select(independent)).toHaveAttribute('aria-current', 'true');
+        const menuGeometry = await menu.locator('.mud-menu-item').evaluateAll(items => items.map(item => {
+          const icon = item.querySelector('svg');
+          const range = document.createRange();
+          const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) if (node.textContent.trim()) break;
+          if (!node || !icon) return null;
+          range.selectNodeContents(node);
+          const ir = icon.getBoundingClientRect(), tr = range.getBoundingClientRect();
+          return { iconRight: ir.right, iconY: (ir.top + ir.bottom) / 2,
+                   textLeft: tr.left, textY: (tr.top + tr.bottom) / 2,
+                   textLines: range.getClientRects().length };
+        }));
+        expect(menuGeometry.length).toBe(4);
+        for (const item of menuGeometry) {
+          expect(item).not.toBeNull();
+          expect(item.textLeft).toBeGreaterThanOrEqual(item.iconRight);
+          expect(Math.abs(item.textY - item.iconY)).toBeLessThan(3);
+          expect(item.textLines).toBe(1);
+          expect(Math.abs(item.textLeft - menuGeometry[0].textLeft)).toBeLessThan(2);
+        }
+        await capture(page, theme, width, height, 'compact-chat-context-menu');
+        await page.keyboard.press('Escape');
+        await expect(menu).not.toBeVisible();
+        await select(root).click({ button: 'right' });
+        await expect(menu).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).not.toBeVisible();
+        await expect(select(independent)).toHaveAttribute('aria-current', 'true');
+
+        await select(root).click({ button: 'right' });
+        await menu.getByText('New child chat', { exact: true }).click();
+        await launch();
+        await expect(rows).toHaveCount(3);
+        await rename(selectedRow(), 'Research child');
+        const child = findRow('Research child');
+        await select(independent).click();
+        await root.getByRole('button', { name: 'Collapse ' + firstTitle }).click();
+        await expect(child).toHaveCount(0);
+
+        await select(root).click({ button: 'right' });
+        await menu.getByText('New child chat', { exact: true }).click();
+        await launch();
+        await expect(rows).toHaveCount(4);
+        await rename(selectedRow(), 'Second child');
+        await expect(child).toBeVisible();
+
+        await select(independent).click();
+        await select(child).click({ button: 'right' });
+        await menu.getByText('New child chat', { exact: true }).click();
+        await launch();
+        await expect(rows).toHaveCount(5);
+        await rename(selectedRow(), 'Nested reviewer');
+        const nested = findRow('Nested reviewer');
+        const geometry = await rows.evaluateAll(items => {
+          const ancestors = [];
+          return items.map(item => {
+            const title = item.querySelector('.open-chat-title');
+            const indent = parseFloat(getComputedStyle(item).paddingLeft);
+            while (ancestors.length && ancestors.at(-1).indent >= indent) ancestors.pop();
+            const parent = ancestors.at(-1)?.title ?? null;
+            const name = title.textContent.trim();
+            ancestors.push({ title: name, indent });
+            return {
+              title: name, parent, indent,
+              height: item.getBoundingClientRect().height,
+              overflow: getComputedStyle(title).textOverflow
+            };
+          });
+        });
+        expect(geometry.map(({ title, parent, indent }) => ({ title, parent, indent })))
+          .toEqual(expect.arrayContaining([
+            { title: firstTitle, parent: null, indent: 0 },
+            { title: 'Independent root', parent: null, indent: 0 },
+            { title: 'Research child', parent: firstTitle, indent: 14 },
+            { title: 'Second child', parent: firstTitle, indent: 14 },
+            { title: 'Nested reviewer', parent: 'Research child', indent: 28 }
+          ]));
+        expect(geometry).toHaveLength(5);
+        for (const item of geometry) {
+          expect(item.height).toBeCloseTo(28, 0);
+          expect(item.overflow).toBe('ellipsis');
+        }
+        await expect(sidebar.getByRole('button', { name: 'New child chat', exact: true })).toHaveCount(0);
+        await capture(page, theme, width, height, 'compact-chat-tree');
+        await select(independent).click();
+        await action(nested, 'Nested reviewer').click();
+        await menu.getByText('Close chat', { exact: true }).click();
+        await expect(rows).toHaveCount(4);
+        await expect(select(independent)).toHaveAttribute('aria-current', 'true');
+      } finally {
+        await closeAllChats(page);
+      }
+    });
+  }
 }
