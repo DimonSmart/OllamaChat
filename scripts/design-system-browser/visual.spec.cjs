@@ -338,7 +338,18 @@ if (verify) {
       const nav = page.getByRole('button', { name: 'Toggle navigation' });
       await nav.click();
       await assertWorkspace(page);
-      await nav.click();
+      if (width < 960) {
+        // The responsive drawer is modal. Its scrim intentionally blocks
+        // the toolbar, so dismiss it as a user would: tap outside the drawer.
+        const scrim = page.locator('.mud-drawer-overlay--open.mud-drawer-pos-left .mud-overlay-scrim');
+        await expect(scrim).toBeVisible();
+        const bounds = await scrim.boundingBox();
+        expect(bounds).not.toBeNull();
+        await scrim.click({ position: { x: bounds.width - 12, y: bounds.height / 2 } });
+        await expect(scrim).not.toBeVisible();
+      } else {
+        await nav.click();
+      }
       await assertWorkspace(page);
 
       await composer.fill('workspace streaming fixture');
