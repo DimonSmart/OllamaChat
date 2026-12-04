@@ -233,7 +233,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     const search = p.locator('input[placeholder="Search servers..."]');
     await search.fill('no-fixture-server-matches-this-query');
     await expect(p.getByRole('row').filter({ hasText: 'Demo MCP 01' })).toHaveCount(0);
-    await expect(p.getByText(verify ? 'No matching MCP servers.' : 'No MCP servers yet.', { exact: true })).toBeVisible();
+    await expect(p.getByText('No matching MCP servers.', { exact: true })).toBeVisible();
     await save('admin-mcp-no-results');
     await search.fill('Demo MCP 01');
     const fixtureRow = p.getByRole('row').filter({ hasText: 'Demo MCP 01' }).first();
