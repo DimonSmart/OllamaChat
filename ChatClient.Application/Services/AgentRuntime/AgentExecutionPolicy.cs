@@ -22,12 +22,13 @@ public sealed record AgentExecutionPolicy
         new() { Mode = AgentExecutionMode.ScheduledRestricted, AllowRead = true };
 
     public static AgentExecutionPolicy Cli(
-        bool allowRead, bool allowWrite, bool allowShell, bool allowFileMemory) => new()
-    {
-        Mode = AgentExecutionMode.CliNonInteractive,
-        AllowRead = allowRead || allowWrite,
-        AllowWrite = allowWrite,
-        AllowShell = allowShell,
-        AllowFileMemory = allowFileMemory
-    };
+        bool allowRead, bool allowWrite, bool allowShell, bool allowFileMemory) =>
+        new()
+        {
+            Mode = AgentExecutionMode.CliNonInteractive,
+            AllowRead = allowRead || allowWrite,
+            AllowWrite = allowWrite,
+            AllowShell = allowShell,
+            AllowFileMemory = allowFileMemory
+        };
 }
