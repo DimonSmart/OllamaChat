@@ -15,10 +15,36 @@ const row = (page, name) => panel(page).locator('.mcp-bindings-picker__entry')
   .filter({ has: page.getByText(name, { exact: true }) });
 const surface = page => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mud-palette-surface').trim());
 
+// ChatManager and ChatSelection are application singletons, not browser-context
+// state. Close sessions through the real UI and await removal before continuing.
+async function closeAllChats(page) {
+  const rows = page.locator('.open-chat-list .open-chat-row');
+  const confirmClose = async dialog => {
+    if (dialog.type() === 'confirm' && dialog.message().startsWith('Close this chat and stop its current work?')) {
+      await dialog.accept();
+    } else {
+      await dialog.dismiss();
+    }
+  };
+  page.on('dialog', confirmClose);
+  try {
+    let count = await rows.count();
+    while (count > 0) {
+      await rows.first().getByRole('button', { name: /^Close / }).click();
+      await expect(rows).toHaveCount(count - 1, { timeout: 30000 });
+      count--;
+    }
+    await expect(rows).toHaveCount(0);
+  } finally {
+    page.off('dialog', confirmClose);
+  }
+}
+
 async function open(page, route, ready, theme, width, height) {
   await page.setViewportSize({ width, height });
   await page.goto(baseUrl + route);
-  await expect(ready(page)).toBeVisible({ timeout: 20000 });
+  const isChat = route === '/chat';
+  await expect(isChat ? page.locator('.open-chat-list') : ready(page)).toBeVisible({ timeout: 20000 });
   await expect(themeButton(page)).toBeVisible();
   await expect.poll(() => surface(page)).not.toBe('');
   if (theme === 'light') {
@@ -35,7 +61,8 @@ async function open(page, route, ready, theme, width, height) {
       await page.getByRole('button', { name: 'Toggle navigation' }).click();
     }
   }
-  await expect(ready(page)).toBeVisible();
+  if (isChat) await closeAllChats(page);
+  await expect(ready(page)).toBeVisible({ timeout: 30000 });
 }
 
 // MudSelect renders both an outer and inner .mud-select element. Target the
@@ -50,6 +77,7 @@ async function selectOption(page, trigger, optionText) {
   const list = page.locator('[id="' + listId + '"]');
   await expect(list).toBeVisible();
   await list.getByText(optionText, { exact: true }).click();
+  await expect(list).not.toBeVisible();
 }
 
 async function selectFixtureModel(page) {
@@ -58,7 +86,11 @@ async function selectFixtureModel(page) {
   if (!(await popover.isVisible())) await picker.click();
   await expect(popover).toBeVisible();
   await selectOption(page, popover.getByRole('combobox', { name: 'Model', exact: true }), modelName);
-  if (await popover.isVisible()) await page.keyboard.press('Escape');
+  // Selecting the already-selected model need not fire ValueChanged. Close
+  // the containing menu through its own keyboard handler, not a stale option.
+  await picker.press('Escape');
+  await expect(picker).toHaveAttribute('aria-expanded', 'false');
+  await expect(popover).not.toBeVisible();
 }
 
 async function capture(page, theme, width, height, name) {
@@ -173,8 +205,8 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await p.getByRole('button', { name: 'Send message', exact: true }).click();
     await expect(p.locator('.chat-markdown-content h1')).toHaveText('Design system sample', { timeout: 30000 });
     await save('active-chat');
-    const close = p.locator('.open-chat-list button[aria-label^="Close "]').last();
-    if (await close.count()) await close.click();
+    await expect(p.getByRole('button', { name: 'Send message', exact: true })).toBeVisible({ timeout: 30000 });
+    await closeAllChats(p);
   });
 
   screen('agent-templates', '/agent-templates', p => p.getByRole('row').filter({ hasText: 'Default Assistant' }).first(), async (p, save) => {
@@ -361,10 +393,7 @@ if (verify) {
       await expect(composer).toHaveValue('Draft belonging to first session');
       await assertWorkspace(page);
       await capture(page, theme, width, height, 'workspace-restored');
-      for (let i = 0; i < 2; i++) {
-        const close = page.locator('.open-chat-list button[aria-label^="Close "]').first();
-        if (await close.count()) await close.click();
-      }
+      await closeAllChats(page);
       expect(errors).toEqual([]);
     });
   }
