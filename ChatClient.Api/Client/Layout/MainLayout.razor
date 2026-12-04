@@ -27,7 +27,7 @@
 <CascadingValue Value="@pickerModel" Name="UiModelSelection">
 <MudLayout>
     <MudAppBar Elevation="1" Dense="true" Class="application-toolbar">
-        <MudTooltip Text="Toggle navigation"><MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" Size="Size.Small" aria-label="Toggle navigation" /></MudTooltip>
+        <MudTooltip Text="Toggle navigation"><MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" Size="Size.Small" aria-label="Toggle navigation" aria-controls="nav-drawer" aria-expanded="@_drawerOpen" /></MudTooltip>
         <MudText Typo="Typo.h6" Class="ml-3 application-toolbar__title">Ollama chat with MCP</MudText>
         @if (!IsOnChatPage() && ActiveChatHasAgents())
         {
@@ -70,7 +70,7 @@
         }
         <MudTooltip Text="Toggle light and dark theme"><MudIconButton Icon="@(DarkLightModeButtonIcon)" Color="Color.Inherit" OnClick="@DarkModeToggle" Size="Size.Small" aria-label="Toggle light and dark theme" /></MudTooltip>
     </MudAppBar>
-    <MudDrawer id="nav-drawer" @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="2">
+    <MudDrawer id="nav-drawer" @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md" Elevation="2">
         <NavMenu />
     </MudDrawer>
     <MudMainContent Class="@(IsOnChatPage() ? "pt-13 pa-2 app-main-content app-main-content--chat" : "pt-13 pa-2 app-main-content")">
@@ -166,13 +166,7 @@
     }
     private async Task ToggleTraceAsync() => await ChatToolbar.ToggleTraceAsync();
 
-    private bool IsOnChatPage()
-    {
-        var currentPath = NavigationManager.ToAbsoluteUri(NavigationManager.Uri).LocalPath;
-        return currentPath == "/" ||
-               currentPath == "/chat" ||
-               currentPath == "/chat-agentic";
-    }
+    private bool IsOnChatPage() => ChatRoutes.IsChat(NavigationManager.ToAbsoluteUri(NavigationManager.Uri));
 
     private bool ActiveChatHasAgents() => ChatSelection.Current?.Runtime.Agents.Any() == true;
 

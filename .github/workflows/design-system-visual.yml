@@ -8,6 +8,7 @@ on:
       - 'ChatClient.Api/**/*.cshtml'
       - 'ChatClient.Api/wwwroot/js/**'
       - 'ChatClient.Api/Client/Styling/**'
+      - 'ChatClient.Api/Client/Layout/**'
       - 'scripts/design-system-browser/**'
       - 'scripts/mcp-picker-browser/**'
       - '.github/workflows/design-system-visual.yml'

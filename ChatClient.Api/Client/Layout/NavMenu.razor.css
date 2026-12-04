@@ -1,0 +1,19 @@
+.application-navigation {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-block: var(--app-space-sm);
+}
+
+.application-navigation__heading {
+    margin: var(--app-space-md) var(--app-space-lg) var(--app-space-xs);
+    color: var(--mud-palette-text-secondary);
+    font-size: var(--mud-typography-caption-size);
+    font-weight: 500;
+    text-transform: uppercase;
+}
+
+.application-navigation ::deep .application-navigation__group {
+    margin-top: var(--app-space-md);
+}

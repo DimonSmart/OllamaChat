@@ -443,3 +443,151 @@ if (verify) {
     });
   }
 }
+
+
+// Navigation evidence runs on both revisions. Only the redesigned revision
+// has group and persistence assertions.
+const navigationGroups = {
+  'Agents & Knowledge': ['/agent-templates', '/knowledge-stores', '/vector-search', '/plugins'],
+  Connections: ['/llm-servers', '/models', '/mcp-servers', '/mcp-playground'],
+  'Provider Profiles': ['/todo-provider-profiles', '/agent-mode-provider-profiles', '/file-access-provider-profiles',
+    '/agent-skills-profiles', '/rag-provider-profiles', '/sandbox-profiles', '/compaction-profiles']
+};
+const navigationDrawer = page => page.locator('#nav-drawer');
+const groupButton = (page, name) => navigationDrawer(page).locator('nav[aria-label="' + name + '"] > button');
+const navLink = (page, route) => navigationDrawer(page).locator('a[href="' + route + '"]');
+async function ensureDrawerOpen(page) {
+  const drawer = navigationDrawer(page);
+  if (!(await drawer.evaluate(el => el.classList.contains('mud-drawer--open'))))
+    await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await expect(drawer).toHaveClass(/mud-drawer--open/);
+}
+async function setNavigationGroup(page, name, expanded) {
+  const button = groupButton(page, name);
+  if ((await button.getAttribute('aria-expanded')) !== String(expanded))
+    await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', String(expanded));
+}
+async function navigationReady(page) {
+  await expect(page.locator('[data-navigation-ready="true"]')).toBeAttached();
+}
+async function assertActive(page, route) {
+  const active = navigationDrawer(page).locator('a[aria-current="page"]');
+  await expect(active).toHaveCount(1);
+  await expect(active).toHaveAttribute('href', route);
+}
+
+for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
+  test('navigation evidence ' + theme + ' ' + width + 'x' + height, async ({ page }) => {
+    await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), theme, width, height);
+    if (verify) await navigationReady(page);
+    await ensureDrawerOpen(page);
+    if (verify) {
+      await expect(groupButton(page, 'Agents & Knowledge')).toHaveAttribute('aria-expanded', 'true');
+      await expect(groupButton(page, 'Connections')).toHaveAttribute('aria-expanded', 'false');
+      await expect(groupButton(page, 'Provider Profiles')).toHaveAttribute('aria-expanded', 'false');
+      await assertActive(page, '/chat');
+    }
+    await capture(page, theme, width, height, 'navigation-default');
+    if (verify) {
+      for (const name of Object.keys(navigationGroups)) await setNavigationGroup(page, name, true);
+      for (const name of Object.keys(navigationGroups))
+        await expect(groupButton(page, name)).toHaveAttribute('aria-expanded', 'true');
+      const menu = page.locator('.application-navigation');
+      await expect.poll(() => menu.evaluate(el => getComputedStyle(el).overflowY)).toBe('auto');
+      await menu.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect(navLink(page, '/app-settings')).toBeInViewport();
+      await menu.evaluate(el => { el.scrollTop = 0; });
+    }
+    await capture(page, theme, width, height, 'navigation-expanded');
+  });
+}
+
+if (verify) {
+  test('navigation routes, independent groups, persistence, keyboard and history', async ({ page }) => {
+    test.setTimeout(180000);
+    await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), 'dark', 1280, 800);
+    await navigationReady(page);
+    await ensureDrawerOpen(page);
+    for (const [route, label] of [['/chat','Chat'], ['/chats','Saved Chats'], ['/workflow-definitions','Workflows'], ['/scheduled-tasks','Scheduled Tasks'], ['/app-settings','App Settings']])
+      await expect(navLink(page, route)).toHaveText(label);
+    const connections = groupButton(page, 'Connections');
+    await connections.focus();
+    await expect(connections).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(connections).toHaveAttribute('aria-expanded', 'true');
+    await setNavigationGroup(page, 'Provider Profiles', true);
+    await expect(connections).toHaveAttribute('aria-expanded', 'true');
+    await setNavigationGroup(page, 'Agents & Knowledge', false);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('ollamachat.navigation.expanded.v1'))).toBe('6');
+    await page.reload();
+    await navigationReady(page);
+    await expect(groupButton(page, 'Agents & Knowledge')).toHaveAttribute('aria-expanded', 'false');
+    await expect(connections).toHaveAttribute('aria-expanded', 'true');
+    await expect(groupButton(page, 'Provider Profiles')).toHaveAttribute('aria-expanded', 'true');
+
+    // Navigate via the real menu and confirm every destination is routed.
+    for (const route of ['/chats', '/workflow-definitions', '/scheduled-tasks', '/app-settings']) {
+      await navLink(page, route).click();
+      await expect(page).toHaveURL(baseUrl + route);
+      await assertActive(page, route);
+      await expect(page.getByText('Page not found', { exact: true })).toHaveCount(0);
+    }
+    for (const [name, routes] of Object.entries(navigationGroups)) {
+      await setNavigationGroup(page, name, true);
+      for (const route of routes) {
+        await navLink(page, route).click();
+        await expect(page).toHaveURL(baseUrl + route);
+        await assertActive(page, route);
+        await expect(page.getByText('Page not found', { exact: true })).toHaveCount(0);
+      }
+    }
+
+    await navLink(page, '/models').click();
+    await assertActive(page, '/models');
+    await navLink(page, '/app-settings').click();
+    await setNavigationGroup(page, 'Connections', false);
+    await page.goBack();
+    await assertActive(page, '/models');
+    await expect(connections).toHaveAttribute('aria-expanded', 'true');
+    await page.goForward();
+    await assertActive(page, '/app-settings');
+
+    await setNavigationGroup(page, 'Provider Profiles', false);
+    await expect.poll(() => page.evaluate(() => Number(localStorage.getItem('ollamachat.navigation.expanded.v1')) & 4)).toBe(0);
+    await page.goto(baseUrl + '/sandbox-profiles');
+    await navigationReady(page);
+    await expect(groupButton(page, 'Provider Profiles')).toHaveAttribute('aria-expanded', 'true');
+    await assertActive(page, '/sandbox-profiles');
+
+    for (const route of ['/', '/chat', '/chat-agentic', '/chats']) {
+      await page.goto(baseUrl + route);
+      await navigationReady(page);
+      await assertActive(page, route);
+      await expect(page.getByText('Page not found', { exact: true })).toHaveCount(0);
+    }
+  });
+
+  test('navigation keeps active chat session when switching pages', async ({ page }) => {
+    await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), 'dark', 1280, 800);
+    await navigationReady(page);
+    await selectFixtureModel(page);
+    await page.getByRole('button', { name: 'Start Chat', exact: true }).click();
+    const composer = page.locator('.chat-composer textarea');
+    await expect(composer).toBeVisible({ timeout: 30000 });
+    try {
+      await composer.fill('Draft retained across navigation');
+      const count = await page.locator('.open-chat-row').count();
+      await ensureDrawerOpen(page);
+      await navLink(page, '/app-settings').click();
+      await assertActive(page, '/app-settings');
+      await navLink(page, '/').click();
+      await expect(composer).toBeVisible({ timeout: 30000 });
+      await expect(page.locator('.open-chat-row')).toHaveCount(count);
+      await expect(composer).toHaveValue('Draft retained across navigation');
+    } finally {
+      if (!(await composer.isVisible())) await page.goto(baseUrl + '/chat');
+      await closeAllChats(page);
+    }
+  });
+}

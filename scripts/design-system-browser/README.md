@@ -23,3 +23,5 @@ VISUAL_REVISION=after npm test
 ```
 
 Set `VISUAL_EVIDENCE_DIR` to an absolute output directory and run against a checkout of the baseline with `VISUAL_REVISION=before` to record baseline metrics without asserting the new CSS tokens. Inspect screenshots and JSON metrics. The fixture data is disposable.
+
+Navigation evidence includes matching `navigation-default` and `navigation-expanded` images at the four standard sizes in both themes. The flat baseline has no expansion controls, so both baseline images intentionally show the old menu. The head additionally verifies all twenty destinations, independent groups, keyboard activation, browser-local state, history, chat aliases, and session continuity. The offline test exercises the actual navigation links with the LLM fixture stopped.

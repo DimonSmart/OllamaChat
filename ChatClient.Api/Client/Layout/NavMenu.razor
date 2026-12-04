@@ -1,22 +1,194 @@
-<MudNavMenu>
-    <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Chat">Chat</MudNavLink>
-    <MudNavLink Href="chats" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.History">Chats</MudNavLink>
-    <MudNavLink Href="workflow-definitions" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Description">Workflow Definitions</MudNavLink>
-    <MudNavLink Href="scheduled-tasks" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Schedule">Scheduled Tasks</MudNavLink>
-    <MudNavLink Href="vector-search" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Search">Vector Search</MudNavLink>
-    <MudNavLink Href="knowledge-stores" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.LibraryBooks">Knowledge Stores</MudNavLink>
-    <MudNavLink Href="agent-templates" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.List">Agent Templates</MudNavLink>
-    <MudNavLink Href="todo-provider-profiles" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Checklist">Todo Profiles</MudNavLink>
-    <MudNavLink Href="agent-mode-provider-profiles" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Tune">Agent Mode Profiles</MudNavLink>
-    <MudNavLink Href="file-access-provider-profiles" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Folder">File Access Profiles</MudNavLink>
-    <MudNavLink Href="agent-skills-profiles" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Psychology">Skills Profiles</MudNavLink>
-    <MudNavLink Href="plugins" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Extension">Plugins</MudNavLink>
-    <MudNavLink Href="rag-provider-profiles" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.ManageSearch">RAG Profiles</MudNavLink>
-    <MudNavLink Href="sandbox-profiles" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Terminal">Sandbox Profiles</MudNavLink>
-    <MudNavLink Href="compaction-profiles" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Compress">Compaction Profiles</MudNavLink>
-    <MudNavLink Href="llm-servers" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Cloud">LLM Servers</MudNavLink>
-    <MudNavLink Href="mcp-servers" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Link">MCP Servers</MudNavLink>
-    <MudNavLink Href="mcp-playground" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.PlayArrow">MCP Playground</MudNavLink>
-    <MudNavLink Href="models" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Memory">Models</MudNavLink>
-    <MudNavLink Href="app-settings" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Tune">App Settings</MudNavLink>
-</MudNavMenu>
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<nav class="application-navigation" aria-label="Application navigation" data-navigation-ready="@(_storageReady ? "true" : "false")">
+    <MudNavMenu Dense="true" Color="Color.Primary" MultiExpansion="true">
+        <MudNavLink Href="@ChatHref" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Chat">Chat</MudNavLink>
+        <MudNavLink Href="/chats" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.History">Saved Chats</MudNavLink>
+        <MudNavLink Href="/workflow-definitions" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Description">Workflows</MudNavLink>
+        <MudNavLink Href="/scheduled-tasks" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Schedule">Scheduled Tasks</MudNavLink>
+
+        <MudNavGroup Title="Agents & Knowledge" Icon="@Icons.Material.Filled.Psychology"
+                     Expanded="@IsExpanded(Group.Agents)" ExpandedChanged="@(value => SetExpandedAsync(Group.Agents, value))"
+                     Disabled="@(!_storageReady)" Class="application-navigation__group">
+            @foreach (var link in AgentLinks)
+            {
+                <MudNavLink Href="@link.Path" Match="NavLinkMatch.Prefix" Icon="@link.Icon">@link.Label</MudNavLink>
+            }
+        </MudNavGroup>
+
+        <div class="application-navigation__heading">Configuration</div>
+        <MudNavGroup Title="Connections" Icon="@Icons.Material.Filled.Link"
+                     Expanded="@IsExpanded(Group.Connections)" ExpandedChanged="@(value => SetExpandedAsync(Group.Connections, value))"
+                     Disabled="@(!_storageReady)">
+            @foreach (var link in ConnectionLinks)
+            {
+                <MudNavLink Href="@link.Path" Match="NavLinkMatch.Prefix" Icon="@link.Icon">@link.Label</MudNavLink>
+            }
+        </MudNavGroup>
+        <MudNavGroup Title="Provider Profiles" Icon="@Icons.Material.Filled.Tune"
+                     Expanded="@IsExpanded(Group.Profiles)" ExpandedChanged="@(value => SetExpandedAsync(Group.Profiles, value))"
+                     Disabled="@(!_storageReady)">
+            @foreach (var link in ProfileLinks)
+            {
+                <MudNavLink Href="@link.Path" Match="NavLinkMatch.Prefix" Icon="@link.Icon">@link.Label</MudNavLink>
+            }
+        </MudNavGroup>
+        <MudNavLink Href="/app-settings" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Settings">App Settings</MudNavLink>
+    </MudNavMenu>
+</nav>
+
+@code {
+    private const string StorageKey = "ollamachat.navigation.expanded.v1";
+
+    [Flags]
+    private enum Group
+    {
+        None = 0,
+        Agents = 1,
+        Connections = 2,
+        Profiles = 4,
+        All = Agents | Connections | Profiles
+    }
+
+    private static readonly (string Path, string Label, string Icon)[] AgentLinks =
+    [
+        ("/agent-templates", "Agent Templates", Icons.Material.Filled.List),
+        ("/knowledge-stores", "Knowledge Stores", Icons.Material.Filled.LibraryBooks),
+        ("/vector-search", "Vector Search", Icons.Material.Filled.Search),
+        ("/plugins", "Plugins", Icons.Material.Filled.Extension)
+    ];
+
+    private static readonly (string Path, string Label, string Icon)[] ConnectionLinks =
+    [
+        ("/llm-servers", "LLM Servers", Icons.Material.Filled.Cloud),
+        ("/models", "Models", Icons.Material.Filled.Memory),
+        ("/mcp-servers", "MCP Servers", Icons.Material.Filled.Link),
+        ("/mcp-playground", "MCP Playground", Icons.Material.Filled.PlayArrow)
+    ];
+
+    private static readonly (string Path, string Label, string Icon)[] ProfileLinks =
+    [
+        ("/todo-provider-profiles", "Todo", Icons.Material.Filled.Checklist),
+        ("/agent-mode-provider-profiles", "Agent Mode", Icons.Material.Filled.Tune),
+        ("/file-access-provider-profiles", "File Access", Icons.Material.Filled.Folder),
+        ("/agent-skills-profiles", "Skills", Icons.Material.Filled.Psychology),
+        ("/rag-provider-profiles", "RAG", Icons.Material.Filled.ManageSearch),
+        ("/sandbox-profiles", "Sandbox", Icons.Material.Filled.Terminal),
+        ("/compaction-profiles", "Compaction", Icons.Material.Filled.Compress)
+    ];
+
+    private Group _expanded = Group.Agents;
+    private bool _storageReady;
+    private bool _disposed;
+
+    private string ChatHref
+    {
+        get
+        {
+            var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+            // Give the standard NavLink the current alias so it owns active styling
+            // and aria-current, without prefix-matching Saved Chats.
+            return ChatRoutes.IsChat(uri) ? uri.AbsolutePath : "/";
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        ExpandActiveGroup();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", StorageKey);
+            if (int.TryParse(saved, out var bits) && bits >= 0 && bits <= (int)Group.All)
+                _expanded = (Group)bits;
+        }
+        catch (JSException)
+        {
+            // Storage can be blocked by browser privacy settings.
+        }
+        catch (JSDisconnectedException)
+        {
+            return;
+        }
+
+        if (_disposed)
+            return;
+
+        ExpandActiveGroup();
+        _storageReady = true;
+        StateHasChanged();
+        await PersistAsync();
+    }
+
+    private bool IsExpanded(Group group) => (_expanded & group) != 0;
+
+    private async Task SetExpandedAsync(Group group, bool expanded)
+    {
+        _expanded = expanded ? _expanded | group : _expanded & ~group;
+        await PersistAsync();
+    }
+
+    private void ExpandActiveGroup()
+    {
+        var path = Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath.TrimEnd('/');
+        if (Matches(path, AgentLinks))
+            _expanded |= Group.Agents;
+        else if (Matches(path, ConnectionLinks))
+            _expanded |= Group.Connections;
+        else if (Matches(path, ProfileLinks))
+            _expanded |= Group.Profiles;
+    }
+
+    private static bool Matches(string path, (string Path, string Label, string Icon)[] links) =>
+        links.Any(link => path.Equals(link.Path, StringComparison.OrdinalIgnoreCase) ||
+                          path.StartsWith(link.Path + "/", StringComparison.OrdinalIgnoreCase));
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+                return;
+
+            var previous = _expanded;
+            ExpandActiveGroup();
+            StateHasChanged();
+
+            if (previous != _expanded)
+                await PersistAsync();
+        });
+    }
+
+    private async Task PersistAsync()
+    {
+        if (!_storageReady || _disposed)
+            return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", StorageKey, ((int)_expanded).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        catch (JSException)
+        {
+            // Keep the in-memory state when persistent storage is unavailable.
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}

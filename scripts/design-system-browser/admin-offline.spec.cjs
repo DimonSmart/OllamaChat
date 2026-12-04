@@ -28,6 +28,14 @@ test('administrative settings and MCP CRUD remain available without a reachable 
     await expect(page).toHaveURL(/\/mcp-servers$/);
   }
   await checkSettings();
+  await expect(page.locator('[data-navigation-ready="true"]')).toBeAttached();
+  const connections = page.locator('#nav-drawer nav[aria-label="Connections"] > button');
+  if (await connections.getAttribute('aria-expanded') !== 'true') await connections.click();
+  await page.locator('#nav-drawer a[href="/mcp-servers"]').click();
+  await expect(page.getByRole('button', { name: 'Add Server', exact: true })).toBeVisible();
+  await expect(page.locator('#nav-drawer a[href="/mcp-servers"]')).toHaveAttribute('aria-current', 'page');
+  await page.locator('#nav-drawer a[href="/app-settings"]').click();
+  await expect(page.getByRole('button', { name: 'Save application settings' })).toBeVisible();
   await page.screenshot({ path: path.join(output, 'settings-offline.png') });
   await openMcp();
   await page.screenshot({ path: path.join(output, 'mcp-offline.png') });
