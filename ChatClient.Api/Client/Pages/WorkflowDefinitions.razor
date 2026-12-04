@@ -101,22 +101,7 @@
         }
 </AppPage>
 
-<MudDialog @bind-Visible="@showDeleteDialog" Options="deleteDialogOptions">
-    <TitleContent>
-        <MudText Typo="Typo.h6">Delete Workflow</MudText>
-    </TitleContent>
-    <DialogContent>
-        <MudText>Delete workflow "@workflowToDelete?.DisplayName"?</MudText>
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="CancelDelete" Size="Size.Small">Cancel</MudButton>
-        <MudButton Color="Color.Error"
-                   OnClick="DeleteWorkflowAsync"
-                   Size="Size.Small">
-            Delete
-        </MudButton>
-    </DialogActions>
-</MudDialog>
+<AppDeleteDialog @bind-Visible="showDeleteDialog" Title="Delete Workflow" Message="@($"Delete workflow \"{workflowToDelete?.DisplayName}\"?")" OnCancel="CancelDelete" OnConfirm="DeleteWorkflowAsync" Options="deleteDialogOptions" />
 
 <MudDialog @bind-Visible="@showRestoreBuiltInWorkflowsDialog" Options="deleteDialogOptions">
     <TitleContent>
@@ -138,11 +123,7 @@
     </DialogActions>
 </MudDialog>
 
-<MudDialog @bind-Visible="@showEditWorkflowDialog" Options="editDialogOptions">
-    <TitleContent>
-        <MudText Typo="Typo.h6">@(editingWorkflowIsNew ? "Create Workflow" : "Edit Workflow")</MudText>
-    </TitleContent>
-    <DialogContent>
+<AppEditDialog @bind-Visible="showEditWorkflowDialog" Options="editDialogOptions" Title="@(editingWorkflowIsNew ? "Create Workflow" : "Edit Workflow")" OnCancel="CancelEdit" OnSave="SaveWorkflowAsync" SaveDisabled="@string.IsNullOrWhiteSpace(editingWorkflowSource)" OnSecondary="ValidateWorkflowAsync" SecondaryText="Validate" SecondaryDisabled="@string.IsNullOrWhiteSpace(editingWorkflowSource)">
         <MudStack Spacing="2">
             <MudText Typo="Typo.body2" Class="mud-text-secondary">
                 Workflow name, description, kind, and id are derived from the compiled source code. Update the scaffold before saving.
@@ -182,24 +163,7 @@
                                       ValueChanged="OnEditingWorkflowSourceChanged"
                                       MinLines="28" />
         </MudStack>
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="CancelEdit" Size="Size.Small">Cancel</MudButton>
-        <MudButton Variant="Variant.Outlined"
-                   Color="Color.Default"
-                   OnClick="ValidateWorkflowAsync"
-                   Size="Size.Small"
-                   Disabled="@string.IsNullOrWhiteSpace(editingWorkflowSource)">
-            Validate
-        </MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                   OnClick="SaveWorkflowAsync"
-                   Size="Size.Small"
-                   Disabled="@string.IsNullOrWhiteSpace(editingWorkflowSource)">
-            Save
-        </MudButton>
-    </DialogActions>
-</MudDialog>
+    </AppEditDialog>
 
 @code {
     private readonly DialogOptions deleteDialogOptions = new()

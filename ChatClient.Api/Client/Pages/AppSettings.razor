@@ -11,8 +11,6 @@
 @inject IOllamaClientService OllamaService
 @inject ISnackbar Snackbar
 @inject ILogger<AppSettings> Logger
-
-<OllamaCheck>
     <AppPage Title="Application Settings" Layout="AppPageLayout.Form">
         @if (_loading)
         {
@@ -112,7 +110,7 @@
             </MudForm>
         }
     </AppPage>
-</OllamaCheck>
+
 
 @code {
     private UserSettings _settings = new();

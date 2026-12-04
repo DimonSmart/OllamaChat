@@ -5,9 +5,9 @@
 @inject IKnowledgeSearchService Search
 @inject ISnackbar Snackbar
 
-<PageTitle>Vector Search</PageTitle>
+<AppPage Title="Vector Search" Layout="AppPageLayout.Form">
 <div class="vector-search-scope">
-<MudContainer MaxWidth="MaxWidth.Medium" Class="app-compact-surface">
+
     <MudStack Spacing="0" Class="app-compact-form">
         <MudSelect T="Guid?" Label="Knowledge Store" @bind-Value="selectedStoreId" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Disabled="@isSearching">
             @foreach (var store in stores)
@@ -17,7 +17,7 @@
         </MudSelect>
         <MudTextField @bind-Value="query" Label="Query" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@isSearching" />
         <div class="app-compact-actions">
-            <MudButton OnClick="SearchAsync" Color="Color.Primary" Size="Size.Small" Disabled="@IsSearchDisabled">
+            <MudButton OnClick="SearchAsync" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@IsSearchDisabled">
                 @if (isSearching)
                 {
                     <MudProgressCircular Class="me-2" Indeterminate="true" Size="Size.Small" Color="Color.Inherit" />
@@ -54,9 +54,10 @@
             </MudPaper>
         }
     </MudStack>
-</MudContainer>
+
 
 </div>
+</AppPage>
 
 @code {
     private List<KnowledgeStore> stores = [];

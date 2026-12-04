@@ -108,20 +108,16 @@
     </AppSection>
 </AppPage>
 
-<MudDialog @bind-Visible="editingLimits" Options="limitsDialogOptions">
-    <TitleContent><MudText Typo="Typo.h6">Runtime Limits</MudText></TitleContent>
-    <DialogContent>
+<AppEditDialog @bind-Visible="editingLimits" Options="limitsDialogOptions" Title="Runtime Limits" OnCancel="CloseLimits" OnSave="SaveLimits">
         <MudText Typo="Typo.body2" Class="mb-2">@ServerName(limitsModel.ServerId) / @limitsModel.ModelName</MudText>
         <MudGrid Spacing="2">
             <MudItem xs="12" sm="6"><MudNumericField Class="app-numeric-field" T="int" @bind-Value="limitsModel.ContextWindowTokens" Label="Context window tokens" Required="true" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="12" sm="6"><MudNumericField Class="app-numeric-field" T="int?" @bind-Value="limitsModel.MaxOutputTokens" Label="Maximum output tokens" Margin="Margin.Dense" /></MudItem>
             @if (!ValidLimits()) { <MudItem xs="12"><MudText Color="Color.Error" Typo="Typo.caption">Context window must be positive. Maximum output is optional; when set, it must be positive and no greater than the context window.</MudText></MudItem> }
         </MudGrid>
-    </DialogContent>
-    <DialogActions><MudButton Size="Size.Small" OnClick="CloseLimits">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="SaveLimits">Save</MudButton></DialogActions>
-</MudDialog>
+    </AppEditDialog>
 
-<MudDialog @bind-Visible="deletingLimits" Options="deleteDialogOptions"><TitleContent><MudText Typo="Typo.h6">Remove Runtime Limits</MudText></TitleContent><DialogContent><MudText>Remove limits for "@limitsToDelete?.ModelName"?</MudText></DialogContent><DialogActions><MudButton Size="Size.Small" OnClick="CloseDeleteLimits">Cancel</MudButton><MudButton Color="Color.Error" Size="Size.Small" OnClick="DeleteLimits">Remove</MudButton></DialogActions></MudDialog>
+<AppDeleteDialog @bind-Visible="deletingLimits" Title="Remove Runtime Limits" Message="@($"Remove limits for \"{limitsToDelete?.ModelName}\"?")" ConfirmText="Remove" OnCancel="CloseDeleteLimits" OnConfirm="DeleteLimits" Options="deleteDialogOptions" />
 
 @code {
     private List<ServerModels> _serverModels = [];

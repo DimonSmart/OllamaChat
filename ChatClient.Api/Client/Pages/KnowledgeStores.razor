@@ -7,20 +7,20 @@
 @inject IKnowledgeIndexProgressTracker IndexProgress
 @inject ISnackbar Snackbar
 
-<PageTitle>Knowledge Stores</PageTitle>
+<AppPage Title="Knowledge Stores">
 
 <div class="knowledge-stores-scope">
 <MudGrid Spacing="2" Class="ma-0 knowledge-stores-workspace">
     <MudItem xs="12" md="4" lg="3">
         <MudStack Spacing="1" Class="knowledge-stores-master">
             <MudStack Row="true" AlignItems="AlignItems.Center">
-                <MudText Typo="Typo.h6">Knowledge Stores</MudText>
+                <MudText Class="section-header">Stores</MudText>
                 <MudSpacer />
                 <MudButton Color="Color.Primary" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="CreateAsync">New store</MudButton>
             </MudStack>
 
             <MudTextField @bind-Value="storeSearch"
-                          Placeholder="Search stores..."
+                          Placeholder="Search stores..." aria-label="Search stores"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
                           Immediate="true"
@@ -66,8 +66,7 @@
 
                 <MudDivider />
 
-                <section>
-                    <MudText Typo="Typo.subtitle1" Class="mb-1">General</MudText>
+                <AppSection Title="General">
                     <MudGrid Spacing="1">
                         <MudItem xs="12" md="5">
                             <MudTextField @bind-Value="selected.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -76,12 +75,11 @@
                             <MudTextField @bind-Value="selected.Description" Label="Description" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         </MudItem>
                     </MudGrid>
-                </section>
+                </AppSection>
 
                 <MudDivider />
 
-                <section>
-                    <MudText Typo="Typo.subtitle1" Class="mb-1">Index configuration</MudText>
+                <AppSection Title="Index configuration">
                     <MudGrid Spacing="1">
                         <MudItem xs="12" md="7">
                             <MudStack Spacing="0">
@@ -111,7 +109,7 @@
                             </MudStack>
                         </MudItem>
                     </MudGrid>
-                </section>
+                </AppSection>
 
                 @if (!string.IsNullOrWhiteSpace(selected.Index.LastError))
                 {
@@ -120,8 +118,7 @@
 
                 <MudDivider />
 
-                <section>
-                    <MudText Typo="Typo.subtitle1" Class="mb-1">Documents</MudText>
+                <AppSection Title="Documents">
 
                     <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1">
                         <MudFileUpload T="IReadOnlyList<IBrowserFile>" @ref="uploadControl" FilesChanged="UploadAsync" multiple="true" MaximumFileCount="100" Disabled="@(activeUpload is not null)">
@@ -132,7 +129,7 @@
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">@GetDocumentSummary(selected)</MudText>
                         <MudSpacer />
                         <MudTextField @bind-Value="documentSearch"
-                                      Placeholder="Search files..."
+                                      Placeholder="Search files..." aria-label="Search files"
                                       Variant="Variant.Outlined"
                                       Margin="Margin.Dense"
                                       Immediate="true"
@@ -189,12 +186,13 @@
                             <MudTablePager PageSizeOptions="new int[] { 25, 50, 100 }" />
                         </PagerContent>
                     </MudTable>
-                </section>
+                </AppSection>
             </MudStack>
         }
     </MudItem>
 </MudGrid>
 </div>
+</AppPage>
 
 @code {
     private List<KnowledgeStore> stores = [];
