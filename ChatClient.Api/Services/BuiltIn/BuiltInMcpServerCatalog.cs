@@ -9,7 +9,8 @@ public static class BuiltInMcpServerCatalog
         BuiltInUserMemoryMcpServerTools.Descriptor,
         BuiltInTaskSessionMcpServerTools.Descriptor,
         BuiltInMarkdownDocumentMcpServerTools.Descriptor,
-        BuiltInChatManagementMcpServerTools.Descriptor
+        BuiltInChatManagementMcpServerTools.Descriptor,
+        BuiltInUserInteractionMcpServerTools.Descriptor
     ];
 
     public static bool TryGetDefinition(string? key, out IBuiltInMcpServerDescriptor? definition)

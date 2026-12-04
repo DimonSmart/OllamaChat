@@ -1783,7 +1783,22 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var workerRun = manager.StartMessageRun(middleId, workerId, "Answer");
         await Task.WhenAll(fixtures[middleId].ChatClient.FirstCallStarted.Task,
             fixtures[workerId].ChatClient.FirstCallStarted.Task).WaitAsync(token);
-        var question = HumanInputTool.AskAsync(worker.Elicitation, "Worker", "Name?", token);
+        var workerClients = worker.Scope.ServiceProvider.GetRequiredService<IMcpClientService>();
+        var userInteraction = Assert.Single(await workerClients.GetMcpClientsAsync(
+            new McpClientRequestContext([new McpServerSessionBinding
+            {
+                ServerId = BuiltInUserInteractionMcpServerTools.Descriptor.Id
+            }]), token)).Client;
+        var ask = Assert.Single(await userInteraction.ListToolsAsync(cancellationToken: token));
+        Assert.Equal("ask_user", ask.Name);
+        Assert.Equal("question", Assert.Single(ask.JsonSchema.GetProperty("properties").EnumerateObject()).Name);
+        var pendingQuestion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnQuestion() => pendingQuestion.TrySetResult();
+        worker.Elicitation.Changed += OnQuestion;
+        var question = userInteraction.CallToolAsync("ask_user",
+            new Dictionary<string, object?> { ["question"] = "Name?" }, cancellationToken: token).AsTask();
+        try { await pendingQuestion.Task.WaitAsync(TimeSpan.FromSeconds(5), token); }
+        finally { worker.Elicitation.Changed -= OnQuestion; }
         var inner = manager.WaitForManagedRunAsync(middleId, workerRun.RunId!.Value, 1, token, waitForCompletion: true);
         var outer = client.CallToolAsync("wait_for_response", new Dictionary<string, object?>
         {
@@ -1810,7 +1825,10 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.False(question.IsCompleted);
         Assert.True(worker.Elicitation.Respond(Assert.Single(worker.Elicitation.Pending).Id,
             McpElicitationResponse.Accept(new Dictionary<string, object?> { ["answer"] = "Dmitry" })));
-        await question;
+        var answer = await question.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.NotEqual(true, answer.IsError);
+        Assert.Equal("Answered", answer.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.Equal("Dmitry", answer.StructuredContent!.Value.GetProperty("answer").GetString());
         fixtures[workerId].ChatClient.ReleaseFirstCall.TrySetResult();
         var result = await inner.WaitAsync(TimeSpan.FromSeconds(5), token);
         Assert.Equal(ManagedChatRunStatus.Completed, result.Run.Status);
@@ -1940,7 +1958,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             .ReturnsAsync(validation);
 
         var config = new Mock<IMcpServerConfigService>(MockBehavior.Strict);
-        config.Setup(value => value.GetAllAsync()).ReturnsAsync([BuiltInChatManagementMcpServerTools.Descriptor]);
+        config.Setup(value => value.GetAllAsync()).ReturnsAsync([BuiltInChatManagementMcpServerTools.Descriptor, BuiltInUserInteractionMcpServerTools.Descriptor]);
 
         return BuiltInMcpTestHost.CreateServices(services =>
         {
