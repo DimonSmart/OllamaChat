@@ -29,9 +29,8 @@
 </MudDataGrid>
     }
 </AppPage>
-<MudDialog @bind-Visible="editing" Options="new DialogOptions { CloseButton = true, CloseOnEscapeKey = true, FullWidth = true, MaxWidth = MaxWidth.Medium }">
-    <TitleContent><MudText Typo="Typo.h6">Skills Provider Profile</MudText></TitleContent>
-    <DialogContent><MudStack Spacing="2"><MudTextField @bind-Value="model.Name" Label="Name" Required="true" Margin="Margin.Dense" /><MudCheckBox @bind-Value="model.IncludeClaudeSkills" Label="Include Claude skills from .claude/skills" />@for (var i=0;i<model.FileSources.Count;i++) { var index=i; <MudPaper Outlined="true" Class="pa-2"><MudStack Spacing="1"><MudTextField @bind-Value="model.FileSources[index].Directory" Label="Directory" Margin="Margin.Dense" /><MudTextField @bind-Value="patterns[index]" Label="Patterns (one per line)" Lines="3" Margin="Margin.Dense" /><MudButton Color="Color.Error" Variant="Variant.Text" Size="Size.Small" OnClick="@(() => Remove(index))">Remove</MudButton></MudStack></MudPaper> } <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddSource">Add file source</MudButton>
+<AppEditDialog @bind-Visible="editing" Options="new DialogOptions { CloseButton = true, CloseOnEscapeKey = true, FullWidth = true, MaxWidth = MaxWidth.Medium }" Title="Skills Provider Profile" OnSave="Save">
+    <MudStack Spacing="2"><MudTextField @bind-Value="model.Name" Label="Name" Required="true" Margin="Margin.Dense" /><MudCheckBox @bind-Value="model.IncludeClaudeSkills" Label="Include Claude skills from .claude/skills" />@for (var i=0;i<model.FileSources.Count;i++) { var index=i; <MudPaper Outlined="true" Class="pa-2"><MudStack Spacing="1"><MudTextField @bind-Value="model.FileSources[index].Directory" Label="Directory" Margin="Margin.Dense" /><MudTextField @bind-Value="patterns[index]" Label="Patterns (one per line)" Lines="3" Margin="Margin.Dense" /><MudButton Color="Color.Error" Variant="Variant.Text" Size="Size.Small" OnClick="@(() => Remove(index))">Remove</MudButton></MudStack></MudPaper> } <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddSource">Add file source</MudButton>
         <MudText Typo="Typo.subtitle2">Local Markdown plugins</MudText>
         @foreach (var plugin in availablePlugins)
         {
@@ -39,9 +38,8 @@
                          ValueChanged="@((bool value) => SelectPlugin(plugin.Id, value))"
                          Label="@($"{plugin.Name} {plugin.Version}{(plugin.Enabled ? "" : " (disabled)")}")" />
         }
-        </MudStack></DialogContent>
-    <DialogActions><MudButton Size="Size.Small" OnClick="() => editing=false">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="Save">Save</MudButton></DialogActions>
-</MudDialog>
+        </MudStack>
+</AppEditDialog>
 @code {
     private bool loading = true;
     private string? loadError; List<AgentSkillsProfile> profiles=[]; List<LocalMarkdownPluginInspection> availablePlugins=[]; AgentSkillsProfile model=new(); List<string> patterns=[]; bool editing; protected override async Task OnInitializedAsync() => await Load();

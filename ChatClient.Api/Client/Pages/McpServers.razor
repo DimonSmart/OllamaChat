@@ -52,29 +52,9 @@
                                 <MudText Typo="Typo.body2">@server.Name</MudText>
                                 @if (IsBuiltIn(server))
                                 {
-                                    <MudChip Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">Built-in</MudChip>
+                                    <MudChip Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">Built-in</MudChip>
                                 }
                             </MudStack>
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="Updated" isEditable="false">
-                        <CellTemplate>
-                            @{
-                                var updated = context.Item is McpServerConfig externalServer
-                                    ? externalServer.UpdatedAt.ToLocalTime().ToString("g")
-                                    : "-";
-                            }
-                            <MudText Typo="Typo.body2">@updated</MudText>
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="Created" isEditable="false">
-                        <CellTemplate>
-                            @{
-                                var created = context.Item is McpServerConfig externalServer
-                                    ? externalServer.CreatedAt.ToLocalTime().ToString("g")
-                                    : "-";
-                            }
-                            <MudText Typo="Typo.body2">@created</MudText>
                         </CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn Title="Type" isEditable="false">
@@ -88,26 +68,7 @@
                             </MudChip>
                         </CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn Title="Configuration" isEditable="false">
-                        <CellTemplate>
-                            <div>
-                                @{
-                                    var server = context.Item;
-                                    var configText = GetConfigurationText(server);
-                                }
-                                <MudText Typo="Typo.body2" Class="mud-text-truncate">
-                                    @configText
-                                </MudText>
-                                @if (server is McpServerConfig externalServer && !string.IsNullOrEmpty(externalServer.SamplingModel))
-                                {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                        Sampling: @externalServer.SamplingModel
-                                    </MudText>
-                                }
-                            </div>
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn>
+                    <TemplateColumn Title="Actions">
                         <CellTemplate><div class="app-table-actions">
                             <MudTooltip Text="Open playground"><MudIconButton Icon="@Icons.Material.Filled.PlayArrow"
                                          Size="Size.Small"
@@ -154,7 +115,7 @@
                          Validation="@(new Func<string, string>(ValidateInstallLink))"
                          Placeholder="Paste a vscode:mcp/install link" />
         </MudForm>
-    </AppEditDialog>
+</AppEditDialog>
 
 <AppEditDialog @bind-Visible="showEditServerDialog" Options="editDialogOptions" Title="@(editingServer?.Id == null ? "Create New Server" : "Edit Server")" OnCancel="CancelEdit" OnSave="SaveServer">
         <MudForm @ref="editServerForm" Model="@editingServer">
@@ -236,7 +197,8 @@
             <MudDivider Class="my-2" />
             <McpOverrideDefinitionsEditor Definitions="@editingServer.OverrideDefinitions"
                                           DefinitionsChanged="OnOverrideDefinitionsChanged" />
-        </MudForm>    </AppEditDialog>
+        </MudForm>
+</AppEditDialog>
 
 <MudDialog @bind-Visible="@showInternalEditorDialog" Options="internalEditorDialogOptions">
     <TitleContent>
@@ -720,18 +682,5 @@
         };
     }
 
-    private static string GetConfigurationText(IMcpServerDescriptor server)
-    {
-        return server switch
-        {
-            IBuiltInMcpServerDescriptor builtIn => $"Built-in key: {builtIn.Key}",
-            McpServerConfig externalServer when !string.IsNullOrEmpty(externalServer.Command) =>
-                $"Command: {externalServer.Command}",
-            McpServerConfig externalServer when !string.IsNullOrEmpty(externalServer.Sse) =>
-                $"SSE: {externalServer.Sse}",
-            McpServerConfig => "Configuration is not set",
-            _ => "Unsupported server type"
-        };
-    }
 
 }

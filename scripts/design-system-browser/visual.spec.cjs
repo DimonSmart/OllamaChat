@@ -229,6 +229,35 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     });
   }
 
+  screen('admin-mcp-states', '/mcp-servers', p => p.getByRole('button', { name: 'Add Server', exact: true }), async (p, save) => {
+    const search = p.locator('input[placeholder="Search servers..."]');
+    await search.fill('no-fixture-server-matches-this-query');
+    await expect(p.getByRole('row').filter({ hasText: 'Demo MCP 01' })).toHaveCount(0);
+    if (verify) await expect(p.getByText('No matching MCP servers.', { exact: true })).toBeVisible();
+    await save('admin-mcp-no-results');
+    await search.fill('Demo MCP 01');
+    const fixtureRow = p.getByRole('row').filter({ hasText: 'Demo MCP 01' }).first();
+    await expect(fixtureRow).toBeVisible();
+    await fixtureRow.getByRole('button', { name: 'Edit server' }).click();
+    await expect(dialog(p)).toBeVisible();
+    await save('admin-mcp-edit');
+    await dialog(p).getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog(p)).not.toBeVisible();
+    await fixtureRow.getByRole('button', { name: 'Delete server' }).click();
+    await expect(dialog(p)).toBeVisible();
+    await save('admin-mcp-delete');
+    await dialog(p).getByRole('button', { name: 'Cancel' }).click();
+    await expect(fixtureRow).toBeVisible();
+    await p.getByRole('button', { name: 'Add Server', exact: true }).click();
+    await expect(dialog(p)).toBeVisible();
+    await dialog(p).getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog(p)).toContainText('Name is required');
+    await save('admin-mcp-validation');
+    await dialog(p).getByRole('button', { name: 'Cancel' }).focus();
+    await p.keyboard.press('Escape');
+    await expect(dialog(p)).not.toBeVisible();
+  });
+
   screen('mcp-playground', '/mcp-playground?server=Demo%20MCP%2001', p => p.getByRole('button', { name: 'Go', exact: true }), async (p, save) => {
     await selectOption(p, p.getByRole('combobox', { name: 'Function', exact: true }), 'tool_01');
     await expect(p.getByRole('button', { name: 'Go', exact: true })).toBeEnabled();

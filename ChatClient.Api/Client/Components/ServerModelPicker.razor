@@ -9,7 +9,7 @@
     @if (IsCompact)
     {
         <div class="server-model-picker__compact-control" @onkeydown="OnCompactPickerKeyDown">
-            <MudMenu @bind-Open="compactPickerOpen"
+            <MudMenu Open="compactPickerOpen" OpenChanged="OnCompactOpenChanged"
                      Disabled="Disabled"
                      Dense="true"
                      Label="@GetCompactSelectionText()"
@@ -36,6 +36,10 @@
                     <MudSelect @key="selectedServerId" T="string" Value="selectedModel" ValueChanged="OnModelChanged" Label="Model"
                                Variant="Variant.Text" Disabled="@(Disabled || !selectedServerId.HasValue || loading || loadError != null)" Dense="true" Margin="Margin.Dense"
                                FullWidth="true">
+                        @if (DeferModelDiscovery && !string.IsNullOrWhiteSpace(selectedModel) && !models.Any(m => m.Name == selectedModel))
+                        {
+                            <MudSelectItem Value="@selectedModel">@selectedModel</MudSelectItem>
+                        }
                         @foreach (var model in models)
                         {
                             <MudSelectItem Value="@model.Name">@model.Name</MudSelectItem>
@@ -60,12 +64,24 @@
 
             <MudSelect @key="selectedServerId" T="string" Value="selectedModel" ValueChanged="OnModelChanged" Placeholder="Model"
                        Variant="@SelectVariant" Disabled="@(Disabled || !selectedServerId.HasValue || loading || loadError != null)" Dense="true" Margin="@SelectMargin" Class="@SelectClass">
-                @foreach (var model in models)
+                @if (DeferModelDiscovery && !string.IsNullOrWhiteSpace(selectedModel) && !models.Any(m => m.Name == selectedModel))
+                        {
+                            <MudSelectItem Value="@selectedModel">@selectedModel</MudSelectItem>
+                        }
+                        @foreach (var model in models)
                 {
                     <MudSelectItem Value="@model.Name">@model.Name</MudSelectItem>
                 }
             </MudSelect>
         </div>
+    }
+
+    @if (!IsCompact && DeferModelDiscovery && selectedServerId.HasValue)
+    {
+        <MudTooltip Text="Load models">
+            <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" aria-label="Load models"
+                           Disabled="@(Disabled || loading)" OnClick="LoadSelectedModelsAsync" />
+        </MudTooltip>
     }
 
     @if (!IsCompact && ShowClearButton && (selectedServerId.HasValue || !string.IsNullOrEmpty(selectedModel)))
@@ -94,6 +110,7 @@
     [Parameter] public string? CompactLabelPrefix { get; set; }
     [Parameter] public bool ShowClearButton { get; set; } = false;
     [Parameter] public bool UseDefaultsWhenUnset { get; set; } = true;
+    [Parameter] public bool DeferModelDiscovery { get; set; }
     [Parameter] public Variant SelectVariant { get; set; } = Variant.Filled;
     [Parameter] public Margin SelectMargin { get; set; } = Margin.Dense;
     [Parameter] public bool FillAvailableWidth { get; set; } = true;
@@ -109,6 +126,7 @@
     private bool loading;
     private string? loadError;
     private bool compactPickerOpen;
+    private bool discoveryAttempted;
     private bool IsCompact => Presentation is ServerModelPickerPresentation.Toolbar or ServerModelPickerPresentation.Composer;
     private Origin CompactAnchorOrigin => Presentation == ServerModelPickerPresentation.Composer
         ? Origin.TopCenter
@@ -138,7 +156,7 @@
                 var defaultModel = settings.DefaultModel;
                 selectedServerId = defaultModel.ServerId;
                 selectedModel = defaultModel.ModelName;
-                if (selectedServerId.HasValue)
+                if (selectedServerId.HasValue && !DeferModelDiscovery)
                     await LoadModelsAsync(selectedServerId.Value);
                 EnsureSelectedModelIsAvailable();
                 await NotifyValueChanged();
@@ -146,17 +164,29 @@
             return;
         }
         selectedServerId = Value.ServerId;
-        if (selectedServerId.HasValue)
+        if (selectedServerId.HasValue && !DeferModelDiscovery)
             await LoadModelsAsync(selectedServerId.Value);
         if (!string.IsNullOrEmpty(Value.ModelName))
             selectedModel = Value.ModelName;
         EnsureSelectedModelIsAvailable();
     }
 
+    private async Task OnCompactOpenChanged(bool open)
+    {
+        compactPickerOpen = open;
+        if (open && DeferModelDiscovery && (!discoveryAttempted || loadError is not null))
+            await LoadSelectedModelsAsync();
+    }
+
+    private Task LoadSelectedModelsAsync() =>
+        !loading && selectedServerId is Guid id ? LoadModelsAsync(id) : Task.CompletedTask;
+
     private async Task OnServerChanged(Guid? serverId)
     {
         selectedServerId = serverId;
         selectedModel = null;
+        discoveryAttempted = false;
+        loadError = null;
         models.Clear();
         if (serverId.HasValue)
         {
@@ -182,6 +212,8 @@
     {
         selectedServerId = null;
         selectedModel = null;
+        discoveryAttempted = false;
+        loadError = null;
         models.Clear();
         await NotifyValueChanged();
     }
@@ -198,6 +230,7 @@
         try
         {
             loading = true;
+            discoveryAttempted = true;
             loadError = null;
             StateHasChanged();
 
@@ -238,7 +271,7 @@
 
     private void EnsureSelectedModelIsAvailable()
     {
-        if (string.IsNullOrWhiteSpace(selectedModel))
+        if (DeferModelDiscovery || string.IsNullOrWhiteSpace(selectedModel))
             return;
 
         var exists = models.Any(m => string.Equals(m.Name, selectedModel, StringComparison.OrdinalIgnoreCase));
