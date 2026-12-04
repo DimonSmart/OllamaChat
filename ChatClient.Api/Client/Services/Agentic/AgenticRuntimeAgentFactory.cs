@@ -91,7 +91,9 @@ public sealed class AgenticRuntimeAgentFactory(
     IAgentTemplateService? agentTemplateService = null,
     IConfiguration? configuration = null,
     ContextCaptureStore? contextCaptureStore = null,
-    ILocalMarkdownPluginService? markdownPlugins = null)
+    ILocalMarkdownPluginService? markdownPlugins = null,
+    ChatElicitationMailbox? chatElicitation = null,
+    ChatSessionIdentity? chatIdentity = null)
 {
     internal async Task<HarnessAgentRuntimeDefinition> CreateAsync(
         AgentRunRequest request,
@@ -305,6 +307,10 @@ public sealed class AgenticRuntimeAgentFactory(
                     logger,
                     request.RuntimeResources.IsHeadlessExecution)
                 : AgenticToolSet.Empty;
+
+            if (supportsFunctions && !request.RuntimeResources.IsHeadlessExecution &&
+                chatElicitation is not null && chatIdentity?.Id is not null)
+                toolSet = HumanInputTool.Add(toolSet, chatElicitation, request.Agent.AgentName);
 
             if (toolSet.HasTools)
             {
@@ -633,7 +639,9 @@ public sealed class AgenticRuntimeAgentFactory(
                         ? skillsSource is not null && (context.FunctionCallContent.Name is "load_skill" or "read_skill_resource")
                           || (request.RuntimeResources.ExecutionPolicy is { Mode: AgentExecutionMode.CliNonInteractive } cli &&
                               IsCliApprovedLocalTool(context.FunctionCallContent.Name, cli))
-                        : approvalPolicy.IsApproved(context.FunctionCallContent.Name, request.Agent.AgentId))
+                        : context.FunctionCallContent.Name == HumanInputTool.Name &&
+                          toolSet.MetadataByName.TryGetValue(HumanInputTool.Name, out var humanInput) && humanInput.Source == "system"
+                          || approvalPolicy.IsApproved(context.FunctionCallContent.Name, request.Agent.AgentId))
                 ]
             };
         }
@@ -675,7 +683,9 @@ public sealed class AgenticRuntimeAgentFactory(
             BackgroundAgents = backgroundAgents is { Count: > 0 } ? backgroundAgents.ToList() : null,
             ChatOptions = new ChatOptions
             {
-                Instructions = BuildInstructions(request.Agent),
+                Instructions = toolSet.MetadataByName.TryGetValue(HumanInputTool.Name, out var humanInput) && humanInput.Source == "system"
+                    ? $"{BuildInstructions(request.Agent)}\n\n{HumanInputTool.Instructions}"
+                    : BuildInstructions(request.Agent),
                 Tools = toolSet.Tools.ToList(),
                 ModelId = request.ResolvedModel.ModelName,
                 Temperature = ResolveTemperature(request.ResolvedModel, request.Agent.Temperature)

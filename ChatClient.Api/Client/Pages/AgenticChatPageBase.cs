@@ -366,7 +366,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
             await InvokeAsync(async () =>
             {
                 dialog = await DialogService.ShowAsync<McpElicitationDialog>(
-                    $"MCP input: {prompt.ServerName}",
+                    prompt.ElicitationId == "ask_user" ? "User input required" : $"MCP input: {prompt.ServerName}",
                     parameters,
                     options);
             });
@@ -393,7 +393,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
                     "Elicitation dialog closed in {Context} with cancel. Server: {ServerName}.",
                     ElicitationLogContext,
                     prompt.ServerName);
-                return McpElicitationResponse.Cancel;
+                return null;
             }
 
             if (result.Data is string marker && marker == "defer") return null;

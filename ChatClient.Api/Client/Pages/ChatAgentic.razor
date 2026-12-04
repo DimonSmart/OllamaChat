@@ -216,7 +216,7 @@
         </MudStack>
         @if (HasPendingElicitation)
         {
-            <MudButton Size="Size.Small" Color="Color.Primary" OnClick="ReviewElicitationAsync">Review MCP input</MudButton>
+            <MudButton Size="Size.Small" Color="Color.Primary" OnClick="ReviewElicitationAsync">Review user input</MudButton>
         }
         <AgenticChatSession @key="session.Id" @ref="chatSessionView"
                             Draft="session.Draft"

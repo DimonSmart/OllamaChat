@@ -7,7 +7,7 @@ using Microsoft.Extensions.Hosting;
 namespace ChatClient.Api.Client.Services.Agentic;
 
 public enum ChatSendResult { Completed, Busy, NotFound }
-public enum OpenChatStatus { Idle, Running, WaitingForUser, Error, Closing }
+public enum OpenChatStatus { Idle, Running, WaitingForUser, Error, Closing, WaitingForDependency }
 
 public sealed class ChatDraft
 {
@@ -52,9 +52,11 @@ public sealed class ManagedChatSession
             return Runtime.Agents.FirstOrDefault()?.AgentName ?? "New chat";
         }
     }
+    internal int DependencyWaits;
     public OpenChatStatus Status => IsClosing ? OpenChatStatus.Closing :
         Runtime.RequiresReset ? OpenChatStatus.Error :
         Runtime.PendingToolApproval is not null || Elicitation.Pending.Count != 0 ? OpenChatStatus.WaitingForUser :
+        Volatile.Read(ref DependencyWaits) > 0 ? OpenChatStatus.WaitingForDependency :
         IsBusy ? OpenChatStatus.Running : OpenChatStatus.Idle;
     public bool RequiresCloseConfirmation => IsBusy || Elicitation.Pending.Count != 0;
     public bool IsClosing { get { lock (Gate) return Closing is not null; } }
@@ -162,6 +164,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
             {
                 ObjectDisposedException.ThrowIf(stopping, this);
                 sessions.Add(id, session);
+                session.Elicitation.Changed += SignalRunStateChanged;
+                session.Runtime.SessionStateChanged += SignalRunStateChanged;
             }
             return session;
         }
@@ -326,6 +330,9 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
         try
         {
             session.Elicitation.Dispose();
+            session.Elicitation.Changed -= SignalRunStateChanged;
+            session.Runtime.SessionStateChanged -= SignalRunStateChanged;
+            SignalRunStateChanged();
             try { await session.Lifetime.CancelAsync(); }
             catch (Exception ex) { logger.LogDebug(ex, "Chat lifetime cancellation callback failed."); }
             if (session.Cancellation is { } cancellation)

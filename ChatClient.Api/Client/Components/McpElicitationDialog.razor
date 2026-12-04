@@ -5,7 +5,7 @@
     <DialogContent>
         <MudText Typo="Typo.body1">@CurrentPrompt.Message</MudText>
         <MudText Typo="Typo.caption" Class="mud-text-secondary">
-            Server: @CurrentPrompt.ServerName | Mode: @CurrentPrompt.Mode
+            @(IsHumanInput ? $"Agent: {CurrentPrompt.ServerName}" : $"Server: {CurrentPrompt.ServerName} | Mode: {CurrentPrompt.Mode}")
         </MudText>
 
         @if (IsUrlMode && !string.IsNullOrWhiteSpace(CurrentPrompt.Url))
@@ -105,9 +105,12 @@
             <MudButton Size="Size.Small" OnClick="Defer">Later</MudButton>
         }
         <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="Decline">Decline</MudButton>
-        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="Cancel">Cancel</MudButton>
+        @if (!IsHumanInput)
+        {
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="Cancel">Cancel</MudButton>
+        }
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="Submit">
-            @(IsUrlMode ? "Continue" : "Submit")
+            @(IsHumanInput ? "Reply" : IsUrlMode ? "Continue" : "Submit")
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -126,6 +129,8 @@
 
     private McpElicitationPrompt CurrentPrompt =>
         Prompt ?? throw new InvalidOperationException("Prompt parameter is required.");
+
+    private bool IsHumanInput => CurrentPrompt.ElicitationId == "ask_user";
 
     private bool IsUrlMode =>
         string.Equals(CurrentPrompt.Mode, "url", StringComparison.OrdinalIgnoreCase);

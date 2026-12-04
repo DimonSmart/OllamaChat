@@ -132,7 +132,7 @@ internal static class AgenticToolSetBuilder
             spec.ServerName,
             spec.ToolName,
             spec.MayRequireUserInput,
-            policy,
+            spec.ManagesOwnWaitBudget ? new AgenticToolInvocationPolicyOptions { TimeoutSeconds = 0, InteractiveTimeoutSeconds = 0, MaxRetries = 0 } : policy,
             mcpUserInteractionService,
             logger,
             isHeadlessExecution);
@@ -258,7 +258,8 @@ internal static class AgenticToolSetBuilder
         JsonElement InputSchema,
         JsonElement? OutputSchema,
         bool MayRequireUserInput,
-        Func<Dictionary<string, object?>, CancellationToken, Task<object>> ExecuteAsync)
+        Func<Dictionary<string, object?>, CancellationToken, Task<object>> ExecuteAsync,
+        bool ManagesOwnWaitBudget)
     {
         public static AgenticToolSpec FromAppTool(AppToolDescriptor tool)
         {
@@ -278,7 +279,8 @@ internal static class AgenticToolSetBuilder
                 inputSchema,
                 outputSchema,
                 tool.MayRequireUserInput,
-                tool.ExecuteAsync);
+                tool.ExecuteAsync,
+                tool.ManagesOwnWaitBudget);
         }
     }
 }
