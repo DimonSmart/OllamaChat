@@ -18,6 +18,8 @@
             <div @key="row.Session.Id"
                  class="@(ReferenceEquals(Selected, row.Session) ? "open-chat-row selected" : "open-chat-row")"
                  style="@($"--chat-tree-indent:{row.Depth * 14}px")"
+                 @ref="rowElements[row.Session.Id]" tabindex="-1"
+                 @onkeydown="args => OnRowKeyDownAsync(row.Session.Id, args)"
                  @oncontextmenu="args => OpenContextMenu(row.Session.Id, args)" @oncontextmenu:preventDefault>
                 @if (row.Depth > 0)
                 {
@@ -76,6 +78,7 @@
                 </span>
                 <MudMenu @ref="menus[row.Session.Id]" Icon="@Icons.Material.Filled.MoreHoriz" Size="Size.Small" Dense="true"
                          Class="open-chat-menu" ListClass="open-chat-context-menu"
+                         Open="@(openMenuId == row.Session.Id)" OpenChanged="@(open => OnMenuOpenChanged(row.Session.Id, open))"
                          AriaLabel="@($"Actions for {row.Title}")" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                     <MudMenuItem Icon="@Icons.Material.Filled.SubdirectoryArrowRight" Label="New child chat"
                                  Disabled="@(Launching || row.Status == OpenChatStatus.Closing)" OnClick="@(() => NewChildChat(row.Session))" />
@@ -106,6 +109,8 @@
     private Row[] rows = [];
     private readonly HashSet<Guid> collapsed = [];
     private readonly Dictionary<Guid, MudMenu> menus = [];
+    private readonly Dictionary<Guid, ElementReference> rowElements = [];
+    private Guid? openMenuId;
     private readonly CancellationTokenSource lifetime = new();
     private Task? observer;
     private Guid? lastSelection;
@@ -137,8 +142,27 @@
     private Task NewChildChat(ManagedChatSession session) =>
         !Launching && IsCurrent(session) ? OnNewChatRequested.InvokeAsync(session.Id) : Task.CompletedTask;
 
-    private Task OpenContextMenu(Guid id, MouseEventArgs args) =>
-        menus.TryGetValue(id, out var menu) ? menu.OpenMenuAsync(args) : Task.CompletedTask;
+    private async Task OpenContextMenu(Guid id, MouseEventArgs args)
+    {
+        if (!menus.TryGetValue(id, out var menu)) return;
+        if (rowElements.TryGetValue(id, out var element))
+            await element.FocusAsync(preventScroll: true);
+        await menu.OpenMenuAsync(args);
+    }
+
+    private void OnMenuOpenChanged(Guid id, bool open)
+    {
+        if (open) openMenuId = id;
+        else if (openMenuId == id) openMenuId = null;
+    }
+
+    // MudMenu handles Escape inside its portal; the row handles it when focus
+    // remains on the activator or the right-clicked row.
+    private async Task OnRowKeyDownAsync(Guid id, KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && openMenuId == id && menus.TryGetValue(id, out var menu))
+            await menu.CloseAllMenusAsync();
+    }
 
     private void BeginRename(ManagedChatSession session)
     {
@@ -177,7 +201,11 @@
         var openIds = sessions.Select(session => session.Id).ToHashSet();
         collapsed.RemoveWhere(id => !openIds.Contains(id));
         foreach (var id in menus.Keys.Where(id => !openIds.Contains(id)).ToArray())
+        {
             menus.Remove(id);
+            rowElements.Remove(id);
+            if (openMenuId == id) openMenuId = null;
+        }
 
         var statuses = sessions.ToDictionary(session => session.Id, session => session.Status);
         var byParent = sessions.Where(s => s.ParentChatId.HasValue).ToLookup(s => s.ParentChatId!.Value);

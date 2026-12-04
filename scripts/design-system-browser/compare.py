@@ -25,7 +25,15 @@ offline_evidence = {
 }
 missing_offline = offline_evidence - new
 unexpected_offline_before = offline_evidence & old
-missing_before = (new - old) - workspace_evidence - offline_evidence
+# New chat-tree screenshots are deliberately captured only on the PR revision.
+chat_tree_evidence = {
+    Path(theme) / "1280x800" / (name + ".png")
+    for theme in ("dark", "light")
+    for name in ("compact-chat-context-menu", "compact-chat-tree")
+}
+missing_chat_tree = chat_tree_evidence - new
+unexpected_chat_tree_before = chat_tree_evidence & old
+missing_before = (new - old) - workspace_evidence - offline_evidence - chat_tree_evidence
 missing_after = old - new
 rows = []
 for name in sorted(old & new):
@@ -42,6 +50,9 @@ for name in sorted(old & new):
         rows.append({"screen": str(name), "changed_pixels_percent": round(100 * count / (a.width * a.height), 3)})
 report = {
     "matched": rows,
+    "chat_tree_after_only": sorted(map(str, chat_tree_evidence & new)),
+    "missing_chat_tree": sorted(map(str, missing_chat_tree)),
+    "unexpected_chat_tree_before": sorted(map(str, unexpected_chat_tree_before)),
     "missing_before": sorted(map(str, missing_before)),
     "missing_after": sorted(map(str, missing_after)),
     "workspace_after_only": sorted(map(str, workspace_evidence & new)),
@@ -55,5 +66,5 @@ report = {
 print(f"Matched {len(rows)} screenshots. Missing before: {len(missing_before)}, missing after: {len(missing_after)}.")
 print(f"New workspace screenshots: {len(workspace_evidence & new)}/{len(workspace_evidence)}.")
 if (not rows or missing_before or missing_after or missing_workspace or unexpected_before
-        or missing_offline or unexpected_offline_before or any("error" in row for row in rows)):
+        or missing_offline or unexpected_offline_before or missing_chat_tree or unexpected_chat_tree_before or any("error" in row for row in rows)):
     sys.exit(1)

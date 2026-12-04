@@ -668,6 +668,10 @@ if (verify) {
         await capture(page, theme, width, height, 'compact-chat-context-menu');
         await page.keyboard.press('Escape');
         await expect(menu).not.toBeVisible();
+        await select(root).click({ button: 'right' });
+        await expect(menu).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).not.toBeVisible();
         await expect(select(independent)).toHaveAttribute('aria-current', 'true');
 
         await select(root).click({ button: 'right' });

@@ -12,7 +12,7 @@
 .open-chat-list ::deep > .mud-button-root { flex-shrink: 0; }
 
 .open-chat-tree {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-height: 0;
     min-width: 0;
     overflow: auto;
@@ -22,7 +22,7 @@
     display: flex;
     align-items: center;
     height: 28px;
-    min-width: 0;
+    min-width: calc(var(--chat-tree-indent) + 128px);
     padding-left: var(--chat-tree-indent);
     border-radius: .25rem;
     position: relative;
