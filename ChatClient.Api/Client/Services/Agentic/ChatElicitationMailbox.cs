@@ -24,22 +24,34 @@ public sealed class ChatElicitationMailbox : IDisposable
         var reply = new TaskCompletionSource<McpElicitationResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
         {
-            if (closed) return McpElicitationResponse.Cancel;
+            if (closed)
+                return McpElicitationResponse.Cancel;
             pending.Add(request.Id, (request, reply));
         }
         Notify();
-        try { return await reply.Task.WaitAsync(token); }
+        try
+        {
+            return await reply.Task.WaitAsync(token);
+        }
         finally
         {
-            lock (gate) pending.Remove(request.Id);
-            try { await requestLifetime.CancelAsync(); }
-            finally { Notify(); }
+            lock (gate)
+                pending.Remove(request.Id);
+            try
+            {
+                await requestLifetime.CancelAsync();
+            }
+            finally
+            {
+                Notify();
+            }
         }
     }
 
     public bool Respond(Guid id, McpElicitationResponse response)
     {
-        lock (gate) return pending.TryGetValue(id, out var entry) && entry.Reply.TrySetResult(response);
+        lock (gate)
+            return pending.TryGetValue(id, out var entry) && entry.Reply.TrySetResult(response);
     }
 
     public void CancelPending()
@@ -62,6 +74,13 @@ public sealed class ChatElicitationMailbox : IDisposable
     {
         if (Changed is { } handlers)
             foreach (Action handler in handlers.GetInvocationList())
-                try { handler(); } catch { /* An observer cannot terminate the request. */ }
+                try
+                {
+                    handler();
+                }
+                catch
+                {
+                    /* An observer cannot terminate the request. */
+                }
     }
 }

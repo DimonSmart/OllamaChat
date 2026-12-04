@@ -50,7 +50,7 @@ public sealed class AppToolCatalog(IMcpClientService mcpClientService) : IAppToo
                 var baseServerName = clientHandle.BaseServerName?.Trim();
                 if (string.IsNullOrWhiteSpace(serverName) || string.IsNullOrWhiteSpace(baseServerName))
                     continue;
-    
+
                 var bindingId = clientHandle.BindingId;
                 var bindingDisplayName = clientHandle.BindingDisplayName?.Trim();
                 var tools = requestContext?.StrictDiscovery == true
@@ -61,7 +61,7 @@ public sealed class AppToolCatalog(IMcpClientService mcpClientService) : IAppToo
                     var toolName = tool.Name?.Trim();
                     if (string.IsNullOrWhiteSpace(toolName))
                         continue;
-    
+
                     var annotations = tool.ProtocolTool.Annotations;
                     result.Add(new AppToolDescriptor(
                         QualifiedName: bindingId is Guid value && value != Guid.Empty ? $"binding:{value:N}:{toolName}" : $"{baseServerName}:{toolName}",
@@ -89,7 +89,7 @@ public sealed class AppToolCatalog(IMcpClientService mcpClientService) : IAppToo
                         ManagesOwnWaitBudget: clientHandle.ServerDescriptor.Id == BuiltIn.BuiltInChatManagementMcpServerTools.Descriptor.Id && toolName == "wait_for_response"));
                 }
             }
-    
+
             return result.OrderBy(static tool => tool.ServerName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(static tool => tool.ToolName, StringComparer.OrdinalIgnoreCase).ToList();
         }

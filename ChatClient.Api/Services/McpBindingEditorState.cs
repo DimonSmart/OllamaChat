@@ -33,13 +33,15 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
     {
         if (!ReferenceEquals(_bindings, bindings))
         {
-            foreach (var row in Rows) Invalidate(row);
+            foreach (var row in Rows)
+                Invalidate(row);
             Rows.Clear();
             _bindings = bindings;
         }
         if (!ReferenceEquals(_servers, servers))
         {
-            foreach (var row in Rows) Invalidate(row);
+            foreach (var row in Rows)
+                Invalidate(row);
             Rows.Clear();
             _servers = servers;
         }
@@ -86,13 +88,15 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
 
     public void Persist(Row row)
     {
-        if (!row.Binding.HasBindingIdentity) row.Binding.BindingId = row.DiscoveryId;
+        if (!row.Binding.HasBindingIdentity)
+            row.Binding.BindingId = row.DiscoveryId;
         if (row.Server is not null)
         {
             row.Binding.ServerId = row.Server.Id;
             row.Binding.ServerName = row.Server.Name;
         }
-        if (!IsPersisted(row)) _bindings.Add(row.Binding);
+        if (!IsPersisted(row))
+            _bindings.Add(row.Binding);
         row.Persisted = true;
     }
 
@@ -148,13 +152,15 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
         var binding = row.Binding;
         if (!IsActive(binding))
         {
-            if (!selected) return;
+            if (!selected)
+                return;
             binding.SelectAllTools = false;
             binding.SelectedTools = [];
         }
         else if (binding.SelectAllTools)
         {
-            if (selected || row.Tools is null) return;
+            if (selected || row.Tools is null)
+                return;
             binding.SelectAllTools = false;
             binding.SelectedTools = row.Tools.Select(tool => tool.ToolName)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -182,7 +188,8 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
             var label = string.IsNullOrWhiteSpace(definition.Label) ? definition.Key : definition.Label;
             if (string.IsNullOrWhiteSpace(value))
             {
-                if (definition.Required) return $"Required override: {label}.";
+                if (definition.Required)
+                    return $"Required override: {label}.";
                 continue;
             }
             if (definition.GetNormalizedKind() == "int" &&
@@ -205,7 +212,8 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
 
     public static IReadOnlyList<string> GetUnavailableSelectedTools(Row row)
     {
-        if (row.Tools is null || !IsActive(row.Binding) || row.Binding.SelectAllTools) return [];
+        if (row.Tools is null || !IsActive(row.Binding) || row.Binding.SelectAllTools)
+            return [];
         var known = row.Tools.Select(tool => tool.ToolName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return row.Binding.GetCompatibleSelectedTools().Where(name => !known.Contains(name))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -222,7 +230,8 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
 
     public void Dispose()
     {
-        foreach (var row in Rows) Invalidate(row);
+        foreach (var row in Rows)
+            Invalidate(row);
         Rows.Clear();
     }
 
@@ -239,7 +248,8 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
 
     public async Task DiscoverAsync(Row row, bool retry = false)
     {
-        if (!Rows.Contains(row) || ConfigurationError(row) is not null) return;
+        if (!Rows.Contains(row) || ConfigurationError(row) is not null)
+            return;
         // Discover the full catalog independently of the user's enabled/allow-list state.
         var request = row.Binding.Clone();
         request.BindingId = row.DiscoveryId;
@@ -262,13 +272,15 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
         try
         {
             var tools = await catalog.ListToolsAsync(context, timeout.Token);
-            if (row.Generation != generation || !Rows.Contains(row)) return;
+            if (row.Generation != generation || !Rows.Contains(row))
+                return;
             row.Tools = tools.Where(tool => tool.BindingId == row.DiscoveryId)
                 .OrderBy(tool => tool.ToolName, StringComparer.OrdinalIgnoreCase).ToArray();
         }
         catch (Exception)
         {
-            if (row.Generation != generation || !Rows.Contains(row)) return;
+            if (row.Generation != generation || !Rows.Contains(row))
+                return;
             // Do not surface transport arguments or credentials from exception messages.
             row.Error = timeout.IsCancellationRequested ? "Tool discovery timed out." : "Tool discovery failed.";
         }

@@ -99,7 +99,8 @@ internal sealed class ManagedChatRun
 
     public void RequestCancellation()
     {
-        lock (gate) cancelRequested = true;
+        lock (gate)
+            cancelRequested = true;
     }
 
     public bool Complete(ManagedChatRunStatus terminalStatus, string? finalResult, string? finalError)
@@ -150,7 +151,8 @@ public sealed partial class ChatManager
 
     private Task NextStateChange()
     {
-        lock (stateSignalGate) return stateSignal.Task;
+        lock (stateSignalGate)
+            return stateSignal.Task;
     }
 
     private bool IsHumanPaused(Guid chatId)
@@ -160,11 +162,14 @@ public sealed partial class ChatManager
         pending.Push(chatId);
         while (pending.TryPop(out var current))
         {
-            if (!visited.Add(current)) continue;
-            if (GetSession(current)?.Status == OpenChatStatus.WaitingForUser) return true;
+            if (!visited.Add(current))
+                continue;
+            if (GetSession(current)?.Status == OpenChatStatus.WaitingForUser)
+                return true;
             lock (managedRunsGate)
                 if (waitEdges.TryGetValue(current, out var targets))
-                    foreach (var target in targets.Keys) pending.Push(target);
+                    foreach (var target in targets.Keys)
+                        pending.Push(target);
         }
         return false;
     }
@@ -185,7 +190,8 @@ public sealed partial class ChatManager
         if (session is null)
             return null;
         ManagedChatRun? run;
-        lock (session.Gate) run = session.ActiveRun;
+        lock (session.Gate)
+            run = session.ActiveRun;
         return run is null ? null : SnapshotRun(run);
     }
 
@@ -268,7 +274,8 @@ public sealed partial class ChatManager
     public ManagedChatRunSnapshot? GetManagedRunSnapshot(Guid runId)
     {
         ManagedChatRun? run;
-        lock (managedRunsGate) managedRuns.TryGetValue(runId, out run);
+        lock (managedRunsGate)
+            managedRuns.TryGetValue(runId, out run);
         return run is null ? null : SnapshotRun(run);
     }
 
@@ -290,7 +297,8 @@ public sealed partial class ChatManager
 
         var caller = GetSession(callerChatId);
         AddWaitEdge(callerChatId, run.ChatId);
-        if (caller is not null) Interlocked.Increment(ref caller.DependencyWaits);
+        if (caller is not null)
+            Interlocked.Increment(ref caller.DependencyWaits);
         SignalRunStateChanged();
         var remaining = TimeSpan.FromSeconds(timeout);
         try
@@ -314,8 +322,14 @@ public sealed partial class ChatManager
                     await next.WaitAsync(cancellationToken).ConfigureAwait(false);
                 else
                 {
-                    try { await next.WaitAsync(remaining, cancellationToken).ConfigureAwait(false); }
-                    catch (TimeoutException) { remaining = TimeSpan.Zero; }
+                    try
+                    {
+                        await next.WaitAsync(remaining, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException)
+                    {
+                        remaining = TimeSpan.Zero;
+                    }
                     remaining -= System.Diagnostics.Stopwatch.GetElapsedTime(started);
                 }
             }
@@ -323,7 +337,8 @@ public sealed partial class ChatManager
         finally
         {
             RemoveWaitEdge(callerChatId, run.ChatId);
-            if (caller is not null) Interlocked.Decrement(ref caller.DependencyWaits);
+            if (caller is not null)
+                Interlocked.Decrement(ref caller.DependencyWaits);
             SignalRunStateChanged();
         }
     }

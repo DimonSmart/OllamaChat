@@ -45,8 +45,10 @@ public sealed class ManagedChatSession
     {
         get
         {
-            if (SavedTitle is { Length: > 0 } savedTitle) return savedTitle;
-            if (generatedTitle is not null) return generatedTitle;
+            if (SavedTitle is { Length: > 0 } savedTitle)
+                return savedTitle;
+            if (generatedTitle is not null)
+                return generatedTitle;
             if (View.Messages.FirstOrDefault(message => message.Role == AppChatRole.User) is { } first)
                 return generatedTitle = new FirstMessageChatTitleGenerator().Generate(first.RawContent);
             return Runtime.Agents.FirstOrDefault()?.AgentName ?? "New chat";
@@ -84,17 +86,20 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
 
     public IReadOnlyList<ManagedChatSession> GetSessions()
     {
-        lock (gate) return sessions.Values.ToArray();
+        lock (gate)
+            return sessions.Values.ToArray();
     }
 
     public ManagedChatSession? GetSession(Guid id)
     {
-        lock (gate) return sessions.GetValueOrDefault(id);
+        lock (gate)
+            return sessions.GetValueOrDefault(id);
     }
 
     public void UpdateSavedTitle(Guid id, string title)
     {
-        if (GetSession(id) is { } session) session.SavedTitle = string.IsNullOrWhiteSpace(title) ? "New chat" : title.Trim();
+        if (GetSession(id) is { } session)
+            session.SavedTitle = string.IsNullOrWhiteSpace(title) ? "New chat" : title.Trim();
     }
 
     public Task<ManagedChatSession> CreateAsync(ChatEngineSessionStartRequest request,
@@ -132,7 +137,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
                         ? ReopenAfterCloseAsync(closing, id, initialize, cancellationToken)
                         : Task.FromResult(existing);
             }
-            if (initializing.TryGetValue(id, out var pending)) return pending;
+            if (initializing.TryGetValue(id, out var pending))
+                return pending;
             if (sessions.Count + initializing.Count >= MaximumOpenChats)
                 throw new ChatManagementException("ChatLimit", $"No more than {MaximumOpenChats} chats can be open at once.");
             var task = Task.Run(() => InitializeAsync(id, initialize, cancellationToken));
@@ -175,8 +181,14 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
             {
                 if (session is not null)
                 {
-                    try { await session.View.DisposeAsync(); }
-                    finally { session.Lifetime.Dispose(); }
+                    try
+                    {
+                        await session.View.DisposeAsync();
+                    }
+                    finally
+                    {
+                        session.Lifetime.Dispose();
+                    }
                 }
             }
             finally { await scope.DisposeAsync(); }
@@ -184,7 +196,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
         }
         finally
         {
-            lock (gate) initializing.Remove(id);
+            lock (gate)
+                initializing.Remove(id);
         }
     }
 
@@ -192,7 +205,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
         CancellationToken cancellationToken = default)
     {
         var session = GetSession(id);
-        if (session is null) return ChatSendResult.NotFound;
+        if (session is null)
+            return ChatSendResult.NotFound;
         try
         {
             await RunAsync(session, token => session.Runtime.SendAsync(text, files, token), cancellationToken);
@@ -260,7 +274,10 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
         session.OperationCancellation = linked;
         session.Operation = Task.Run(async () =>
         {
-            try { await run(linked.Token).ConfigureAwait(false); }
+            try
+            {
+                await run(linked.Token).ConfigureAwait(false);
+            }
             finally
             {
                 Task? signal;
@@ -270,8 +287,15 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
                     signal = session.OperationCancellationSignal;
                     session.OperationCancellationSignal = null;
                 }
-                try { if (signal is not null) await signal.ConfigureAwait(false); }
-                finally { linked.Dispose(); }
+                try
+                {
+                    if (signal is not null)
+                        await signal.ConfigureAwait(false);
+                }
+                finally
+                {
+                    linked.Dispose();
+                }
             }
         });
         return session.Operation;
@@ -279,7 +303,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
 
     public Task CancelAsync(Guid id)
     {
-        if (GetSession(id) is not { } session) return Task.CompletedTask;
+        if (GetSession(id) is not { } session)
+            return Task.CompletedTask;
         lock (session.Gate)
             return CancelSessionLocked(session);
     }
@@ -287,8 +312,10 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
     // The caller holds session.Gate, including when targeting a specific managed run.
     private Task CancelSessionLocked(ManagedChatSession session)
     {
-        if (session.Closing is not null) return session.Closing;
-        if (session.Cancellation is { IsCompleted: false }) return session.Cancellation;
+        if (session.Closing is not null)
+            return session.Closing;
+        if (session.Cancellation is { IsCompleted: false })
+            return session.Cancellation;
         var managedRun = session.ActiveRun;
         managedRun?.RequestCancellation();
         session.Elicitation.CancelPending();
@@ -297,12 +324,23 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
         var operation = session.Operation;
         return session.Cancellation = Task.Run(async () =>
         {
-            try { await signal.ConfigureAwait(false); }
-            catch (Exception ex) { logger.LogDebug(ex, "Chat cancellation callback failed."); }
+            try
+            {
+                await signal.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Chat cancellation callback failed.");
+            }
             await session.Runtime.CancelAsync().ConfigureAwait(false);
             if (operation is not null)
-                try { await operation.ConfigureAwait(false); }
-                catch (OperationCanceledException) { }
+                try
+                {
+                    await operation.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
             if (managedRun is not null)
                 CompleteManagedRun(managedRun, session, ManagedChatRunStatus.Canceled, null, null);
         });
@@ -312,7 +350,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
     {
         lock (gate)
         {
-            if (!sessions.TryGetValue(id, out var session)) return Task.CompletedTask;
+            if (!sessions.TryGetValue(id, out var session))
+                return Task.CompletedTask;
             lock (session.Gate)
                 return session.Closing ??= Task.Run(() => CloseCoreAsync(session));
         }
@@ -333,16 +372,40 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
             session.Elicitation.Changed -= SignalRunStateChanged;
             session.Runtime.SessionStateChanged -= SignalRunStateChanged;
             SignalRunStateChanged();
-            try { await session.Lifetime.CancelAsync(); }
-            catch (Exception ex) { logger.LogDebug(ex, "Chat lifetime cancellation callback failed."); }
+            try
+            {
+                await session.Lifetime.CancelAsync();
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Chat lifetime cancellation callback failed.");
+            }
             if (session.Cancellation is { } cancellation)
-                try { await cancellation; }
-                catch (Exception ex) { logger.LogDebug(ex, "Chat cancellation ended during close."); }
-            try { await session.Runtime.CancelAsync(); }
-            catch (Exception ex) { logger.LogDebug(ex, "Chat runtime cancellation ended during close."); }
+                try
+                {
+                    await cancellation;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogDebug(ex, "Chat cancellation ended during close.");
+                }
+            try
+            {
+                await session.Runtime.CancelAsync();
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Chat runtime cancellation ended during close.");
+            }
             if (session.Operation is { } operation)
-                try { await operation; }
-                catch (Exception ex) { logger.LogDebug(ex, "Chat operation ended during close."); }
+                try
+                {
+                    await operation;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogDebug(ex, "Chat operation ended during close.");
+                }
             if (managedRun is not null)
                 CompleteManagedRun(managedRun, session, ManagedChatRunStatus.Canceled, null, null);
         }
@@ -350,17 +413,30 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
         {
             try
             {
-                try { await session.View.DisposeAsync(); }
-                finally { await session.Scope.DisposeAsync(); }
+                try
+                {
+                    await session.View.DisposeAsync();
+                }
+                finally
+                {
+                    await session.Scope.DisposeAsync();
+                }
             }
             finally
             {
                 session.Lifetime.Dispose();
-                lock (gate) sessions.Remove(session.Id);
+                lock (gate)
+                    sessions.Remove(session.Id);
                 if (SessionClosed is { } handlers)
                     foreach (Action<ManagedChatSession> handler in handlers.GetInvocationList())
-                        try { handler(session); }
-                        catch (Exception ex) { logger.LogDebug(ex, "Chat close observer failed."); }
+                        try
+                        {
+                            handler(session);
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogDebug(ex, "Chat close observer failed.");
+                        }
             }
         }
     }
@@ -380,16 +456,32 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
     {
         Task<ManagedChatSession>[] pending;
         Guid[] ids;
-        lock (gate) { pending = initializing.Values.ToArray(); ids = sessions.Keys.ToArray(); }
+        lock (gate)
+        {
+            pending = initializing.Values.ToArray();
+            ids = sessions.Keys.ToArray();
+        }
         await shutdownLifetime.CancelAsync();
         await Task.WhenAll(ids.Select(async id =>
         {
-            try { await CloseAsync(id); }
-            catch (Exception ex) { logger.LogError(ex, "Could not close chat {ChatId}.", id); }
+            try
+            {
+                await CloseAsync(id);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Could not close chat {ChatId}.", id);
+            }
         }).Concat(pending.Select(async task =>
         {
-            try { await task; }
-            catch (Exception ex) { logger.LogDebug(ex, "Chat initialization ended during shutdown."); }
+            try
+            {
+                await task;
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Chat initialization ended during shutdown.");
+            }
         })));
     }
 

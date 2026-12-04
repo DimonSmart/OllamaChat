@@ -69,7 +69,8 @@ internal static class AgentSkillsDiscovery
                     pluginNames.Add(plugin.Name, plugin.Directory);
                     sources.Add((new SkillFileSource
                     {
-                        Directory = plugin.SkillsDirectory, Patterns = ["**/SKILL.md"]
+                        Directory = plugin.SkillsDirectory,
+                        Patterns = ["**/SKILL.md"]
                     }, AgentSkillSourceKind.Plugin, plugin.Id, plugin.Name));
                 }
             }

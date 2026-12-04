@@ -597,8 +597,7 @@ public sealed class AgenticRuntimeAgentFactory(
                     $"Tool name '{SandboxToolNames.RunShell}' is already registered for this agent.");
             }
 
-            var isApprovedCliShell = request.RuntimeResources.ExecutionPolicy is
-                { Mode: AgentExecutionMode.CliNonInteractive, AllowShell: true, AllowWrite: true };
+            var isApprovedCliShell = request.RuntimeResources.ExecutionPolicy is { Mode: AgentExecutionMode.CliNonInteractive, AllowShell: true, AllowWrite: true };
             var shellFunction = isApprovedCliShell
                 ? shellExecutor.AsAIFunction(name: SandboxToolNames.RunShell, requireApproval: false)
                 : isBackgroundAgent

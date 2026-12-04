@@ -181,7 +181,7 @@
     </DialogActions>
 </MudDialog>
 
-<AppEditDialog @bind-Visible="showEditAgentDialog" Options="editDialogOptions" Title="@(editingAgent?.Id == Guid.Empty ? "Create New Agent Template" : "Edit Agent Template")" OnCancel="CancelEdit" OnSave="SaveAgent">
+<AppEditDialog @bind-Visible="showEditAgentDialog" Options="editDialogOptions" Title="@(editingAgent.Id == Guid.Empty ? "Create New Agent Template" : "Edit Agent Template")" OnCancel="CancelEdit" OnSave="SaveAgent">
         <MudForm @ref="editAgentForm" Model="@editingAgent">
             <MudExpansionPanels MultiExpansion="true" Dense="true" Outlined="true" Elevation="0">
                 <MudExpansionPanel Text="General" Expanded="true" KeepContentAlive="true">
