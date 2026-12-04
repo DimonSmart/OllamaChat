@@ -4,8 +4,18 @@
 @inject ISnackbar Snackbar
 
 <AppPage Title="Compaction Profiles">
-    <AppCrudToolbar AddText="Add Profile" OnAdd="Create" SearchTextChanged="Search" SearchPlaceholder="Search profiles..." />
-    <MudDataGrid T="CompactionProfile" Items="filteredProfiles" Dense="true" Hover="true" Bordered="true">
+    <AppCrudToolbar AddText="Add Profile" OnAdd="Create" SearchText="@searchText" SearchTextChanged="Search" SearchPlaceholder="Search profiles..." />
+    @if (loading)
+    {
+        <AppLoadingState Message="Loading compaction profiles..." />
+    }
+    else if (loadError is not null)
+    {
+        <AppErrorState Message="@loadError" OnRetry="Load" />
+    }
+    else
+    {
+        <MudDataGrid T="CompactionProfile" Items="filteredProfiles" Dense="true" Hover="true" Bordered="true" Class="app-management-table">
             <Columns>
                 <PropertyColumn Property="x => x.Name" Title="Name" />
                 <TemplateColumn Title="Policy"><CellTemplate><MudText Typo="Typo.body2">@CompactionProfilePresentation.FormatPolicy(context.Item)</MudText></CellTemplate></TemplateColumn>
@@ -15,13 +25,14 @@
                     <MudTooltip Text="Delete profile"><MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" aria-label="Delete compaction profile" OnClick="@(() => ConfirmDelete(context.Item))" /></MudTooltip>
                 </div></CellTemplate></TemplateColumn>
             </Columns>
-            <NoRecordsContent><MudText Class="pa-3">No compaction profiles yet.</MudText></NoRecordsContent>
-    </MudDataGrid>
+            <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(profiles.Count > 0 && !string.IsNullOrWhiteSpace(searchText) ? "No matching profiles." : "No compaction profiles yet.")</MudText></NoRecordsContent>
+        <PagerContent><MudDataGridPager T="CompactionProfile" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
+</MudDataGrid>
+    }
 </AppPage>
 
-<MudDialog @bind-Visible="editing" Options="editOptions">
-    <TitleContent><MudText Typo="Typo.h6">@(isNew ? "Create Compaction Profile" : "Edit Compaction Profile")</MudText></TitleContent>
-    <DialogContent>
+<AppEditDialog @bind-Visible="editing" Options="editOptions" Title="@(isNew ? "Create Compaction Profile" : "Edit Compaction Profile")" OnCancel="Close" OnSave="Save" SaveDisabled="saving">
+
         <MudForm @ref="form" Model="model">
             <MudGrid Spacing="2">
                 <MudItem xs="12">
@@ -117,15 +128,15 @@
             }
             </MudGrid>
         </MudForm>
-    </DialogContent>
-    <DialogActions><MudButton Size="Size.Small" OnClick="Close">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="saving" OnClick="Save">Save</MudButton></DialogActions>
-</MudDialog>
+</AppEditDialog>
 
 <AppDeleteDialog @bind-Visible="deleting" Title="Delete Compaction Profile" Message="@($"Delete \"{deletingProfile?.Name}\"?")" OnConfirm="Delete" Options="deleteOptions" />
 
 <MudDialog @bind-Visible="confirmingContextWindowSwitch" Options="contextWindowSwitchOptions"><TitleContent><MudText Typo="Typo.h6">Switch to context-window policy?</MudText></TitleContent><DialogContent><MudText>The configured custom pipeline will be removed.</MudText><MudText>This action cannot be undone after saving.</MudText></DialogContent><DialogActions><MudButton Size="Size.Small" OnClick="CancelContextWindowSwitch">Cancel</MudButton><MudButton Color="Color.Error" Size="Size.Small" OnClick="ConfirmContextWindowSwitch">Switch policy</MudButton></DialogActions></MudDialog>
 
 @code {
+    private bool loading = true;
+    private string? loadError;
     private List<CompactionProfile> profiles = [], filteredProfiles = [];
     private readonly CompactionProfileEditorState editorState = new();
     private CompactionProfile model = new();
@@ -137,8 +148,16 @@
     private readonly DialogOptions contextWindowSwitchOptions = new() { CloseButton = true, CloseOnEscapeKey = true, MaxWidth = MaxWidth.ExtraSmall };
 
     protected override async Task OnInitializedAsync() => await Load();
-    private async Task Load() { profiles = (await CompactionProfileService.GetAllAsync()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList(); filteredProfiles = profiles.ToList(); }
-    private void Search(string value) => filteredProfiles = string.IsNullOrWhiteSpace(value) ? profiles.ToList() : profiles.Where(x => x.Name.Contains(value, StringComparison.OrdinalIgnoreCase) || CompactionProfilePresentation.FormatPolicy(x).Contains(value, StringComparison.OrdinalIgnoreCase)).ToList();
+    private async Task Load()
+    {
+        loading = true;
+        loadError = null;
+        try { profiles = (await CompactionProfileService.GetAllAsync()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList(); Search(searchText); }
+        catch (Exception ex) { loadError = $"Failed to load compaction profiles: {ex.Message}"; }
+        finally { loading = false; }
+    }
+    private string searchText = string.Empty;
+    private void Search(string value) { searchText = value; filteredProfiles = string.IsNullOrWhiteSpace(value) ? profiles.ToList() : profiles.Where(x => x.Name.Contains(value, StringComparison.OrdinalIgnoreCase) || CompactionProfilePresentation.FormatPolicy(x).Contains(value, StringComparison.OrdinalIgnoreCase)).ToList(); }
     private void Create() { model = new CompactionProfile(); editorState.Initialize(model); isNew = true; editing = true; }
     private void Edit(CompactionProfile value) { model = Copy(value); editorState.Initialize(model); isNew = false; editing = true; }
     private void AddStage() => model.Stages.Add(CompactionStageDefaults.Create(CompactionStageKinds.ToolResult));

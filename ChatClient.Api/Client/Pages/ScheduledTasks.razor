@@ -48,14 +48,11 @@
     }
     @if (loading)
     {
-        <MudStack Justify="Justify.Center" Class="my-4">
-            <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-        </MudStack>
+        <AppLoadingState Message="Loading scheduled tasks..." />
     }
-    else
+    else if (storageError is null)
     {
-        <MudDataGrid T="ScheduledTaskView" Items="@filtered" ReadOnly="true" Bordered="true" Hover="true"
-                     Striped="true" Dense="true" FixedHeader="true">
+        <MudDataGrid T="ScheduledTaskView" Items="@filtered" ReadOnly="true" Bordered="true" Hover="true" Dense="true" FixedHeader="true" Class="app-management-table">
             <Columns>
                 <TemplateColumn Title="Name" SortBy="x => x.Definition.Name">
                     <CellTemplate>
@@ -150,14 +147,12 @@
                 </TemplateColumn>
             </Columns>
             <PagerContent><MudDataGridPager T="ScheduledTaskView" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
-            <NoRecordsContent><MudText Class="pa-3">No scheduled tasks yet.</MudText></NoRecordsContent>
+            <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(timers.Count > 0 && !string.IsNullOrWhiteSpace(searchText) ? "No matching scheduled tasks." : "No scheduled tasks yet.")</MudText></NoRecordsContent>
         </MudDataGrid>
     }
 </AppPage>
 
-<MudDialog @bind-Visible="showEditor" Options="editOptions">
-    <TitleContent><MudText Typo="Typo.h6">@(creating ? "Create Timer" : "Edit Timer")</MudText></TitleContent>
-    <DialogContent>
+<AppEditDialog @bind-Visible="showEditor" Options="editOptions" Title="@(creating ? "Create Timer" : "Edit Timer")" OnCancel="CancelEdit" OnSave="SaveAsync" SaveDisabled="@(busy || previewBusy || previewError is not null)">
         <MudStack Spacing="2">
             @if (!string.IsNullOrEmpty(editorError))
             {
@@ -308,14 +303,7 @@
                 }
             }
         </MudStack>
-    </DialogContent>
-    <DialogActions>
-        <MudButton Size="Size.Small" OnClick="CancelEdit">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-                   Disabled="@(busy || previewBusy || previewError is not null)"
-                   OnClick="SaveAsync">Save</MudButton>
-    </DialogActions>
-</MudDialog>
+    </AppEditDialog>
 
 <MudDialog @bind-Visible="showRunDialog" Options="editOptions">
     <TitleContent><MudText Typo="Typo.h6">Manual Agent Execution</MudText></TitleContent>

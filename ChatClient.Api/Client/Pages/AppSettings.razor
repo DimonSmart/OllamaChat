@@ -8,25 +8,23 @@
 @using System.Text.Json
 @inject IUserSettingsService UserSettingsService
 @inject IVoiceInputService VoiceInputService
-@inject IOllamaClientService OllamaService
 @inject ISnackbar Snackbar
 @inject ILogger<AppSettings> Logger
-
-<OllamaCheck>
     <AppPage Title="Application Settings" Layout="AppPageLayout.Form">
         @if (_loading)
         {
-            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Small" />
-                <MudText>Loading settings...</MudText>
-            </MudStack>
+            <AppLoadingState Message="Loading settings..." />
+        }
+        else if (_loadError is not null)
+        {
+            <AppErrorState Message="@_loadError" OnRetry="LoadSettings" />
         }
         else
         {
             <MudForm @ref="_form" Model="@_settings" Class="app-form">
                 <AppSection Title="General">
                     <MudText Typo="Typo.body2">Default chat model</MudText>
-                    <ServerModelPicker Value="_defaultModel" ValueChanged="OnDefaultModelChanged" ShowClearButton="true" />
+                    <ServerModelPicker Value="_defaultModel" ValueChanged="OnDefaultModelChanged" ShowClearButton="true" UseDefaultsWhenUnset="false" DeferModelDiscovery="true" />
                     <MudGrid Spacing="2">
                         <MudItem xs="12" sm="6" md="4"><MudSelect Class="app-bounded-select" T="AppChatHistoryMode" Label="History processing" @bind-Value="_settings.ChatHistoryMode" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
                             <MudSelectItem Value="@AppChatHistoryMode.None">None</MudSelectItem>
@@ -86,7 +84,7 @@
 
                 <AppSection Title="Retrieval">
                     <MudText Typo="Typo.body2">Default embedding model for new Knowledge Stores</MudText>
-                    <ServerModelPicker Value="_embeddingModel" ValueChanged="OnEmbeddingModelChanged" ShowClearButton="true" />
+                    <ServerModelPicker Value="_embeddingModel" ValueChanged="OnEmbeddingModelChanged" ShowClearButton="true" UseDefaultsWhenUnset="false" DeferModelDiscovery="true" />
                     <MudGrid Spacing="2">
                         <MudItem xs="12" sm="6" md="4"><MudNumericField Class="app-numeric-field app-numeric-field--wide" T="double" @bind-Value="_settings.Embedding.RagMinRelevanceScore" Label="Default RAG minimum relevance score" HelperText="Used when no RAG Provider profile is selected." Min="-1" Max="1" Step="0.01" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
                     </MudGrid>
@@ -100,7 +98,7 @@
                     <MudSwitch T="bool" @bind-Value="_settings.SavedChats.AutoSaveEnabled" Color="Color.Primary" Label="Automatically save completed chats" />
                     <MudTextField T="string" Label="Saved Chats root" @bind-Value="_settings.SavedChats.StorageRoot" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
                     <MudText Typo="Typo.body2">Automatic title model</MudText>
-                    <ServerModelPicker Value="_savedChatsTitleModel" ValueChanged="OnSavedChatsTitleModelChanged" ShowClearButton="true" />
+                    <ServerModelPicker Value="_savedChatsTitleModel" ValueChanged="OnSavedChatsTitleModelChanged" ShowClearButton="true" UseDefaultsWhenUnset="false" DeferModelDiscovery="true" />
                     <MudTextField T="string" Label="Automatic title prompt" @bind-Value="_settings.SavedChats.TitleGeneration.Prompt" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
                     <MudText Typo="Typo.caption">Reserved for automatic title generation; the current version uses the first user message.</MudText>
                 </AppSection>
@@ -112,7 +110,7 @@
             </MudForm>
         }
     </AppPage>
-</OllamaCheck>
+
 
 @code {
     private UserSettings _settings = new();
@@ -137,6 +135,7 @@
     ];
     private string _voiceInputActivityMessage = string.Empty;
     private bool _loading = true;
+    private string? _loadError;
     private MudForm? _form;
 
     protected override async Task OnInitializedAsync()
@@ -176,6 +175,8 @@
 
     private async Task LoadSettings()
     {
+        _loading = true;
+        _loadError = null;
         try
         {
             _settings = await UserSettingsService.GetSettingsAsync();
@@ -189,8 +190,9 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error loading settings");
-            Snackbar.Add("Failed to load settings.", Severity.Error);
+            _loadError = "Failed to load settings.";
         }
+        finally { _loading = false; }
     }
 
     private async Task SaveSettingsFromButton()
@@ -202,17 +204,6 @@
     {
         try
         {
-            if (_settings.Embedding.Model.ServerId is { } serverId && !string.IsNullOrWhiteSpace(_settings.Embedding.Model.ModelName))
-            {
-                var models = await OllamaService.GetModelsAsync(serverId);
-                var exists = models.Any(m => m.Name.Equals(_settings.Embedding.Model.ModelName, StringComparison.OrdinalIgnoreCase));
-                if (!exists)
-                {
-                    Snackbar.Add($"Embedding model '{_settings.Embedding.Model.ModelName}' not found.", Severity.Error);
-                    return false;
-                }
-            }
-
             await UserSettingsService.SaveSettingsAsync(_settings);
             Snackbar.Add("Application settings saved successfully", Severity.Success);
             return true;

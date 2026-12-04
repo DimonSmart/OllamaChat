@@ -1,0 +1,65 @@
+<MudDialog Visible="Visible" VisibleChanged="HandleVisibilityChanged" Options="@EffectiveOptions">
+    <TitleContent><MudText Typo="Typo.h6">@Title</MudText></TitleContent>
+    <DialogContent>
+        @ChildContent
+    </DialogContent>
+    <DialogActions>
+        <MudButton Size="Size.Small" Disabled="@busy" OnClick="CancelAsync">Cancel</MudButton>
+        @if (OnSecondary.HasDelegate)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small"
+                       Disabled="@(busy || SecondaryDisabled)" OnClick="RunSecondaryAsync">@SecondaryText</MudButton>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                   Disabled="@(busy || SaveDisabled)" OnClick="SaveAsync">
+            @if (busy)
+            {
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Inherit" Class="me-2" />
+            }
+            @SaveText
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public bool SaveDisabled { get; set; }
+    [Parameter] public string SaveText { get; set; } = "Save";
+    [Parameter] public EventCallback OnSecondary { get; set; }
+    [Parameter] public string SecondaryText { get; set; } = string.Empty;
+    [Parameter] public bool SecondaryDisabled { get; set; }
+    [Parameter] public DialogOptions Options { get; set; } = new()
+    {
+        CloseButton = true, CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true
+    };
+
+    private bool busy;
+    private DialogOptions EffectiveOptions => Options with
+    {
+        CloseButton = !busy && (Options.CloseButton ?? true),
+        CloseOnEscapeKey = !busy,
+        BackdropClick = !busy && (Options.BackdropClick ?? true)
+    };
+
+    private Task HandleVisibilityChanged(bool visible) =>
+        busy && !visible ? Task.CompletedTask : VisibleChanged.InvokeAsync(visible);
+
+    private Task CancelAsync() => busy ? Task.CompletedTask :
+        OnCancel.HasDelegate ? OnCancel.InvokeAsync() : VisibleChanged.InvokeAsync(false);
+
+    private Task SaveAsync() => RunAsync(OnSave, SaveDisabled);
+    private Task RunSecondaryAsync() => RunAsync(OnSecondary, SecondaryDisabled);
+
+    private async Task RunAsync(EventCallback action, bool disabled)
+    {
+        if (busy || disabled) return;
+        busy = true;
+        try { await action.InvokeAsync(); }
+        finally { busy = false; }
+    }
+}

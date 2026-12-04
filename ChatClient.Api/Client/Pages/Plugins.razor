@@ -10,7 +10,17 @@
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Register">Connect plugin</MudButton>
     </MudStack>
     <MudText Typo="Typo.caption" Class="mb-3">Plugins are loaded from their original directories. Removing a registration never deletes plugin files.</MudText>
-    <MudDataGrid T="LocalMarkdownPluginInspection" Items="plugins" Dense="true" Hover="true" Bordered="true">
+    @if (loading)
+    {
+        <AppLoadingState Message="Loading plugins..." />
+    }
+    else if (loadError is not null)
+    {
+        <AppErrorState Message="@loadError" OnRetry="Load" />
+    }
+    else
+    {
+        <MudDataGrid T="LocalMarkdownPluginInspection" Items="plugins" Dense="true" Hover="true" Bordered="true" Class="app-management-table">
         <Columns>
             <TemplateColumn Title="Plugin">
                 <CellTemplate>
@@ -45,11 +55,15 @@
                 </CellTemplate>
             </TemplateColumn>
         </Columns>
-        <NoRecordsContent><MudText Class="pa-3">No plugins registered.</MudText></NoRecordsContent>
-    </MudDataGrid>
+        <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">No plugins registered.</MudText></NoRecordsContent>
+        <PagerContent><MudDataGridPager T="LocalMarkdownPluginInspection" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
+</MudDataGrid>
+    }
 </AppPage>
 
 @code {
+    private bool loading = true;
+    private string? loadError;
     private string directory = string.Empty;
     private List<LocalMarkdownPluginInspection> plugins = [];
 
@@ -57,11 +71,15 @@
 
     private async Task Load()
     {
-        plugins = (await PluginService.GetAllAsync())
+        loading = true;
+        loadError = null;
+        try { plugins = (await PluginService.GetAllAsync())
             .Select(PluginService.Inspect)
             .OrderBy(x => x.Name)
             .ThenBy(x => x.Directory)
-            .ToList();
+            .ToList(); }
+        catch (Exception ex) { loadError = $"Failed to load plugins: {ex.Message}"; }
+        finally { loading = false; }
     }
 
     private async Task Register()

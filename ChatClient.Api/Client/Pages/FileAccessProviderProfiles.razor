@@ -6,7 +6,17 @@
 
 <AppPage Title="File Access Provider Profiles">
     <AppCrudToolbar AddText="Add File Access Profile" OnAdd="Create" />
-    <MudDataGrid T="FileAccessProviderProfile" Items="profiles" Dense="true" Hover="true" Bordered="true">
+    @if (loading)
+    {
+        <AppLoadingState Message="Loading file access provider profiles..." />
+    }
+    else if (loadError is not null)
+    {
+        <AppErrorState Message="@loadError" OnRetry="Load" />
+    }
+    else
+    {
+        <MudDataGrid T="FileAccessProviderProfile" Items="profiles" Dense="true" Hover="true" Bordered="true" Class="app-management-table">
             <Columns>
                 <PropertyColumn Property="x => x.Name" Title="Name" />
                 <PropertyColumn Property="x => x.AccessMode" Title="Access" />
@@ -14,13 +24,14 @@
                 <TemplateColumn Title="Write approval"><CellTemplate>@(context.Item.AccessMode == FileAccessMode.ReadOnly ? "—" : context.Item.RequireWriteApproval ? "Required" : "Not required")</CellTemplate></TemplateColumn>
                 <TemplateColumn Title="Actions"><CellTemplate><div class="app-table-actions"><MudTooltip Text="Edit profile"><MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit profile" OnClick="@(() => Edit(context.Item))" /></MudTooltip><MudTooltip Text="Delete profile"><MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" aria-label="Delete profile" OnClick="@(() => ConfirmDelete(context.Item))" /></MudTooltip></div></CellTemplate></TemplateColumn>
         </Columns>
-        <NoRecordsContent><MudText Class="pa-3">No file access provider profiles yet.</MudText></NoRecordsContent>
-    </MudDataGrid>
+        <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">No file access provider profiles yet.</MudText></NoRecordsContent>
+        <PagerContent><MudDataGridPager T="FileAccessProviderProfile" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
+</MudDataGrid>
+    }
 </AppPage>
 
-<MudDialog @bind-Visible="editing" Options="dialogOptions">
-    <TitleContent><MudText Typo="Typo.h6">@(isNew ? "Create File Access Provider Profile" : "Edit File Access Provider Profile")</MudText></TitleContent>
-    <DialogContent>
+<AppEditDialog @bind-Visible="editing" Options="dialogOptions" Title="@(isNew ? "Create File Access Provider Profile" : "Edit File Access Provider Profile")" OnCancel="Close" OnSave="Save">
+
         <MudGrid Spacing="2">
             <MudItem xs="12"><MudTextField @bind-Value="model.Name" Label="Name" Required="true" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="12"><MudTextField @bind-Value="model.Instructions" Label="Instructions" Lines="6" Margin="Margin.Dense" HelperText="Leave empty to use Microsoft Agent Framework defaults." /></MudItem>
@@ -28,13 +39,13 @@
             <MudItem xs="12" sm="6" md="4"><MudCheckBox @bind-Value="model.RequireReadApproval" Label="Require approval for reads" /></MudItem>
             <MudItem xs="12" sm="6" md="4"><MudCheckBox @bind-Value="model.RequireWriteApproval" Label="Require approval for writes" Disabled="@(model.AccessMode == FileAccessMode.ReadOnly)" /></MudItem>
         </MudGrid>
-    </DialogContent>
-    <DialogActions><MudButton Size="Size.Small" OnClick="Close">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="Save">Save</MudButton></DialogActions>
-</MudDialog>
+</AppEditDialog>
 
 <AppDeleteDialog @bind-Visible="deleting" Title="Delete File Access Provider Profile" Message="@($"Delete \"{profileToDelete?.Name}\"?")" OnConfirm="DeleteConfirmed" />
 
 @code {
+    private bool loading = true;
+    private string? loadError;
     private List<FileAccessProviderProfile> profiles = [];
     private FileAccessProviderProfile model = new();
     private bool editing;
@@ -43,7 +54,14 @@
     private FileAccessProviderProfile? profileToDelete;
     private readonly DialogOptions dialogOptions = new() { CloseButton = true, CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true };
     protected override async Task OnInitializedAsync() => await Load();
-    private async Task Load() => profiles = (await FileAccessProviderProfileService.GetAllAsync()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    private async Task Load()
+    {
+        loading = true;
+        loadError = null;
+        try { profiles = (await FileAccessProviderProfileService.GetAllAsync()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList(); }
+        catch (Exception ex) { loadError = $"Failed to load file access provider profiles: {ex.Message}"; }
+        finally { loading = false; }
+    }
     private void Create() { model = new(); isNew = true; editing = true; }
     private void Edit(FileAccessProviderProfile value) { model = new() { Id = value.Id, Name = value.Name, Instructions = value.Instructions, AccessMode = value.AccessMode, RequireReadApproval = value.RequireReadApproval, RequireWriteApproval = value.RequireWriteApproval, CreatedAt = value.CreatedAt, UpdatedAt = value.UpdatedAt }; isNew = false; editing = true; }
     private async Task Save() { try { if (isNew) await FileAccessProviderProfileService.CreateAsync(model); else await FileAccessProviderProfileService.UpdateAsync(model); editing = false; await Load(); } catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); } }

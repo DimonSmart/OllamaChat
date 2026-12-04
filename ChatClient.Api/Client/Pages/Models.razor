@@ -14,8 +14,7 @@
 
     @if (_loading)
     {
-        <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-        <MudText Class="ml-2">Loading models...</MudText>
+        <AppLoadingState Message="Loading models..." />
     }
     else if (_serverModels.Count == 0)
     {
@@ -45,7 +44,7 @@
                 }
                 else
                 {
-                <MudTable Items="filteredModels" Hover="true" Striped="true" Dense="true" Class="mb-4" Elevation="2">
+                <MudTable Items="filteredModels" Hover="true" Dense="true" Class="mb-4 app-management-table" Bordered="true" Elevation="0">
                     <HeaderContent>
                         <MudTh>Model Name</MudTh>
                         <MudTh>Image Support</MudTh>
@@ -80,14 +79,15 @@
                         <MudTd DataLabel="Size">@FormatSize(context.Size)</MudTd>
                         <MudTd DataLabel="Runtime limits"><MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default" OnClick="@(() => EditLimits(server.Server, context.Name))">@LimitsSummary(server.Server.Id ?? Guid.Empty, context.Name)</MudButton></MudTd>
                     </RowTemplate>
-                </MudTable>
+                    <PagerContent><MudTablePager PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
+</MudTable>
                 }
             }
         }
     }
 
     <AppSection Title="Saved Runtime Limits">
-        <div class="d-flex align-center gap-2 mb-2">
+        <div class="d-flex flex-wrap align-center gap-2 mb-2">
             <MudText Typo="Typo.body2" Class="mud-text-secondary">Limits remain available for models that are temporarily unavailable from their server.</MudText>
             <MudSpacer />
             <MudNumericField Class="app-numeric-field app-numeric-field--wide" T="int" @bind-Value="_defaultContextWindowTokens" Label="Fallback context window" Min="1" Adornment="Adornment.End" AdornmentText="tokens" Margin="Margin.Dense" />
@@ -95,7 +95,7 @@
             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default" OnClick="FillKnownLimits">Fill model limits</MudButton>
         </div>
         <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Uncatalogued models use the fallback context window. Maximum output remains unset when the catalog does not define a hard output limit.</MudText>
-        <MudDataGrid T="ModelRuntimeLimits" Items="runtimeLimits" Dense="true" Hover="true" Bordered="true">
+        <MudDataGrid T="ModelRuntimeLimits" Items="runtimeLimits" Dense="true" Hover="true" Bordered="true" Class="app-management-table">
             <Columns>
                 <TemplateColumn Title="Server"><CellTemplate>@ServerName(context.Item.ServerId)</CellTemplate></TemplateColumn>
                 <PropertyColumn Property="x => x.ModelName" Title="Model" />
@@ -103,25 +103,22 @@
                 <TemplateColumn Title="Maximum output"><CellTemplate>@(context.Item.MaxOutputTokens?.ToString("N0") ?? "—")</CellTemplate></TemplateColumn>
                 <TemplateColumn Title="Actions"><CellTemplate><div class="app-table-actions"><MudTooltip Text="Edit runtime limits"><MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit runtime limits" OnClick="@(() => EditLimits(context.Item))" /></MudTooltip><MudTooltip Text="Remove runtime limits"><MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" aria-label="Remove runtime limits" OnClick="@(() => ConfirmDeleteLimits(context.Item))" /></MudTooltip></div></CellTemplate></TemplateColumn>
             </Columns>
-            <NoRecordsContent><MudText Class="pa-3">No runtime limits saved.</MudText></NoRecordsContent>
-        </MudDataGrid>
+            <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">No runtime limits saved.</MudText></NoRecordsContent>
+            <PagerContent><MudDataGridPager T="ModelRuntimeLimits" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
+</MudDataGrid>
     </AppSection>
 </AppPage>
 
-<MudDialog @bind-Visible="editingLimits" Options="limitsDialogOptions">
-    <TitleContent><MudText Typo="Typo.h6">Runtime Limits</MudText></TitleContent>
-    <DialogContent>
+<AppEditDialog @bind-Visible="editingLimits" Options="limitsDialogOptions" Title="Runtime Limits" OnCancel="CloseLimits" OnSave="SaveLimits">
         <MudText Typo="Typo.body2" Class="mb-2">@ServerName(limitsModel.ServerId) / @limitsModel.ModelName</MudText>
         <MudGrid Spacing="2">
             <MudItem xs="12" sm="6"><MudNumericField Class="app-numeric-field" T="int" @bind-Value="limitsModel.ContextWindowTokens" Label="Context window tokens" Required="true" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="12" sm="6"><MudNumericField Class="app-numeric-field" T="int?" @bind-Value="limitsModel.MaxOutputTokens" Label="Maximum output tokens" Margin="Margin.Dense" /></MudItem>
             @if (!ValidLimits()) { <MudItem xs="12"><MudText Color="Color.Error" Typo="Typo.caption">Context window must be positive. Maximum output is optional; when set, it must be positive and no greater than the context window.</MudText></MudItem> }
         </MudGrid>
-    </DialogContent>
-    <DialogActions><MudButton Size="Size.Small" OnClick="CloseLimits">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="SaveLimits">Save</MudButton></DialogActions>
-</MudDialog>
+    </AppEditDialog>
 
-<MudDialog @bind-Visible="deletingLimits" Options="deleteDialogOptions"><TitleContent><MudText Typo="Typo.h6">Remove Runtime Limits</MudText></TitleContent><DialogContent><MudText>Remove limits for "@limitsToDelete?.ModelName"?</MudText></DialogContent><DialogActions><MudButton Size="Size.Small" OnClick="CloseDeleteLimits">Cancel</MudButton><MudButton Color="Color.Error" Size="Size.Small" OnClick="DeleteLimits">Remove</MudButton></DialogActions></MudDialog>
+<AppDeleteDialog @bind-Visible="deletingLimits" Title="Remove Runtime Limits" Message="@($"Remove limits for \"{limitsToDelete?.ModelName}\"?")" ConfirmText="Remove" OnCancel="CloseDeleteLimits" OnConfirm="DeleteLimits" Options="deleteDialogOptions" />
 
 @code {
     private List<ServerModels> _serverModels = [];

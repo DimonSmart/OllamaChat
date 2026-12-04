@@ -16,11 +16,15 @@
     <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search chats" Placeholder="Search chats" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Disabled="@IsOpeningChat" />
     @if (_loading)
     {
-        <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+        <AppLoadingState Message="Loading saved chats..." />
+    }
+    else if (_loadError is not null)
+    {
+        <AppErrorState Message="@_loadError" OnRetry="ReloadAsync" />
     }
     else if (FilteredChats.Count == 0)
     {
-        <MudText Typo="Typo.body2">No saved chats.</MudText>
+        <MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(_chats.Count > 0 ? "No matching saved chats." : "No saved chats.")</MudText>
     }
     else
     {
@@ -69,6 +73,7 @@
     private List<SavedChatSummary> _chats = [];
     private string _search = string.Empty;
     private bool _loading = true;
+    private string? _loadError;
     private SavedChatSummary? _renaming;
     private SavedChatSummary? _chatToDelete;
     private string _renameTitle = string.Empty;
@@ -89,8 +94,9 @@
     private async Task ReloadAsync()
     {
         _loading = true;
+        _loadError = null;
         try { _chats = (await SavedChatService.GetAllAsync()).ToList(); }
-        catch { Snackbar.Add("Could not load saved chats.", Severity.Error); }
+        catch { _loadError = "Could not load saved chats."; }
         finally { _loading = false; }
     }
 

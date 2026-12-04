@@ -14,8 +14,7 @@
 @inject IMcpUserInteractionService McpUserInteractionService
 @implements IDisposable
 
-<PageTitle>MCP Playground</PageTitle>
-<MudText Class="page-header">MCP Playground</MudText>
+<AppPage Title="MCP Playground" Layout="AppPageLayout.Form">
 
 <MudStack Spacing="0" Class="app-compact-form">
     <MudSelect Label="Server" T="string" Value="@selectedServer" ValueChanged="OnServerChanged" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
@@ -102,7 +101,7 @@
     }
 
     <div class="app-compact-actions">
-        <MudButton Variant="Variant.Filled" OnClick="Call" Size="Size.Small" Disabled="@(string.IsNullOrEmpty(selectedServer) || string.IsNullOrEmpty(selectedFunction))">Go</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Call" Size="Size.Small" Disabled="@(string.IsNullOrEmpty(selectedServer) || string.IsNullOrEmpty(selectedFunction))">Go</MudButton>
     </div>
 
     <MudSwitch @bind-Value="showRaw" 
@@ -117,6 +116,7 @@
         </MudPaper>
     }
 </MudStack>
+</AppPage>
 
 @code {
     private readonly List<string> servers = [];

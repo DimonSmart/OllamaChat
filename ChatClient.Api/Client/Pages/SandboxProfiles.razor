@@ -9,7 +9,17 @@
 
 <AppPage Title="Sandbox Profiles">
     <AppCrudToolbar AddText="Add Sandbox Profile" OnAdd="Create" />
-    <MudDataGrid T="SandboxProfileRow" Items="profiles" Dense="true" Hover="true" Bordered="true">
+    @if (loading)
+    {
+        <AppLoadingState Message="Loading sandbox profiles..." />
+    }
+    else if (loadError is not null)
+    {
+        <AppErrorState Message="@loadError" OnRetry="Load" />
+    }
+    else
+    {
+        <MudDataGrid T="SandboxProfileRow" Items="profiles" Dense="true" Hover="true" Bordered="true" Class="app-management-table">
             <Columns>
                 <PropertyColumn Property="x => x.Profile.Name" Title="Name" />
                 <PropertyColumn Property="x => x.Profile.ProviderType" Title="Type" />
@@ -22,13 +32,14 @@
                     </CellTemplate>
                 </TemplateColumn>
         </Columns>
-        <NoRecordsContent><MudText Class="pa-3">No sandbox profiles yet.</MudText></NoRecordsContent>
-    </MudDataGrid>
+        <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">No sandbox profiles yet.</MudText></NoRecordsContent>
+        <PagerContent><MudDataGridPager T="SandboxProfileRow" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
+</MudDataGrid>
+    }
 </AppPage>
 
-<MudDialog @bind-Visible="editing" Options="dialogOptions">
-    <TitleContent><MudText Typo="Typo.h6">@(isNew ? "Create Sandbox Profile" : "Edit Sandbox Profile")</MudText></TitleContent>
-    <DialogContent>
+<AppEditDialog @bind-Visible="editing" Options="dialogOptions" Title="@(isNew ? "Create Sandbox Profile" : "Edit Sandbox Profile")" OnCancel="Close" OnSave="Save">
+
         <MudGrid Spacing="2">
         <MudItem xs="12"><MudTextField @bind-Value="model.Name" Label="Name" Required="true" Margin="Margin.Dense" /></MudItem>
         <MudItem xs="12" sm="6" md="4"><MudSelect T="string" Value="model.ProviderType" ValueChanged="OnProviderChanged" Label="Sandbox type" Margin="Margin.Dense">
@@ -39,13 +50,13 @@
         </MudSelect></MudItem>
         <MudItem xs="12"><MudTextField @bind-Value="model.Configuration" Label="YAML configuration" Lines="12" Margin="Margin.Dense" Immediate="true" HelperText="Provider-specific sandbox configuration in YAML." /></MudItem>
         </MudGrid>
-    </DialogContent>
-    <DialogActions><MudButton Size="Size.Small" OnClick="Close">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="Save">Save</MudButton></DialogActions>
-</MudDialog>
+</AppEditDialog>
 
 <AppDeleteDialog @bind-Visible="deleting" Title="Delete Sandbox Profile" Message="@($"Delete \"{profileToDelete?.Name}\"?")" OnConfirm="DeleteConfirmed" />
 
 @code {
+    private bool loading = true;
+    private string? loadError;
     private sealed record SandboxProfileRow(SandboxProfile Profile, string Image, string Limits, string Network);
 
     private List<SandboxProfileRow> profiles = [];
@@ -65,10 +76,14 @@
 
     private async Task Load()
     {
-        profiles = (await SandboxProfileService.GetAllAsync())
+        loading = true;
+        loadError = null;
+        try { profiles = (await SandboxProfileService.GetAllAsync())
             .OrderBy(profile => profile.Name, StringComparer.OrdinalIgnoreCase)
             .Select(ToRow)
-            .ToList();
+            .ToList(); }
+        catch (Exception ex) { loadError = $"Failed to load sandbox profiles: {ex.Message}"; }
+        finally { loading = false; }
     }
 
     private SandboxProfileRow ToRow(SandboxProfile profile)

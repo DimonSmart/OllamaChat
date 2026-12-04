@@ -41,7 +41,7 @@
         @if (!IsOnChatPage())
         {
             <div class="ml-2 application-toolbar__model-picker">
-                <ServerModelPicker Value="pickerModel" ValueChanged="OnModelChanged" Presentation="ServerModelPickerPresentation.Toolbar" />
+                <ServerModelPicker Value="pickerModel" ValueChanged="OnModelChanged" Presentation="ServerModelPickerPresentation.Toolbar" DeferModelDiscovery="true" UseDefaultsWhenUnset="false" />
             </div>
         }
         <MudSpacer />
