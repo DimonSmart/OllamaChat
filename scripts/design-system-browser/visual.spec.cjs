@@ -698,12 +698,31 @@ if (verify) {
         await expect(rows).toHaveCount(5);
         await rename(selectedRow(), 'Nested reviewer');
         const nested = findRow('Nested reviewer');
-        const geometry = await rows.evaluateAll(items => items.map(item => ({
-          height: item.getBoundingClientRect().height,
-          indent: parseFloat(getComputedStyle(item).paddingLeft),
-          overflow: getComputedStyle(item.querySelector('.open-chat-title')).textOverflow
-        })));
-        expect(geometry.map(item => item.indent)).toEqual([0, 14, 28, 14, 0]);
+        const geometry = await rows.evaluateAll(items => {
+          const ancestors = [];
+          return items.map(item => {
+            const title = item.querySelector('.open-chat-title');
+            const indent = parseFloat(getComputedStyle(item).paddingLeft);
+            while (ancestors.length && ancestors.at(-1).indent >= indent) ancestors.pop();
+            const parent = ancestors.at(-1)?.title ?? null;
+            const name = title.textContent.trim();
+            ancestors.push({ title: name, indent });
+            return {
+              title: name, parent, indent,
+              height: item.getBoundingClientRect().height,
+              overflow: getComputedStyle(title).textOverflow
+            };
+          });
+        });
+        expect(geometry.map(({ title, parent, indent }) => ({ title, parent, indent })))
+          .toEqual(expect.arrayContaining([
+            { title: firstTitle, parent: null, indent: 0 },
+            { title: 'Independent root', parent: null, indent: 0 },
+            { title: 'Research child', parent: firstTitle, indent: 14 },
+            { title: 'Second child', parent: firstTitle, indent: 14 },
+            { title: 'Nested reviewer', parent: 'Research child', indent: 28 }
+          ]));
+        expect(geometry).toHaveLength(5);
         for (const item of geometry) {
           expect(item.height).toBeCloseTo(28, 0);
           expect(item.overflow).toBe('ellipsis');
