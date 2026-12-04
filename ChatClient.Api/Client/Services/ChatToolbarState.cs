@@ -45,7 +45,8 @@ public sealed class ChatToolbarState
 
     public void Clear(object? owner = null)
     {
-        if (owner is not null && !ReferenceEquals(this.owner, owner)) return;
+        if (owner is not null && !ReferenceEquals(this.owner, owner))
+            return;
         this.owner = null;
         IsAvailable = false;
         HasSessionState = false;

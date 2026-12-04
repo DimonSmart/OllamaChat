@@ -113,7 +113,7 @@
         </MudForm>
 </AppEditDialog>
 
-<AppEditDialog @bind-Visible="showEditServerDialog" Options="editDialogOptions" Title="@(editingServer?.Id == null ? "Create New Server" : "Edit Server")" OnCancel="CancelEdit" OnSave="SaveServer">
+<AppEditDialog @bind-Visible="showEditServerDialog" Options="editDialogOptions" Title="@(editingServer.Id == null ? "Create New Server" : "Edit Server")" OnCancel="CancelEdit" OnSave="SaveServer">
         <MudForm @ref="editServerForm" Model="@editingServer">
             <MudGrid Spacing="2">
             <MudItem xs="12"><MudTextField @bind-Value="editingServer.Name"

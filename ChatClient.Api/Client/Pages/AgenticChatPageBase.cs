@@ -115,7 +115,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         SelectedSession = ChatSelection.Current;
         chatStarted = SelectedSession?.Runtime.HasActiveSession == true;
         isLLMAnswering = SelectedSession?.Runtime.IsAnswering == true;
-        if (SelectedSession is not { } session) return;
+        if (SelectedSession is not { } session)
+            return;
 
         observerLifetime = new CancellationTokenSource();
         _messageAddedHandler = message =>
@@ -132,7 +133,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         };
         _sessionStateChangedHandler = () => _ = InvokeAsync(() =>
         {
-            if (ReferenceEquals(SelectedSession, session) && !disposed) StateHasChanged();
+            if (ReferenceEquals(SelectedSession, session) && !disposed)
+                StateHasChanged();
         });
         session.View.AnsweringStateChanged += OnAnsweringStateChanged;
         session.View.MessageAdded += _messageAddedHandler;
@@ -140,19 +142,28 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         session.View.SessionStateChanged += _sessionStateChangedHandler;
         session.Runtime.PersistenceFailed += OnPersistenceFailed;
         session.Elicitation.Changed += OnElicitationChanged;
-        if (session.Elicitation.Pending.Count != 0) OnElicitationChanged();
+        if (session.Elicitation.Pending.Count != 0)
+            OnElicitationChanged();
     }
 
     private async Task DispatchObserverAsync(Func<Task> callback)
     {
-        if (disposed) return;
-        try { await InvokeAsync(callback); }
-        catch (Exception ex) { Logger.LogDebug(ex, "Chat UI observer disconnected."); }
+        if (disposed)
+            return;
+        try
+        {
+            await InvokeAsync(callback);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Chat UI observer disconnected.");
+        }
     }
 
     private void OnSelectionChanged() => _ = DispatchObserverAsync(async () =>
     {
-        if (disposed || ReferenceEquals(SelectedSession, ChatSelection.Current)) return;
+        if (disposed || ReferenceEquals(SelectedSession, ChatSelection.Current))
+            return;
         AttachSelectedSession();
         await OnChatResetCoreAsync();
         StateHasChanged();
@@ -179,7 +190,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
 
     private void OnPersistenceFailed() => _ = DispatchObserverAsync(() =>
     {
-        if (!disposed) Snackbar.Add("Could not save chat. Check the saved chat storage.", Severity.Warning);
+        if (!disposed)
+            Snackbar.Add("Could not save chat. Check the saved chat storage.", Severity.Warning);
         return Task.CompletedTask;
     });
 
@@ -194,7 +206,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         if (disposed || SelectedSession is not { } session || observerLifetime is null || showingElicitation is not null)
             return;
         var pending = session.Elicitation.Pending.FirstOrDefault();
-        if (pending is null || pending.Id == deferredElicitation) return;
+        if (pending is null || pending.Id == deferredElicitation)
+            return;
         showingElicitation = pending.Id;
         using var token = CancellationTokenSource.CreateLinkedTokenSource(observerLifetime.Token, pending.CancellationToken);
         try
@@ -202,8 +215,10 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
             var response = await HandleElicitationAsync(pending.Prompt, token.Token);
             if (!token.IsCancellationRequested && ReferenceEquals(SelectedSession, session))
             {
-                if (response is not null) session.Elicitation.Respond(pending.Id, response);
-                else deferredElicitation = pending.Id;
+                if (response is not null)
+                    session.Elicitation.Respond(pending.Id, response);
+                else
+                    deferredElicitation = pending.Id;
             }
         }
         finally
@@ -251,7 +266,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         var result = await ChatManager.SendAsync(session.Id, messageData.text.Trim(), messageData.files);
         if (!disposed && result == ChatSendResult.Busy)
             Snackbar.Add("Chat is already running.", Severity.Warning);
-        if (!disposed && ReferenceEquals(SelectedSession, session)) await ScrollToBottomAsync();
+        if (!disposed && ReferenceEquals(SelectedSession, session))
+            await ScrollToBottomAsync();
     }
 
     protected async Task<bool> SteerChatMessageAsync(ManagedChatSession session, string text, Guid runId)
@@ -265,7 +281,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
                 return false;
             }
 
-            if (!disposed && ReferenceEquals(SelectedSession, session)) await ScrollToBottomAsync();
+            if (!disposed && ReferenceEquals(SelectedSession, session))
+                await ScrollToBottomAsync();
             return true;
         }
         catch (Exception ex)
@@ -324,9 +341,11 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     {
         try
         {
-            if (session.IsClosing || !ReferenceEquals(SelectedSession, session)) return;
+            if (session.IsClosing || !ReferenceEquals(SelectedSession, session))
+                return;
             await ChatManager.RespondToToolApprovalAsync(session.Id, decision);
-            if (!disposed && ReferenceEquals(SelectedSession, session)) await ScrollToBottomAsync();
+            if (!disposed && ReferenceEquals(SelectedSession, session))
+                await ScrollToBottomAsync();
         }
         catch (Exception ex)
         {
@@ -396,7 +415,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
                 return null;
             }
 
-            if (result.Data is string marker && marker == "defer") return null;
+            if (result.Data is string marker && marker == "defer")
+                return null;
             var response = result.Data as McpElicitationResponse ?? McpElicitationResponse.Cancel;
             Logger.LogInformation(
                 "Elicitation dialog completed in {Context}. Server: {ServerName}. Action: {Action}.",
@@ -416,7 +436,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Failed to render elicitation dialog in {Context}.", ElicitationLogContext);
-            if (!disposed) Snackbar.Add($"Failed to handle MCP user prompt: {ex.Message}", Severity.Warning);
+            if (!disposed)
+                Snackbar.Add($"Failed to handle MCP user prompt: {ex.Message}", Severity.Warning);
             return null;
         }
     }

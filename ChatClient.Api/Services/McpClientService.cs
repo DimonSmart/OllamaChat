@@ -116,7 +116,8 @@ public class McpClientService(
                 catch (Exception ex)
                 {
                     logger.LogError(ex, "Failed to create MCP client for server: {ServerName}", serverDescriptor.Name);
-                    if (normalizedContext.StrictDiscovery) throw;
+                    if (normalizedContext.StrictDiscovery)
+                        throw;
                 }
             }
 

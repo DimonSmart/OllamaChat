@@ -79,7 +79,8 @@ public sealed class AgenticChatViewModelService : IAgenticChatViewModelService, 
             lock (_messagesGate)
             {
                 changed = _messages.Where(m => m.IsStreaming).ToArray();
-                foreach (var message in changed) message.IsStreaming = false;
+                foreach (var message in changed)
+                    message.IsStreaming = false;
             }
         }
         Notify(AnsweringStateChanged, handler => handler(isAnswering));
@@ -116,7 +117,8 @@ public sealed class AgenticChatViewModelService : IAgenticChatViewModelService, 
         try
         {
             var sessionState = await _chatService.GetSessionStateAsync();
-            if (generation != Interlocked.Read(ref _sessionStateGeneration)) return;
+            if (generation != Interlocked.Read(ref _sessionStateGeneration))
+                return;
             SessionState = sessionState;
             Notify(SessionStateChanged, handler => handler());
         }
@@ -137,16 +139,32 @@ public sealed class AgenticChatViewModelService : IAgenticChatViewModelService, 
 
     private static void Notify<T>(T? handlers, Action<T> invoke) where T : Delegate
     {
-        if (handlers is null) return;
+        if (handlers is null)
+            return;
         foreach (T handler in handlers.GetInvocationList())
-            try { invoke(handler); } catch { /* A view observer cannot interrupt the runtime. */ }
+            try
+            {
+                invoke(handler);
+            }
+            catch
+            {
+                /* A view observer cannot interrupt the runtime. */
+            }
     }
 
     private static async Task NotifyAsync<T>(T? handlers, Func<T, Task> invoke) where T : Delegate
     {
-        if (handlers is null) return;
+        if (handlers is null)
+            return;
         foreach (T handler in handlers.GetInvocationList())
-            try { await invoke(handler); } catch { /* A disconnected view is not a runtime failure. */ }
+            try
+            {
+                await invoke(handler);
+            }
+            catch
+            {
+                /* A disconnected view is not a runtime failure. */
+            }
     }
 
     public ValueTask DisposeAsync()

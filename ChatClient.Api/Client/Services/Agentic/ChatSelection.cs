@@ -21,7 +21,8 @@ public sealed class ChatSelection
     {
         lock (gate)
         {
-            if (!ReferenceEquals(current, session)) return;
+            if (!ReferenceEquals(current, session))
+                return;
             current = manager.GetSessions().FirstOrDefault(candidate => !candidate.IsClosing);
         }
         Notify();
@@ -31,8 +32,10 @@ public sealed class ChatSelection
     {
         lock (gate)
         {
-            if (session?.IsClosing == true) return;
-            if (ReferenceEquals(current, session)) return;
+            if (session?.IsClosing == true)
+                return;
+            if (ReferenceEquals(current, session))
+                return;
             current = session;
         }
         Notify();
@@ -42,6 +45,13 @@ public sealed class ChatSelection
     {
         if (Changed is { } handlers)
             foreach (Action handler in handlers.GetInvocationList())
-                try { handler(); } catch { /* A disconnected view is not a session failure. */ }
+                try
+                {
+                    handler();
+                }
+                catch
+                {
+                    /* A disconnected view is not a session failure. */
+                }
     }
 }
