@@ -8,7 +8,8 @@ public enum ManagedChatRunStatus
     WaitingForUser,
     Completed,
     Failed,
-    Canceled
+    Canceled,
+    WaitingForDependency
 }
 
 public enum ChatRunStartStatus
@@ -134,6 +135,39 @@ public sealed partial class ChatManager
     private readonly Dictionary<Guid, ManagedChatRun> managedRuns = [];
     private readonly Queue<Guid> terminalManagedRuns = [];
     private readonly Dictionary<Guid, Dictionary<Guid, int>> waitEdges = [];
+    private readonly object stateSignalGate = new();
+    private TaskCompletionSource stateSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private void SignalRunStateChanged()
+    {
+        lock (stateSignalGate)
+        {
+            var previous = stateSignal;
+            stateSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            previous.TrySetResult();
+        }
+    }
+
+    private Task NextStateChange()
+    {
+        lock (stateSignalGate) return stateSignal.Task;
+    }
+
+    private bool IsHumanPaused(Guid chatId)
+    {
+        var visited = new HashSet<Guid>();
+        var pending = new Stack<Guid>();
+        pending.Push(chatId);
+        while (pending.TryPop(out var current))
+        {
+            if (!visited.Add(current)) continue;
+            if (GetSession(current)?.Status == OpenChatStatus.WaitingForUser) return true;
+            lock (managedRunsGate)
+                if (waitEdges.TryGetValue(current, out var targets))
+                    foreach (var target in targets.Keys) pending.Push(target);
+        }
+        return false;
+    }
 
     public ManagedChatSnapshot? GetManagedChatSnapshot(Guid chatId)
     {
@@ -242,44 +276,55 @@ public sealed partial class ChatManager
         Guid callerChatId,
         Guid runId,
         int timeoutSeconds,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool waitForCompletion = false)
     {
         var run = GetRunRequired(runId);
         EnsureNotSelf(callerChatId, run.ChatId, "wait for");
         var timeout = Math.Clamp(timeoutSeconds, 0, MaximumWaitSeconds);
         var current = SnapshotRun(run);
         if (ManagedChatRun.IsTerminal(current.Status) ||
-            current.Status == ManagedChatRunStatus.WaitingForUser ||
+            (!waitForCompletion && current.Status == ManagedChatRunStatus.WaitingForUser) ||
             timeout == 0)
             return new ManagedChatWaitResult(current, false);
 
+        var caller = GetSession(callerChatId);
         AddWaitEdge(callerChatId, run.ChatId);
-        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
-        var waitDuration = TimeSpan.FromSeconds(timeout);
+        if (caller is not null) Interlocked.Increment(ref caller.DependencyWaits);
+        SignalRunStateChanged();
+        var remaining = TimeSpan.FromSeconds(timeout);
         try
         {
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var changed = NextStateChange();
                 current = SnapshotRun(run);
                 if (ManagedChatRun.IsTerminal(current.Status) ||
-                    current.Status == ManagedChatRunStatus.WaitingForUser)
+                    (!waitForCompletion && current.Status == ManagedChatRunStatus.WaitingForUser))
                     return new ManagedChatWaitResult(current, false);
 
-                var remaining = waitDuration - System.Diagnostics.Stopwatch.GetElapsedTime(startedAt);
-                if (remaining <= TimeSpan.Zero)
+                var paused = waitForCompletion && IsHumanPaused(run.ChatId);
+                if (!paused && remaining <= TimeSpan.Zero)
                     return new ManagedChatWaitResult(current, true);
 
-                await Task.Delay(
-                    remaining < TimeSpan.FromMilliseconds(100)
-                        ? remaining
-                        : TimeSpan.FromMilliseconds(100),
-                    cancellationToken).ConfigureAwait(false);
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var next = Task.WhenAny(changed, run.Completion.Task);
+                if (paused)
+                    await next.WaitAsync(cancellationToken).ConfigureAwait(false);
+                else
+                {
+                    try { await next.WaitAsync(remaining, cancellationToken).ConfigureAwait(false); }
+                    catch (TimeoutException) { remaining = TimeSpan.Zero; }
+                    remaining -= System.Diagnostics.Stopwatch.GetElapsedTime(started);
+                }
             }
         }
         finally
         {
             RemoveWaitEdge(callerChatId, run.ChatId);
+            if (caller is not null) Interlocked.Decrement(ref caller.DependencyWaits);
+            SignalRunStateChanged();
         }
     }
 
@@ -354,9 +399,14 @@ public sealed partial class ChatManager
     private ManagedChatRunSnapshot SnapshotRun(ManagedChatRun run)
     {
         var snapshot = run.Snapshot();
-        if (snapshot.Status == ManagedChatRunStatus.Running &&
-            GetSession(run.ChatId)?.Status == OpenChatStatus.WaitingForUser)
-            return snapshot with { Status = ManagedChatRunStatus.WaitingForUser };
+        if (snapshot.Status == ManagedChatRunStatus.Running)
+        {
+            var status = GetSession(run.ChatId)?.Status;
+            if (status == OpenChatStatus.WaitingForUser)
+                return snapshot with { Status = ManagedChatRunStatus.WaitingForUser };
+            if (status == OpenChatStatus.WaitingForDependency)
+                return snapshot with { Status = ManagedChatRunStatus.WaitingForDependency };
+        }
         return snapshot;
     }
 
@@ -395,6 +445,7 @@ public sealed partial class ChatManager
         if (session.Runtime.PendingToolApproval is not null || session.Elicitation.Pending.Count != 0)
         {
             run.MarkWaiting();
+            SignalRunStateChanged();
             return;
         }
 
@@ -438,6 +489,7 @@ public sealed partial class ChatManager
         else if (!run.Complete(status, result, error))
             return;
 
+        SignalRunStateChanged();
         lock (managedRunsGate)
         {
             terminalManagedRuns.Enqueue(run.RunId);

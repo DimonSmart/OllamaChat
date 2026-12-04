@@ -219,13 +219,14 @@ public sealed class BuiltInChatManagementMcpServerTools
         });
 
     [McpServerTool(Name = "wait_for_response", UseStructuredContent = true)]
-    [Description("Waits up to the requested time for one specific run. Waiting never cancels the target run.")]
+    [Description("Waits for one specific run. Set waitForCompletion=true when coordinating another agent: wait for a terminal state, excluding human input pauses from the active timeout. Waiting never cancels the target run.")]
     public static Task<object> WaitForResponseAsync(
         ChatManager manager,
         ChatSessionIdentity identity,
         [Description("Run id returned by send_message.")] string runId,
-        [Description("Maximum seconds to block, capped at 60.")] int timeoutSeconds = 30,
-        CancellationToken cancellationToken = default) =>
+        [Description("Active wait budget in seconds, capped at 60.")] int timeoutSeconds = 30,
+        CancellationToken cancellationToken = default,
+        [Description("Wait through human input pauses until the target finishes.")] bool waitForCompletion = false) =>
         SafeAsync(async () =>
         {
             var callerId = RequireCaller(manager, identity);
@@ -233,7 +234,8 @@ public sealed class BuiltInChatManagementMcpServerTools
                 callerId,
                 ParseId(runId, "runId"),
                 timeoutSeconds,
-                cancellationToken);
+                cancellationToken,
+                waitForCompletion);
             return new
             {
                 runId = result.Run.RunId,

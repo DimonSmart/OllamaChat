@@ -43,6 +43,10 @@
                     disabled="@(Launching || row.Status == OpenChatStatus.Closing)" @onclick="() => Selection.Select(row.Session)">
                 <span class="open-chat-title">@row.Title</span>
                 <span class="@StatusClass(row.Status)">@StatusText(row.Status)</span>
+                @if (row.HiddenActionCount > 0)
+                {
+                    <span class="open-chat-status mud-warning-text" title="Chats requiring input">@row.HiddenActionCount</span>
+                }
             </button>
             <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Close chat"
                            aria-label="@($"Close {row.Title}")" Disabled="@(Launching || row.Status == OpenChatStatus.Closing)"
@@ -56,7 +60,7 @@
     [Parameter] public bool Launching { get; set; }
     [Parameter] public EventCallback<Guid?> OnNewChatRequested { get; set; }
 
-    private sealed record Row(ManagedChatSession Session, string Title, OpenChatStatus Status, int Depth, bool HasChildren);
+    private sealed record Row(ManagedChatSession Session, string Title, OpenChatStatus Status, int Depth, bool HasChildren, int HiddenActionCount);
     private Row[] rows = [];
     private readonly HashSet<Guid> collapsed = [];
     private readonly CancellationTokenSource lifetime = new();
@@ -80,8 +84,22 @@
         var openIds = sessions.Select(session => session.Id).ToHashSet();
         collapsed.RemoveWhere(id => !openIds.Contains(id));
 
+        var byParent = sessions.Where(s => s.ParentChatId.HasValue).ToLookup(s => s.ParentChatId!.Value);
+        int CountWaiting(Guid root)
+        {
+            var visited = new HashSet<Guid> { root };
+            var pending = new Stack<ManagedChatSession>(byParent[root]);
+            var count = 0;
+            while (pending.TryPop(out var child))
+            {
+                if (!visited.Add(child.Id)) continue;
+                if (child.Status == OpenChatStatus.WaitingForUser) count++;
+                foreach (var descendant in byParent[child.Id]) pending.Push(descendant);
+            }
+            return count;
+        }
         var next = OpenChatTree.Build(sessions, session => session.Id, session => session.ParentChatId, collapsed)
-            .Select(row => new Row(row.Item, row.Item.Title, row.Item.Status, row.Depth, row.HasChildren))
+            .Select(row => new Row(row.Item, row.Item.Title, row.Item.Status, row.Depth, row.HasChildren, collapsed.Contains(row.Item.Id) ? CountWaiting(row.Item.Id) : 0))
             .ToArray();
         if (rows.SequenceEqual(next))
             return false;
@@ -124,6 +142,7 @@
     private static string StatusText(OpenChatStatus status) => status switch
     {
         OpenChatStatus.WaitingForUser => "Action required",
+        OpenChatStatus.WaitingForDependency => "Waiting for dependency",
         _ => status.ToString()
     };
 

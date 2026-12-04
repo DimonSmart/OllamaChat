@@ -21,7 +21,8 @@ public sealed record AppToolDescriptor(
     string? BaseQualifiedName = null,
     string? BaseServerName = null,
     Guid? BindingId = null,
-    string? BindingDisplayName = null);
+    string? BindingDisplayName = null,
+    bool ManagesOwnWaitBudget = false);
 
 public interface IAppToolCatalog
 {
@@ -84,7 +85,8 @@ public sealed class AppToolCatalog(IMcpClientService mcpClientService) : IAppToo
                         BaseQualifiedName: $"{baseServerName}:{toolName}",
                         BaseServerName: baseServerName,
                         BindingId: bindingId,
-                        BindingDisplayName: bindingDisplayName));
+                        BindingDisplayName: bindingDisplayName,
+                        ManagesOwnWaitBudget: clientHandle.ServerDescriptor.Id == BuiltIn.BuiltInChatManagementMcpServerTools.Descriptor.Id && toolName == "wait_for_response"));
                 }
             }
     

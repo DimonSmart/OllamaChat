@@ -1761,6 +1761,68 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public async Task ChatManagementMcp_CompletionWaitPausesBudgetThroughNestedDependencies()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var templateId = Guid.NewGuid();
+        var serverId = Guid.NewGuid();
+        var fixtures = new ConcurrentDictionary<Guid, DirectFixture>();
+        await using var provider = CreateChatManagementProvider(templateId, serverId, fixtures);
+        var manager = provider.GetRequiredService<ChatManager>();
+        var seed = CreateDirectFixture(fixedTemplateId: templateId, fixedServerId: serverId);
+        var coordinator = await manager.CreateAsync(seed.Request, token);
+        var client = await ConnectChatManagementAsync(coordinator, token);
+        var middleId = await CreateManagedChatAsync(client, templateId, "Middle", token);
+        var middle = manager.GetSession(middleId)!;
+        var middleClient = await ConnectChatManagementAsync(middle, token);
+        var workerId = await CreateManagedChatAsync(middleClient, templateId, "Worker", token);
+        var worker = manager.GetSession(workerId)!;
+        fixtures[middleId].ChatClient.BlockFirstCall = true;
+        fixtures[workerId].ChatClient.BlockFirstCall = true;
+        var middleRun = manager.StartMessageRun(coordinator.Id, middleId, "Delegate");
+        var workerRun = manager.StartMessageRun(middleId, workerId, "Answer");
+        await Task.WhenAll(fixtures[middleId].ChatClient.FirstCallStarted.Task,
+            fixtures[workerId].ChatClient.FirstCallStarted.Task).WaitAsync(token);
+        var question = HumanInputTool.AskAsync(worker.Elicitation, "Worker", "Name?", token);
+        var inner = manager.WaitForManagedRunAsync(middleId, workerRun.RunId!.Value, 1, token, waitForCompletion: true);
+        var outer = client.CallToolAsync("wait_for_response", new Dictionary<string, object?>
+        {
+            ["runId"] = middleRun.RunId!.Value.ToString("D"),
+            ["timeoutSeconds"] = 1,
+            ["waitForCompletion"] = true
+        }, cancellationToken: token).AsTask();
+        await Task.Delay(TimeSpan.FromMilliseconds(1500), token);
+        Assert.False(inner.IsCompleted);
+        Assert.False(outer.IsCompleted);
+        Assert.Equal(OpenChatStatus.WaitingForDependency, coordinator.Status);
+        Assert.Equal(OpenChatStatus.WaitingForDependency, middle.Status);
+        Assert.Equal(OpenChatStatus.WaitingForUser, worker.Status);
+        Assert.Equal(ManagedChatRunStatus.WaitingForUser, manager.GetManagedRunSnapshot(workerRun.RunId.Value)!.Status);
+
+        // Canceling another observer must not cancel the underlying worker.
+        using (var observerCancellation = new CancellationTokenSource())
+        {
+            var observer = manager.WaitForManagedRunAsync(coordinator.Id, workerRun.RunId.Value, 1,
+                observerCancellation.Token, waitForCompletion: true);
+            await observerCancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => observer);
+        }
+        Assert.False(question.IsCompleted);
+        Assert.True(worker.Elicitation.Respond(Assert.Single(worker.Elicitation.Pending).Id,
+            McpElicitationResponse.Accept(new Dictionary<string, object?> { ["answer"] = "Dmitry" })));
+        await question;
+        fixtures[workerId].ChatClient.ReleaseFirstCall.TrySetResult();
+        var result = await inner.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal(ManagedChatRunStatus.Completed, result.Run.Status);
+        Assert.False(result.TimedOut);
+        fixtures[middleId].ChatClient.ReleaseFirstCall.TrySetResult();
+        var final = await outer.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal("Completed", final.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.False(final.StructuredContent!.Value.GetProperty("timedOut").GetBoolean());
+        Assert.Equal(OpenChatStatus.Idle, coordinator.Status);
+    }
+
+    [Fact]
     public async Task ChatManagementMcp_CancelingOldRunDoesNotCancelNewRunAndHistoryIsSafeDuringWrites()
     {
         var token = TestContext.Current.CancellationToken;
