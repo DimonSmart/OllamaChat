@@ -24,7 +24,7 @@
                 <ChildContent>
                 <MudStack Spacing="1" Class="pa-2 server-model-picker__compact-popover app-picker-popover" @onkeydown="OnCompactPickerKeyDown">
                     <MudSelect T="Guid?" Value="selectedServerId" ValueChanged="OnServerChanged" Label="Server"
-                               Variant="Variant.Text" Disabled="Disabled" Dense="true" Margin="Margin.Dense"
+                               Variant="Variant.Text" Disabled="@(Disabled || (DeferModelDiscovery && loading))" Dense="true" Margin="Margin.Dense"
                                FullWidth="true"
                                Text="@GetSelectedServerName()">
                         @foreach (var server in servers)
@@ -54,7 +54,7 @@
     {
         <div class="server-model-picker__fields">
             <MudSelect T="Guid?" Value="selectedServerId" ValueChanged="OnServerChanged" Placeholder="Server"
-                       Variant="@SelectVariant" Disabled="Disabled" Dense="true" Margin="@SelectMargin" Class="@SelectClass"
+                       Variant="@SelectVariant" Disabled="@(Disabled || (DeferModelDiscovery && loading))" Dense="true" Margin="@SelectMargin" Class="@SelectClass"
                        Text="@GetSelectedServerName()">
                 @foreach (var server in servers)
                 {

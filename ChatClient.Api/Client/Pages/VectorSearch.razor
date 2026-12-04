@@ -44,6 +44,7 @@
         @if (searchError is not null)
         {
             <AppErrorState Message="@searchError" OnRetry="SearchAsync" />
+            <MudLink Href="/llm-servers">LLM Servers</MudLink>
         }
         @foreach (var result in results)
         {

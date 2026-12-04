@@ -50,10 +50,6 @@
                             }
                             <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
                                 <MudText Typo="Typo.body2">@server.Name</MudText>
-                                @if (IsBuiltIn(server))
-                                {
-                                    <MudChip Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">Built-in</MudChip>
-                                }
                             </MudStack>
                         </CellTemplate>
                     </TemplateColumn>
@@ -341,6 +337,7 @@
 
     private void AddNewServer()
     {
+        samplingModelsError = null;
         editingServer = new McpServerConfig
         {
             Id = null,
@@ -426,6 +423,7 @@
 
     private void StartEditing(IMcpServerDescriptor server)
     {
+        samplingModelsError = null;
         if (server is not McpServerConfig externalServer)
         {
             Snackbar.Add("Built-in MCP servers cannot be edited", Severity.Info);

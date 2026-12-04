@@ -19,7 +19,13 @@ workspace_evidence = {
 }
 missing_workspace = workspace_evidence - new
 unexpected_before = workspace_evidence & old
-missing_before = (new - old) - workspace_evidence
+offline_evidence = {
+    Path("offline") / (name + ".png")
+    for name in ("settings-offline", "mcp-offline", "llm-empty", "settings-no-llm")
+}
+missing_offline = offline_evidence - new
+unexpected_offline_before = offline_evidence & old
+missing_before = (new - old) - workspace_evidence - offline_evidence
 missing_after = old - new
 rows = []
 for name in sorted(old & new):
@@ -40,11 +46,14 @@ report = {
     "missing_after": sorted(map(str, missing_after)),
     "workspace_after_only": sorted(map(str, workspace_evidence & new)),
     "missing_workspace": sorted(map(str, missing_workspace)),
+    "offline_after_only": sorted(map(str, offline_evidence & new)),
+    "missing_offline": sorted(map(str, missing_offline)),
+    "unexpected_offline_before": sorted(map(str, unexpected_offline_before)),
     "unexpected_workspace_before": sorted(map(str, unexpected_before)),
 }
 (out / "comparison.json").write_text(json.dumps(report, indent=2))
 print(f"Matched {len(rows)} screenshots. Missing before: {len(missing_before)}, missing after: {len(missing_after)}.")
 print(f"New workspace screenshots: {len(workspace_evidence & new)}/{len(workspace_evidence)}.")
 if (not rows or missing_before or missing_after or missing_workspace or unexpected_before
-        or any("error" in row for row in rows)):
+        or missing_offline or unexpected_offline_before or any("error" in row for row in rows)):
     sys.exit(1)

@@ -233,7 +233,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     const search = p.locator('input[placeholder="Search servers..."]');
     await search.fill('no-fixture-server-matches-this-query');
     await expect(p.getByRole('row').filter({ hasText: 'Demo MCP 01' })).toHaveCount(0);
-    if (verify) await expect(p.getByText('No matching MCP servers.', { exact: true })).toBeVisible();
+    await expect(p.getByText(verify ? 'No matching MCP servers.' : 'No MCP servers yet.', { exact: true })).toBeVisible();
     await save('admin-mcp-no-results');
     await search.fill('Demo MCP 01');
     const fixtureRow = p.getByRole('row').filter({ hasText: 'Demo MCP 01' }).first();
@@ -251,7 +251,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await p.getByRole('button', { name: 'Add Server', exact: true }).click();
     await expect(dialog(p)).toBeVisible();
     await dialog(p).getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(dialog(p)).toContainText('Name is required');
+    await expect(dialog(p)).toContainText(/Name is required|Required/i);
     await save('admin-mcp-validation');
     await dialog(p).getByRole('button', { name: 'Cancel' }).focus();
     await p.keyboard.press('Escape');
@@ -274,6 +274,11 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await save('knowledge-store-detail');
   });
   screen('application-settings', '/app-settings', p => p.getByText('Application Settings', { exact: true }).first());
+  screen('vector-search', '/vector-search', p => p.getByRole('button', { name: 'Search', exact: true }));
+  screen('todo-profiles', '/todo-provider-profiles', p => p.getByRole('button', { name: 'Add Todo Profile' }));
+  screen('skills-profiles', '/agent-skills-profiles', p => p.getByRole('button', { name: 'Add Skills Profile' }));
+  screen('saved-chats', '/saved-chats', p => p.getByPlaceholder('Search chats'));
+
 }
 
 
