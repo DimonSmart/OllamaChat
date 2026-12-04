@@ -277,7 +277,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
   screen('vector-search', '/vector-search', p => p.getByRole('button', { name: 'Search', exact: true }));
   screen('todo-profiles', '/todo-provider-profiles', p => p.getByRole('button', { name: 'Add Todo Profile' }));
   screen('skills-profiles', '/agent-skills-profiles', p => p.getByRole('button', { name: 'Add Skills Profile' }));
-  screen('saved-chats', '/saved-chats', p => p.getByPlaceholder('Search chats'));
+  screen('saved-chats', '/chats', p => p.getByPlaceholder('Search chats'));
 
 }
 
