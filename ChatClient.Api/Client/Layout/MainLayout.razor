@@ -73,8 +73,8 @@
     <MudDrawer id="nav-drawer" @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="2">
         <NavMenu />
     </MudDrawer>
-    <MudMainContent Class="pt-13 pa-2 app-main-content">
-        <div class="app-page-content" style="@($"--chat-nav-width: {(_drawerOpen ? "16rem" : "0rem")}")">
+    <MudMainContent Class="@(IsOnChatPage() ? "pt-13 pa-2 app-main-content app-main-content--chat" : "pt-13 pa-2 app-main-content")">
+        <div class="@(IsOnChatPage() ? "app-page-content app-page-content--chat" : "app-page-content")">
             @Body
         </div>
         @if (!IsOnChatPage())

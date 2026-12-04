@@ -83,3 +83,10 @@
     display: flex;
     flex-direction: column;
 }
+
+/* Only chat routes own a viewport-height shell; management pages keep document scrolling. */
+.app-main-content--chat {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+}

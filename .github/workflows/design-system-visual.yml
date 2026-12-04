@@ -6,6 +6,7 @@ on:
       - 'ChatClient.Api/**/*.razor'
       - 'ChatClient.Api/**/*.css'
       - 'ChatClient.Api/**/*.cshtml'
+      - 'ChatClient.Api/wwwroot/js/**'
       - 'ChatClient.Api/Client/Styling/**'
       - 'scripts/design-system-browser/**'
       - 'scripts/mcp-picker-browser/**'

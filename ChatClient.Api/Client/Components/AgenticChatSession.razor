@@ -22,10 +22,10 @@
                    OpenChanged="OnInspectorDockOpenChanged"
                    Anchor="Anchor.Right"
                    Variant="DrawerVariant.Temporary"
-                   Fixed="true"
+                   Fixed="false"
                    Overlay="false"
                    Elevation="8"
-                   Width="@(showSessionState && showTrace ? "min(72rem, 80vw)" : showTrace ? "min(44rem, 100%)" : "min(26rem, 100%)")"
+                   Width="@(showSessionState && showTrace ? "min(72rem, 100%)" : showTrace ? "min(44rem, 100%)" : "min(26rem, 100%)")"
                    Class="session-state-drawer">
             <div class="agentic-chat-session-layout">
             @if (showSessionState && SessionState is not null)
@@ -199,7 +199,9 @@
         </MudDrawer>
     }
 
-    <div class="chat-messages-container">
+    <div class="chat-workspace">
+    <chat-message-scroll class="chat-messages-container" @ref="messagesContainer" tabindex="0" aria-label="Chat messages" role="region">
+    <div class="chat-messages-content">
     @{
         var messageIndex = 0;
     }
@@ -393,7 +395,7 @@
         </MudXChat>
     }
     </div>
-</MudDrawerContainer>
+    </chat-message-scroll>
 
 <div class="chat-input-panel">
     <MudStack>
@@ -417,6 +419,8 @@
                    IsMultiAgent="IsMultiAgent" />
     </MudStack>
 </div>
+    </div>
+</MudDrawerContainer>
 
 @code {
     [Parameter, EditorRequired]
@@ -486,6 +490,7 @@
     [Parameter]
     public EventCallback<ToolApprovalDecision> OnToolApprovalDecision { get; set; }
 
+    private ElementReference messagesContainer;
     private bool showSessionState;
     private bool showTrace;
     private bool InspectorDockOpen => showSessionState || showTrace;
@@ -665,7 +670,8 @@
     {
         try
         {
-            await JSRuntime.InvokeVoidAsync("scrollToBottom");
+            if (!disposed)
+                await JSRuntime.InvokeVoidAsync("chatMessageScroll.follow", messagesContainer);
         }
         catch (Exception ex)
         {

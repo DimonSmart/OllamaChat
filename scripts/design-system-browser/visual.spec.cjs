@@ -15,10 +15,36 @@ const row = (page, name) => panel(page).locator('.mcp-bindings-picker__entry')
   .filter({ has: page.getByText(name, { exact: true }) });
 const surface = page => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mud-palette-surface').trim());
 
+// ChatManager and ChatSelection are application singletons, not browser-context
+// state. Close sessions through the real UI and await removal before continuing.
+async function closeAllChats(page) {
+  const rows = page.locator('.open-chat-list .open-chat-row');
+  const confirmClose = async dialog => {
+    if (dialog.type() === 'confirm' && dialog.message().startsWith('Close this chat and stop its current work?')) {
+      await dialog.accept();
+    } else {
+      await dialog.dismiss();
+    }
+  };
+  page.on('dialog', confirmClose);
+  try {
+    let count = await rows.count();
+    while (count > 0) {
+      await rows.first().getByRole('button', { name: /^Close / }).click();
+      await expect(rows).toHaveCount(count - 1, { timeout: 30000 });
+      count--;
+    }
+    await expect(rows).toHaveCount(0);
+  } finally {
+    page.off('dialog', confirmClose);
+  }
+}
+
 async function open(page, route, ready, theme, width, height) {
   await page.setViewportSize({ width, height });
   await page.goto(baseUrl + route);
-  await expect(ready(page)).toBeVisible({ timeout: 20000 });
+  const isChat = route === '/chat';
+  await expect(isChat ? page.locator('.open-chat-list') : ready(page)).toBeVisible({ timeout: 20000 });
   await expect(themeButton(page)).toBeVisible();
   await expect.poll(() => surface(page)).not.toBe('');
   if (theme === 'light') {
@@ -35,7 +61,36 @@ async function open(page, route, ready, theme, width, height) {
       await page.getByRole('button', { name: 'Toggle navigation' }).click();
     }
   }
-  await expect(ready(page)).toBeVisible();
+  if (isChat) await closeAllChats(page);
+  await expect(ready(page)).toBeVisible({ timeout: 30000 });
+}
+
+// MudSelect renders both an outer and inner .mud-select element. Target the
+// actual accessible trigger and its own list, including portaled options.
+async function selectOption(page, trigger, optionText) {
+  await expect(trigger).toBeVisible({ timeout: 30000 });
+  await expect(trigger).toBeEnabled({ timeout: 30000 });
+  if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const listId = await trigger.getAttribute('aria-controls');
+  expect(listId).toBeTruthy();
+  const list = page.locator('[id="' + listId + '"]');
+  await expect(list).toBeVisible();
+  await list.getByText(optionText, { exact: true }).click();
+  await expect(list).not.toBeVisible();
+}
+
+async function selectFixtureModel(page) {
+  const picker = page.getByRole('button', { name: 'Select server and model' });
+  const popover = page.locator('.server-model-picker__compact-popover:visible');
+  if (!(await popover.isVisible())) await picker.click();
+  await expect(popover).toBeVisible();
+  await selectOption(page, popover.getByRole('combobox', { name: 'Model', exact: true }), modelName);
+  // Selecting the already-selected model need not fire ValueChanged. Close
+  // the containing menu through its own keyboard handler, not a stale option.
+  await picker.press('Escape');
+  await expect(picker).toHaveAttribute('aria-expanded', 'false');
+  await expect(popover).not.toBeVisible();
 }
 
 async function capture(page, theme, width, height, name) {
@@ -139,10 +194,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await picker.click();
     await expect(p.locator('.server-model-picker__compact-popover:visible')).toBeVisible();
     await save('model-picker');
-    const modelSelect = p.locator('.server-model-picker__compact-popover:visible .mud-select').nth(1);
-    await expect(modelSelect.locator('input').first()).toBeEnabled();
-    await modelSelect.click();
-    await p.locator('.mud-popover-open:visible').getByText(modelName, { exact: true }).last().click();
+    await selectFixtureModel(p);
     const start = p.getByRole('button', { name: 'Start Chat', exact: true });
     await expect(start).toBeEnabled();
     await save('chat-launch-ready');
@@ -153,8 +205,8 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await p.getByRole('button', { name: 'Send message', exact: true }).click();
     await expect(p.locator('.chat-markdown-content h1')).toHaveText('Design system sample', { timeout: 30000 });
     await save('active-chat');
-    const close = p.locator('.open-chat-list button[aria-label^="Close "]').last();
-    if (await close.count()) await close.click();
+    await expect(p.getByRole('button', { name: 'Send message', exact: true })).toBeVisible({ timeout: 30000 });
+    await closeAllChats(p);
   });
 
   screen('agent-templates', '/agent-templates', p => p.getByRole('row').filter({ hasText: 'Default Assistant' }).first(), async (p, save) => {
@@ -178,10 +230,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
   }
 
   screen('mcp-playground', '/mcp-playground?server=Demo%20MCP%2001', p => p.getByRole('button', { name: 'Go', exact: true }), async (p, save) => {
-    const selects = p.locator('.app-compact-form .mud-select');
-    await expect(selects.nth(1).locator('input').first()).toBeEnabled({ timeout: 30000 });
-    await selects.nth(1).click();
-    await p.locator('.mud-popover-open:visible').getByText('tool_01', { exact: true }).last().click();
+    await selectOption(p, p.getByRole('combobox', { name: 'Function', exact: true }), 'tool_01');
     await expect(p.getByRole('button', { name: 'Go', exact: true })).toBeEnabled();
     await p.getByRole('button', { name: 'Go', exact: true }).click();
     await expect(p.locator('.mcp-result')).toContainText('Deterministic MCP response', { timeout: 15000 });
@@ -196,4 +245,167 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await save('knowledge-store-detail');
   });
   screen('application-settings', '/app-settings', p => p.getByText('Application Settings', { exact: true }).first());
+}
+
+
+// These assertions apply to the new workspace, not the legacy screenshot baseline.
+if (verify) {
+  const workspaceSizes = [[1920,1080], [1366,768], [1024,768], [390,844]];
+
+  async function workspaceGeometry(page) {
+    return page.evaluate(() => {
+      const rect = selector => {
+        const node = document.querySelector(selector);
+        const box = node.getBoundingClientRect();
+        return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height,
+          position: getComputedStyle(node).position, overflowY: getComputedStyle(node).overflowY,
+          clientHeight: node.clientHeight, scrollHeight: node.scrollHeight };
+      };
+      return {
+        messages: rect('.chat-messages-container'),
+        composer: rect('.chat-input-panel'),
+        workspace: rect('.chat-workspace'),
+        chats: rect('.open-chat-list'),
+        toolbar: rect('.application-toolbar'),
+        pageWidth: document.scrollingElement.scrollWidth,
+        pageHeight: document.scrollingElement.scrollHeight,
+        viewportWidth: innerWidth, viewportHeight: innerHeight
+      };
+    });
+  }
+
+  async function assertWorkspace(page) {
+    await expect.poll(async () => {
+      const g = await workspaceGeometry(page);
+      return g.messages.height > 0 && g.composer.height > 0 &&
+        g.messages.top >= g.toolbar.bottom - 2 &&
+        g.messages.bottom <= g.composer.top + 2 &&
+        g.composer.bottom <= g.workspace.bottom + 2 &&
+        g.composer.left >= g.workspace.left - 2 &&
+        g.composer.right <= g.workspace.right + 2 &&
+        g.composer.bottom <= g.viewportHeight + 2 &&
+        g.pageWidth <= g.viewportWidth + 2 &&
+        g.pageHeight <= g.viewportHeight + 2;
+    }).toBe(true);
+    const g = await workspaceGeometry(page);
+    expect(g.composer.position).not.toBe('fixed');
+    expect(g.messages.overflowY).toBe('auto');
+    expect(g.chats.overflowY).toBe('auto');
+    expect(Math.abs(g.composer.bottom - g.workspace.bottom)).toBeLessThanOrEqual(2);
+    return g;
+  }
+
+  async function startWorkspace(page) {
+    const start = page.getByRole('button', { name: 'Start Chat', exact: true });
+    await selectFixtureModel(page);
+    await expect(start).toBeEnabled({ timeout: 30000 });
+    await start.click();
+    await expect(page.locator('.chat-composer textarea')).toBeVisible({ timeout: 30000 });
+  }
+
+  async function assertPinned(scroll) {
+    await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeLessThanOrEqual(24);
+  }
+
+  for (const [width, height] of workspaceSizes) for (const theme of ['dark','light']) {
+    test('chat workspace ' + theme + ' ' + width + 'x' + height, async ({ page }) => {
+      test.setTimeout(120000);
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), theme, width, height);
+      await startWorkspace(page);
+      const scroll = page.locator('.chat-messages-container');
+      const composer = page.locator('.chat-composer textarea');
+      const initial = await assertWorkspace(page);
+      await capture(page, theme, width, height, 'workspace-empty');
+
+      await composer.fill(Array.from({ length: 30 }, (_, i) => 'Draft line ' + i).join('\n'));
+      await expect.poll(async () => (await workspaceGeometry(page)).composer.height).toBeGreaterThan(initial.composer.height);
+      const expanded = await assertWorkspace(page);
+      expect(expanded.messages.height).toBeLessThan(initial.messages.height);
+      await expect.poll(() => composer.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+      await composer.fill('Draft with attachment');
+      await page.locator('.chat-composer input[type=file]').setInputFiles({
+        name: 'workspace.txt', mimeType: 'text/plain', buffer: Buffer.from('Test attachment')
+      });
+      await expect(page.locator('.chat-composer-attachment')).toContainText('workspace.txt');
+      await assertWorkspace(page);
+      await capture(page, theme, width, height, 'workspace-attachment');
+      await page.locator('.chat-composer-attachment button').click();
+      await expect(page.locator('.chat-composer-attachment')).toHaveCount(0);
+
+      const nav = page.getByRole('button', { name: 'Toggle navigation' });
+      await nav.click();
+      await assertWorkspace(page);
+      if (width < 960) {
+        // The responsive drawer is modal. Its scrim intentionally blocks
+        // the toolbar, so dismiss it as a user would: tap outside the drawer.
+        const scrim = page.locator('.mud-drawer-overlay--open.mud-drawer-pos-left .mud-overlay-scrim');
+        await expect(scrim).toBeVisible();
+        const bounds = await scrim.boundingBox();
+        expect(bounds).not.toBeNull();
+        await scrim.click({ position: { x: bounds.width - 12, y: bounds.height / 2 } });
+        await expect(scrim).not.toBeVisible();
+      } else {
+        await nav.click();
+      }
+      await assertWorkspace(page);
+
+      await composer.fill('workspace streaming fixture');
+      await page.getByRole('button', { name: 'Send message', exact: true }).click();
+      await expect(scroll.getByText('Workspace stream part 01', { exact: true })).toBeVisible({ timeout: 30000 });
+      await assertPinned(scroll);
+      await expect(scroll.getByText('Workspace stream part 08', { exact: true })).toBeVisible({ timeout: 30000 });
+      await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+      await assertPinned(scroll);
+      const long = await assertWorkspace(page);
+      expect(long.messages.scrollHeight).toBeGreaterThan(long.messages.clientHeight);
+
+      await composer.fill('workspace streaming fixture again');
+      await page.getByRole('button', { name: 'Send message', exact: true }).click();
+      await expect(scroll.getByText('Workspace stream part 01', { exact: true })).toHaveCount(2, { timeout: 30000 });
+      await scroll.evaluate(el => { el.scrollTop = 0; });
+      await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeLessThanOrEqual(2);
+      await expect(scroll.getByText('Workspace stream part 08', { exact: true })).toHaveCount(2, { timeout: 30000 });
+      await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+      expect(await scroll.evaluate(el => el.scrollTop)).toBeLessThanOrEqual(2);
+      await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await assertPinned(scroll);
+
+      const sessionState = page.getByRole('button', { name: 'Session state', exact: true });
+      const trace = page.getByRole('button', { name: 'Harness trace', exact: true });
+      await expect(sessionState).toBeVisible();
+      await expect(trace).toBeVisible();
+      await sessionState.click();
+      await trace.click();
+      await expect(page.getByRole('button', { name: 'Close session state' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Close trace' })).toBeVisible();
+      await expect.poll(() => page.locator('.session-state-drawer-content').evaluateAll(nodes =>
+        nodes.length === 2 && nodes.every(n => n.clientHeight > 0 && getComputedStyle(n).overflowY === 'auto')
+      )).toBe(true);
+      await expect.poll(() => page.locator('.session-state-drawer').evaluate(el => {
+        const drawer = el.getBoundingClientRect();
+        const parent = document.querySelector('.session-state-drawer-container').getBoundingClientRect();
+        return drawer.left >= parent.left - 2 && drawer.right <= parent.right + 2 &&
+          drawer.top >= parent.top - 2 && drawer.bottom <= parent.bottom + 2;
+      })).toBe(true);
+      await capture(page, theme, width, height, 'workspace-inspectors');
+      await page.getByRole('button', { name: 'Close session state' }).click();
+      await expect(page.getByRole('button', { name: 'Close trace' })).toBeVisible();
+      await page.getByRole('button', { name: 'Close trace' }).click();
+      await assertWorkspace(page);
+
+      await composer.fill('Draft belonging to first session');
+      await page.getByRole('button', { name: 'New chat', exact: true }).click();
+      await startWorkspace(page);
+      await expect(composer).toHaveValue('');
+      await page.locator('.open-chat-select[aria-current="false"]').first().click();
+      await expect(composer).toHaveValue('Draft belonging to first session');
+      await assertWorkspace(page);
+      await capture(page, theme, width, height, 'workspace-restored');
+      await closeAllChats(page);
+      expect(errors).toEqual([]);
+    });
+  }
 }
