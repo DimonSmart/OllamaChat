@@ -131,6 +131,23 @@ public sealed class BuiltInMcpConnectionTests
         Assert.Equal("UTC", content.RootElement.GetProperty("timeZone").GetString());
     }
 
+    [Fact]
+    public async Task UserInteractionToolRequiresAnOpenChat()
+    {
+        await using var host = new BuiltInMcpTestHost();
+        var token = TestContext.Current.CancellationToken;
+        var client = await host.ConnectAsync(new McpServerSessionBinding
+        {
+            ServerId = BuiltInUserInteractionMcpServerTools.Descriptor.Id
+        });
+        var tool = Assert.Single(await client.ListToolsAsync(cancellationToken: token));
+        Assert.Equal("ask_user", tool.Name);
+        Assert.Equal("question", Assert.Single(tool.JsonSchema.GetProperty("properties").EnumerateObject()).Name);
+        var result = await client.CallToolAsync(tool.Name,
+            new Dictionary<string, object?> { ["question"] = "Name?" }, cancellationToken: token);
+        Assert.True(result.IsError);
+    }
+
     private sealed record ProbeResult(Guid ScopeId, string? Binding, int ProcessId);
 
     private sealed class ScopeProbe : IAsyncDisposable

@@ -59,6 +59,9 @@ internal static class AgenticToolSetBuilder
 
             foreach (var tool in availableTools)
             {
+                if (isHeadlessExecution && tool.RequiresInteractiveChat)
+                    continue;
+
                 bool isSelected = exactRequested.Contains(tool.QualifiedName) ||
                                   shortRequested.Contains(tool.ToolName);
                 if (!isSelected)

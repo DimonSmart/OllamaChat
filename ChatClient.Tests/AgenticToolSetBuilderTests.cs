@@ -1,6 +1,7 @@
 using ChatClient.Api;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
+using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Domain.Models;
 using Microsoft.Extensions.AI;
@@ -265,6 +266,47 @@ public class AgenticToolSetBuilderTests
             ]);
 
         Assert.Equal([$"binding:{bindingId:N}:search"], resolved);
+    }
+
+    [Fact]
+    public async Task AskUserUsesOrdinaryMcpSelectionAndIsExcludedFromHeadlessExecution()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var provider = BuiltInMcpTestHost.CreateServices();
+        await using var scope = provider.CreateAsyncScope();
+        var catalog = new AppToolCatalog(scope.ServiceProvider.GetRequiredService<IMcpClientService>());
+        var binding = new McpServerSessionBinding
+        {
+            BindingId = Guid.NewGuid(),
+            ServerId = BuiltInUserInteractionMcpServerTools.Descriptor.Id,
+            ServerName = BuiltInUserInteractionMcpServerTools.Descriptor.Name,
+            SelectAllTools = false
+        };
+        var available = await catalog.ListToolsAsync(new McpClientRequestContext([binding]), token);
+        var ask = Assert.Single(available);
+        Assert.Equal("ask_user", ask.ToolName);
+        Assert.True(ask.RequiresInteractiveChat);
+        Assert.True(ask.ManagesOwnWaitBudget);
+        Assert.False(Build([]).HasTools);
+        Assert.False(Build([binding]).HasTools);
+
+        binding.SelectedTools.Add("ask_user");
+        var selected = Assert.Single(Build([binding]).MetadataByName);
+        Assert.Equal("ask_user", selected.Key);
+        Assert.Equal("mcp", selected.Value.Source);
+        Assert.False(Build([binding], headless: true).HasTools);
+
+        binding.Enabled = false;
+        Assert.False(Build([binding]).HasTools);
+
+        AgenticToolSet Build(IReadOnlyCollection<McpServerSessionBinding> bindings, bool headless = false)
+        {
+            var request = CreateRunRequest(bindings: bindings);
+            var requested = AgenticRuntimeAgentFactory.ResolveRequestedFunctionNames(
+                request.Configuration, bindings, available);
+            return AgenticToolSetBuilder.Build(requested, available, TestPolicy,
+                TestInteractionService.Instance, NullLogger.Instance, headless);
+        }
     }
 
     [Fact]
