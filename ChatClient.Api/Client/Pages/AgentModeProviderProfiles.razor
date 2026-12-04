@@ -8,11 +8,12 @@
 
         @if (loading)
         {
-            <MudStack Justify="Justify.Center" Class="my-4"><MudProgressCircular Color="Color.Primary" Indeterminate="true" /></MudStack>
+            <AppLoadingState Message="Loading Agent Mode Provider profiles..." />
         }
+        else if (loadError is not null) { <AppErrorState Message="@loadError" OnRetry="LoadProfiles" /> }
         else
         {
-            <MudDataGrid T="AgentModeProviderProfile" Items="@filteredProfiles" ReadOnly="true" Bordered="true" Hover="true" Striped="true" Dense="true" FixedHeader="true">
+            <MudDataGrid T="AgentModeProviderProfile" Items="@filteredProfiles" ReadOnly="true" Bordered="true" Hover="true" Dense="true" FixedHeader="true" Class="app-management-table">
                 <Columns>
                     <PropertyColumn Property="x => x.Name" Title="Name" />
                     <PropertyColumn Property="x => x.DefaultMode" Title="Default Mode" />
@@ -23,14 +24,13 @@
                     <TemplateColumn Title="Actions"><CellTemplate><div class="app-table-actions"><MudTooltip Text="Edit profile"><MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit profile" OnClick="@(() => EditProfile(context.Item))" /></MudTooltip><MudTooltip Text="Delete profile"><MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" aria-label="Delete profile" OnClick="@(() => ConfirmDelete(context.Item))" /></MudTooltip></div></CellTemplate></TemplateColumn>
                 </Columns>
                 <PagerContent><MudDataGridPager T="AgentModeProviderProfile" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
-                <NoRecordsContent><MudText Class="pa-3">No Agent Mode Provider profiles yet.</MudText></NoRecordsContent>
+                <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(profiles.Count > 0 && !string.IsNullOrWhiteSpace(searchText) ? "No matching profiles." : "No Agent Mode Provider profiles yet.")</MudText></NoRecordsContent>
             </MudDataGrid>
         }
 </AppPage>
 
-<MudDialog @bind-Visible="showEditDialog" Options="editDialogOptions">
-    <TitleContent><MudText Typo="Typo.h6">@(isNewProfile ? "Create Agent Mode Provider Profile" : "Edit Agent Mode Provider Profile")</MudText></TitleContent>
-    <DialogContent>
+<AppEditDialog @bind-Visible="showEditDialog" Options="editDialogOptions" Title="@(isNewProfile ? "Create Agent Mode Provider Profile" : "Edit Agent Mode Provider Profile")" OnCancel="CloseEditDialog" OnSave="SaveProfile" SaveDisabled="saving">
+
         <MudForm @ref="editForm" Model="editingProfile">
             <MudGrid Spacing="2">
             <MudItem xs="12"><MudTextField @bind-Value="editingProfile.Name" Label="Name" Required="true" Immediate="true" Margin="Margin.Dense" Validation="@(new Func<string, string>(ValidateName))" /></MudItem>
@@ -56,13 +56,12 @@
             }
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" Size="Size.Small" OnClick="AddMode">Add Mode</MudButton>
         </MudForm>
-    </DialogContent>
-    <DialogActions><MudButton OnClick="CloseEditDialog" Size="Size.Small">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveProfile" Disabled="saving" Size="Size.Small">Save</MudButton></DialogActions>
-</MudDialog>
+</AppEditDialog>
 
 <AppDeleteDialog @bind-Visible="showDeleteDialog" Title="Delete Agent Mode Provider Profile" Message="@($"Delete \"{profileToDelete?.Name}\"?")" OnConfirm="DeleteProfile" Options="deleteDialogOptions" />
 
 @code {
+    private string? loadError;
     private List<AgentModeProviderProfile> profiles = [];
     private List<AgentModeProviderProfile> filteredProfiles = [];
     private AgentModeProviderProfile editingProfile = new();
@@ -81,8 +80,8 @@
 
     private async Task LoadProfiles()
     {
-        try { loading = true; profiles = (await AgentModeProviderProfileService.GetAllAsync()).OrderBy(profile => profile.Name, StringComparer.OrdinalIgnoreCase).ToList(); ApplySearch(); }
-        catch (Exception ex) { Snackbar.Add($"Error loading Agent Mode Provider profiles: {ex.Message}", Severity.Error); }
+        try { loading = true; loadError = null; profiles = (await AgentModeProviderProfileService.GetAllAsync()).OrderBy(profile => profile.Name, StringComparer.OrdinalIgnoreCase).ToList(); ApplySearch(); }
+        catch (Exception ex) { loadError = $"Failed to load Agent Mode Provider profiles: {ex.Message}"; Snackbar.Add($"Error loading Agent Mode Provider profiles: {ex.Message}", Severity.Error); }
         finally { loading = false; }
     }
 

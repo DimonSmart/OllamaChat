@@ -8,12 +8,12 @@
 
         @if (loading)
         {
-            <MudStack Justify="Justify.Center" Class="my-4"><MudProgressCircular Color="Color.Primary" Indeterminate="true" /></MudStack>
+            <AppLoadingState Message="Loading Todo Provider profiles..." />
         }
+        else if (loadError is not null) { <AppErrorState Message="@loadError" OnRetry="LoadProfiles" /> }
         else
         {
-            <MudDataGrid T="TodoProviderProfile" Items="@filteredProfiles" ReadOnly="true" Bordered="true" Hover="true"
-                         Striped="true" Dense="true" FixedHeader="true">
+            <MudDataGrid T="TodoProviderProfile" Items="@filteredProfiles" ReadOnly="true" Bordered="true" Hover="true" Dense="true" FixedHeader="true" Class="app-management-table">
                 <Columns>
                     <PropertyColumn Property="x => x.Name" Title="Name" />
                     <TemplateColumn Title="Instructions">
@@ -39,14 +39,13 @@
                     </TemplateColumn>
                 </Columns>
                 <PagerContent><MudDataGridPager T="TodoProviderProfile" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
-                <NoRecordsContent><MudText Class="pa-3">No Todo Provider profiles yet.</MudText></NoRecordsContent>
+                <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(profiles.Count > 0 && !string.IsNullOrWhiteSpace(searchText) ? "No matching profiles." : "No Todo Provider profiles yet.")</MudText></NoRecordsContent>
             </MudDataGrid>
         }
 </AppPage>
 
-<MudDialog @bind-Visible="showEditDialog" Options="editDialogOptions">
-    <TitleContent><MudText Typo="Typo.h6">@(isNewProfile ? "Create Todo Provider Profile" : "Edit Todo Provider Profile")</MudText></TitleContent>
-    <DialogContent>
+<AppEditDialog @bind-Visible="showEditDialog" Options="editDialogOptions" Title="@(isNewProfile ? "Create Todo Provider Profile" : "Edit Todo Provider Profile")" OnCancel="CloseEditDialog" OnSave="SaveProfile" SaveDisabled="saving">
+
         <MudForm @ref="editForm" Model="editingProfile">
             <MudTextField @bind-Value="editingProfile.Name" Label="Name" Required="true" Immediate="true" Margin="Margin.Dense"
                           Validation="@(new Func<string, string>(ValidateName))" />
@@ -57,16 +56,12 @@
             <MudCheckBox @bind-Value="editingProfile.SuppressTodoListMessage" Label="Suppress todo-list message" Class="mt-2" />
             <MudText Typo="Typo.caption" Class="mud-text-secondary">Do not inject the current todo-list summary into the model context.</MudText>
         </MudForm>
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="CloseEditDialog" Size="Size.Small">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveProfile" Disabled="saving" Size="Size.Small">Save</MudButton>
-    </DialogActions>
-</MudDialog>
+</AppEditDialog>
 
 <AppDeleteDialog @bind-Visible="showDeleteDialog" Title="Delete Todo Provider Profile" Message="@($"Delete \"{profileToDelete?.Name}\"?")" OnConfirm="DeleteProfile" Options="deleteDialogOptions" />
 
 @code {
+    private string? loadError;
     private List<TodoProviderProfile> profiles = [];
     private List<TodoProviderProfile> filteredProfiles = [];
     private TodoProviderProfile editingProfile = new();
@@ -88,14 +83,12 @@
     {
         try
         {
-            loading = true;
+            loading = true; loadError = null;
             profiles = (await TodoProviderProfileService.GetAllAsync())
                 .OrderBy(profile => profile.Name, StringComparer.OrdinalIgnoreCase).ToList();
             ApplySearch();
         }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Error loading Todo Provider profiles: {ex.Message}", Severity.Error);
+        catch (Exception ex) { loadError = $"Failed to load Todo Provider profiles: {ex.Message}"; Snackbar.Add($"Error loading Todo Provider profiles: {ex.Message}", Severity.Error);
         }
         finally
         {

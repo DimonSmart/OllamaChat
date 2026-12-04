@@ -6,8 +6,9 @@
 
 <AppPage Title="RAG Provider Profiles">
     <AppCrudToolbar AddText="Add RAG Profile" OnAdd="Create" @bind-SearchText="search" SearchPlaceholder="Search profiles..." />
-        @if (loading) { <MudProgressCircular Indeterminate="true" Class="ma-4" /> }
-        else { <MudDataGrid T="RagProviderProfile" Items="Filtered" Dense="true" Hover="true" Bordered="true">
+        @if (loading) { <AppLoadingState Message="Loading RAG Provider profiles..." /> }
+        else if (loadError is not null) { <AppErrorState Message="@loadError" OnRetry="Load" /> }
+        else { <MudDataGrid T="RagProviderProfile" Items="Filtered" Dense="true" Hover="true" Bordered="true" Class="app-management-table">
             <Columns>
                 <PropertyColumn Property="x => x.Name" Title="Name" />
                 <PropertyColumn Property="x => x.SearchMode" Title="Search mode" />
@@ -15,13 +16,12 @@
                 <PropertyColumn Property="x => x.MaxResults" Title="Max results" />
                 <TemplateColumn Title="Updated"><CellTemplate>@context.Item.UpdatedAt.ToLocalTime().ToString("g")</CellTemplate></TemplateColumn>
                 <TemplateColumn Title="Actions"><CellTemplate><div class="app-table-actions"><MudTooltip Text="Edit profile"><MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit profile" OnClick="@(() => Edit(context.Item))" /></MudTooltip><MudTooltip Text="Delete profile"><MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" aria-label="Delete profile" OnClick="@(() => ConfirmDelete(context.Item))" /></MudTooltip></div></CellTemplate></TemplateColumn>
-            </Columns><PagerContent><MudDataGridPager T="RagProviderProfile" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent><NoRecordsContent><MudText Class="pa-3">No RAG Provider profiles yet.</MudText></NoRecordsContent>
+            </Columns><PagerContent><MudDataGridPager T="RagProviderProfile" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent><NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(profiles.Count > 0 && !string.IsNullOrWhiteSpace(search) ? "No matching profiles." : "No RAG Provider profiles yet.")</MudText></NoRecordsContent>
         </MudDataGrid> }
 </AppPage>
 
-<MudDialog @bind-Visible="editing" Options="dialogOptions">
-    <TitleContent><MudText Typo="Typo.h6">@(isNew ? "Create RAG Provider Profile" : "Edit RAG Provider Profile")</MudText></TitleContent>
-    <DialogContent><MudForm @ref="form"><MudGrid Spacing="2">
+<AppEditDialog @bind-Visible="editing" Options="dialogOptions" Title="@(isNew ? "Create RAG Provider Profile" : "Edit RAG Provider Profile")" OnCancel="Close" OnSave="Save" SaveDisabled="@saving">
+<MudForm @ref="form"><MudGrid Spacing="2">
         <MudItem xs="12"><MudTextField @bind-Value="model.Name" Label="Name" Required="true" Margin="Margin.Dense" /></MudItem>
         <MudItem xs="12" sm="6"><MudSelect Class="app-bounded-select" T="RagSearchMode" @bind-Value="model.SearchMode" Label="Search mode" Margin="Margin.Dense" HelperText="Auto uses tool search when function calling is available."><MudSelectItem Value="RagSearchMode.Auto">Auto</MudSelectItem><MudSelectItem Value="RagSearchMode.OnDemand">On demand</MudSelectItem><MudSelectItem Value="RagSearchMode.BeforeInvoke">Before invoke</MudSelectItem></MudSelect></MudItem>
         <MudItem xs="12" sm="6"><MudSelect Class="app-bounded-select" T="RagRetrievalStrategy" @bind-Value="model.RetrievalStrategy" Label="Retrieval strategy" Margin="Margin.Dense" HelperText="Hybrid combines semantic and exact-term matching."><MudSelectItem Value="RagRetrievalStrategy.Hybrid">Hybrid</MudSelectItem><MudSelectItem Value="RagRetrievalStrategy.Vector">Vector</MudSelectItem></MudSelect></MudItem>
@@ -35,18 +35,18 @@
         <MudItem xs="12"><MudTextField @bind-Value="model.FunctionToolDescription" Label="Function tool description" Lines="3" Margin="Margin.Dense" Disabled="@(model.SearchMode == RagSearchMode.BeforeInvoke)" /></MudItem>
         <MudItem xs="12"><MudTextField @bind-Value="model.AdditionalContextInstructions" Label="Additional context instructions" Lines="4" Margin="Margin.Dense" HelperText="These supplement the built-in untrusted-data protection." /></MudItem>
         <MudItem xs="12"><MudTextField @bind-Value="model.CitationsPrompt" Label="Citations prompt" Lines="3" Margin="Margin.Dense" Disabled="@(!model.RequestCitations)" /></MudItem>
-    </MudGrid></MudForm></DialogContent>
-    <DialogActions><MudButton Size="Size.Small" OnClick="Close">Cancel</MudButton><MudButton Variant="Variant.Filled" Size="Size.Small" Color="Color.Primary" Disabled="@saving" OnClick="Save">@(saving ? "Saving..." : "Save")</MudButton></DialogActions>
-</MudDialog>
+    </MudGrid></MudForm>
+</AppEditDialog>
 <AppDeleteDialog @bind-Visible="deleting" Title="Delete RAG Provider Profile" Message="@($"Delete \"{profileToDelete?.Name}\"?")" OnConfirm="Delete" />
 
 @code {
+    private string? loadError;
     private List<RagProviderProfile> profiles = []; private RagProviderProfile model = new(); private RagProviderProfile? profileToDelete;
     private bool loading = true, editing, deleting, isNew, saving; private string search = string.Empty; private MudForm? form;
     private readonly DialogOptions dialogOptions = new() { CloseButton = true, CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true };
     private IEnumerable<RagProviderProfile> Filtered => profiles.Where(x => string.IsNullOrWhiteSpace(search) || x.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
     protected override async Task OnInitializedAsync() => await Load();
-    private async Task Load() { loading = true; try { profiles = (await RagProviderProfileService.GetAllAsync()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList(); } catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); } finally { loading = false; } }
+    private async Task Load() { loading = true; loadError = null; try { profiles = (await RagProviderProfileService.GetAllAsync()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList(); } catch (Exception ex) { loadError = $"Failed to load RAG Provider profiles: {ex.Message}"; Snackbar.Add(ex.Message, Severity.Error); } finally { loading = false; } }
     private void Create() { model = new(); isNew = true; editing = true; }
     private void Edit(RagProviderProfile value) { model = new() { Id = value.Id, Name = value.Name, SearchMode = value.SearchMode, RetrievalStrategy = value.RetrievalStrategy, MaxResults = value.MaxResults, MinRelevanceScore = value.MinRelevanceScore, MaxRetrievedContextTokens = value.MaxRetrievedContextTokens, AdjacentChunkCount = value.AdjacentChunkCount, RecentMessageMemoryLimit = value.RecentMessageMemoryLimit, IncludeAssistantMessages = value.IncludeAssistantMessages, FunctionToolDescription = value.FunctionToolDescription, AdditionalContextInstructions = value.AdditionalContextInstructions, RequestCitations = value.RequestCitations, CitationsPrompt = value.CitationsPrompt, CreatedAt = value.CreatedAt, UpdatedAt = value.UpdatedAt }; isNew = false; editing = true; }
     private async Task Save() { if (saving) return; await form!.ValidateAsync(); if (!form.IsValid) return; saving = true; try { if (isNew) await RagProviderProfileService.CreateAsync(model); else await RagProviderProfileService.UpdateAsync(model); Snackbar.Add(isNew ? "RAG Provider Profile created." : "RAG Provider Profile updated.", Severity.Success); editing = false; await Load(); } catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); } finally { saving = false; } }
