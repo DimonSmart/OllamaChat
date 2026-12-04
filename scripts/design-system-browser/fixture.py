@@ -40,10 +40,17 @@ def seed(root):
     data = Path(root) / "UserData"
     server_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "Demo Ollama"))
     (data / "user_settings.json").write_text(json.dumps({
-        "defaultModel": {"serverId": server_id, "modelName": MODEL},
+        "defaultModel": {"ServerId": server_id, "ModelName": MODEL},
         "userName": "Developer", "agentName": "Assistant",
-        "voiceInput": {"isEnabled": False}
+        "voiceInput": {"IsEnabled": False}
     }), encoding="utf-8")
+    # Match the persisted domain contract (nested record fields are PascalCase).
+    # Streaming exercises deliberately take longer than the MCP-only fixture timeout.
+    llm_file = data / "llm_servers.json"
+    llm_servers = json.loads(llm_file.read_text(encoding="utf-8"))
+    for server in llm_servers:
+        server["HttpTimeoutSeconds"] = 60
+    llm_file.write_text(json.dumps(llm_servers), encoding="utf-8")
     servers_file = data / "mcp_servers.json"
     servers = json.loads(servers_file.read_text(encoding="utf-8"))
     long_server = dict(servers[0])

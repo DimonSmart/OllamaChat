@@ -38,6 +38,29 @@ async function open(page, route, ready, theme, width, height) {
   await expect(ready(page)).toBeVisible();
 }
 
+// MudSelect renders both an outer and inner .mud-select element. Target the
+// actual accessible trigger and its own list, including portaled options.
+async function selectOption(page, trigger, optionText) {
+  await expect(trigger).toBeVisible({ timeout: 30000 });
+  await expect(trigger).toBeEnabled({ timeout: 30000 });
+  if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const listId = await trigger.getAttribute('aria-controls');
+  expect(listId).toBeTruthy();
+  const list = page.locator('[id="' + listId + '"]');
+  await expect(list).toBeVisible();
+  await list.getByText(optionText, { exact: true }).click();
+}
+
+async function selectFixtureModel(page) {
+  const picker = page.getByRole('button', { name: 'Select server and model' });
+  const popover = page.locator('.server-model-picker__compact-popover:visible');
+  if (!(await popover.isVisible())) await picker.click();
+  await expect(popover).toBeVisible();
+  await selectOption(page, popover.getByRole('combobox', { name: 'Model', exact: true }), modelName);
+  if (await popover.isVisible()) await page.keyboard.press('Escape');
+}
+
 async function capture(page, theme, width, height, name) {
   const folder = path.join(output, theme, width + 'x' + height);
   fs.mkdirSync(folder, { recursive: true });
@@ -139,10 +162,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await picker.click();
     await expect(p.locator('.server-model-picker__compact-popover:visible')).toBeVisible();
     await save('model-picker');
-    const modelSelect = p.locator('.server-model-picker__compact-popover:visible .mud-select').nth(1);
-    await expect(modelSelect.locator('input').first()).toBeEnabled();
-    await modelSelect.click();
-    await p.locator('.mud-popover-open:visible').getByText(modelName, { exact: true }).last().click();
+    await selectFixtureModel(p);
     const start = p.getByRole('button', { name: 'Start Chat', exact: true });
     await expect(start).toBeEnabled();
     await save('chat-launch-ready');
@@ -178,10 +198,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
   }
 
   screen('mcp-playground', '/mcp-playground?server=Demo%20MCP%2001', p => p.getByRole('button', { name: 'Go', exact: true }), async (p, save) => {
-    const selects = p.locator('.app-compact-form .mud-select');
-    await expect(selects.nth(1).locator('input').first()).toBeEnabled({ timeout: 30000 });
-    await selects.nth(1).click();
-    await p.locator('.mud-popover-open:visible').getByText('tool_01', { exact: true }).last().click();
+    await selectOption(p, p.getByRole('combobox', { name: 'Function', exact: true }), 'tool_01');
     await expect(p.getByRole('button', { name: 'Go', exact: true })).toBeEnabled();
     await p.getByRole('button', { name: 'Go', exact: true }).click();
     await expect(p.locator('.mcp-result')).toContainText('Deterministic MCP response', { timeout: 15000 });
@@ -248,6 +265,7 @@ if (verify) {
 
   async function startWorkspace(page) {
     const start = page.getByRole('button', { name: 'Start Chat', exact: true });
+    await selectFixtureModel(page);
     await expect(start).toBeEnabled({ timeout: 30000 });
     await start.click();
     await expect(page.locator('.chat-composer textarea')).toBeVisible({ timeout: 30000 });
