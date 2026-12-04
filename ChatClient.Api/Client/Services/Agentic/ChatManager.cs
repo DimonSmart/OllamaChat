@@ -1,4 +1,5 @@
 using ChatClient.Api.Services;
+using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Domain.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,6 +59,14 @@ public sealed class ManagedChatSession
         Runtime.PendingToolApproval is not null || Elicitation.Pending.Count != 0 ? OpenChatStatus.WaitingForUser :
         Volatile.Read(ref DependencyWaits) > 0 ? OpenChatStatus.WaitingForDependency :
         IsBusy ? OpenChatStatus.Running : OpenChatStatus.Idle;
+    public bool CanStop
+    {
+        get
+        {
+            lock (Gate)
+                return Closing is null && (ActiveRun is not null || IsBusy || Elicitation.Pending.Count != 0);
+        }
+    }
     public bool RequiresCloseConfirmation => IsBusy || Elicitation.Pending.Count != 0;
     public bool IsClosing { get { lock (Gate) return Closing is not null; } }
     public UnifiedAgentRuntimeChatSessionService Runtime { get; }
@@ -95,6 +104,23 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
     public void UpdateSavedTitle(Guid id, string title)
     {
         if (GetSession(id) is { } session) session.SavedTitle = string.IsNullOrWhiteSpace(title) ? "New chat" : title.Trim();
+    }
+
+    public async Task RenameAsync(Guid id, string title)
+    {
+        var session = GetSession(id) ?? throw new InvalidOperationException("The chat is no longer open.");
+        if (session.IsClosing || session.CanStop)
+            throw new InvalidOperationException("Stop the chat before renaming it.");
+        if (string.IsNullOrWhiteSpace(title))
+            throw new ArgumentException("Enter a chat name.", nameof(title));
+
+        var normalized = title.Trim();
+        var savedChats = session.Scope.ServiceProvider.GetRequiredService<ISavedChatService>();
+        if (await savedChats.GetAsync(id) is not null)
+            await savedChats.RenameAsync(id, normalized);
+
+        session.Runtime.InitialTitle = normalized;
+        UpdateSavedTitle(id, normalized);
     }
 
     public Task<ManagedChatSession> CreateAsync(ChatEngineSessionStartRequest request,

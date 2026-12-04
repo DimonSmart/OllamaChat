@@ -1,7 +1,4 @@
 @using ChatClient.Api.Client.Services.Agentic
-@using Microsoft.AspNetCore.Components
-@using Microsoft.JSInterop
-@using MudBlazor
 @implements IAsyncDisposable
 @inject ChatManager Manager
 @inject ChatSelection Selection
@@ -9,64 +6,123 @@
 @inject ISnackbar Snackbar
 
 <aside class="open-chat-list" aria-label="Open chats">
-    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                StartIcon="@Icons.Material.Filled.Add" Disabled="Launching" OnClick="NewChat">New chat</MudButton>
-    @if (Selected is not null)
-    {
-        <MudButton Variant="Variant.Text" Color="Color.Default" Size="Size.Small"
-                   StartIcon="@Icons.Material.Filled.SubdirectoryArrowRight" Disabled="Launching" OnClick="NewChildChat">New child chat</MudButton>
-    }
-    <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">OPEN CHATS</MudText>
-    @if (rows.Length == 0)
-    {
-        <MudText Typo="Typo.caption" Class="mud-text-secondary">No open chats</MudText>
-    }
-    @foreach (var row in rows)
-    {
-        <div @key="row.Session.Id"
-             class="@(ReferenceEquals(Selected, row.Session) ? "open-chat-row selected" : "open-chat-row")"
-             style="@($"--chat-tree-depth:{row.Depth}")">
-            @if (row.HasChildren)
-            {
-                <MudIconButton Icon="@(collapsed.Contains(row.Session.Id) ? Icons.Material.Filled.KeyboardArrowRight : Icons.Material.Filled.KeyboardArrowDown)"
-                               Size="Size.Small"
-                               Class="open-chat-expander"
-                               title="@(collapsed.Contains(row.Session.Id) ? "Expand branch" : "Collapse branch")"
-                               aria-label="@(collapsed.Contains(row.Session.Id) ? $"Expand {row.Title}" : $"Collapse {row.Title}")"
-                               OnClick="@(() => ToggleBranch(row.Session.Id))" />
-            }
-            else
-            {
-                <span class="open-chat-expander-spacer" aria-hidden="true"></span>
-            }
-            <button type="button" class="open-chat-select" title="@row.Title" aria-current="@(ReferenceEquals(Selected, row.Session) ? "true" : "false")"
-                    disabled="@(Launching || row.Status == OpenChatStatus.Closing)" @onclick="() => Selection.Select(row.Session)">
-                <span class="open-chat-title">@row.Title</span>
-                <span class="@StatusClass(row.Status)">@StatusText(row.Status)</span>
-                @if (row.HiddenActionCount > 0)
+    <div class="open-chat-tree">
+        @if (rows.Length == 0)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">No open chats</MudText>
+        }
+        @foreach (var row in rows)
+        {
+            <div @key="row.Session.Id"
+                 class="@(ReferenceEquals(Selected, row.Session) ? "open-chat-row selected" : "open-chat-row")"
+                 style="@($"--chat-tree-indent:{row.Depth * 14}px")"
+                 @oncontextmenu="args => OpenContextMenu(row.Session.Id, args)" @oncontextmenu:preventDefault>
+                @if (row.Depth > 0)
                 {
-                    <span class="open-chat-status mud-warning-text" title="Chats requiring input">@row.HiddenActionCount</span>
+                    <span class="open-chat-guides" aria-hidden="true"></span>
                 }
-            </button>
-            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" title="Close chat"
-                           aria-label="@($"Close {row.Title}")" Disabled="@(Launching || row.Status == OpenChatStatus.Closing)"
-                           OnClick="@(() => CloseAsync(row.Session))" />
-        </div>
-    }
+                @if (row.HasChildren)
+                {
+                    <MudIconButton Icon="@(collapsed.Contains(row.Session.Id) ? Icons.Material.Filled.KeyboardArrowRight : Icons.Material.Filled.KeyboardArrowDown)"
+                                   Size="Size.Small" Class="open-chat-expander"
+                                   aria-expanded="@(!collapsed.Contains(row.Session.Id) ? "true" : "false")"
+                                   title="@(collapsed.Contains(row.Session.Id) ? "Expand branch" : "Collapse branch")"
+                                   aria-label="@(collapsed.Contains(row.Session.Id) ? $"Expand {row.Title}" : $"Collapse {row.Title}")"
+                                   OnClick="@(() => ToggleBranch(row.Session.Id))" />
+                }
+                else
+                {
+                    <span class="open-chat-expander-spacer" aria-hidden="true"></span>
+                }
+                <span class="@($"open-chat-indicator {StatusClass(row.Status)}")" title="@StatusText(row.Status)" role="img" aria-label="@StatusText(row.Status)">
+                    @if (row.Status == OpenChatStatus.Running)
+                    {
+                        <span class="open-chat-spinner"></span>
+                    }
+                    else if (row.Status == OpenChatStatus.Idle)
+                    {
+                        <span class="open-chat-dot"></span>
+                    }
+                    else
+                    {
+                        <MudIcon Icon="@StatusIcon(row.Status)" Size="Size.Small" />
+                    }
+                </span>
+                <button type="button" class="open-chat-select" title="@row.Title" aria-current="@(ReferenceEquals(Selected, row.Session) ? "true" : "false")"
+                        disabled="@(Launching || row.Status == OpenChatStatus.Closing)" @onclick="() => Selection.Select(row.Session)">
+                    <span class="open-chat-title">@row.Title</span>
+                </button>
+                <span class="open-chat-descendants">
+                    @if (row.Hidden.Waiting > 0)
+                    {
+                        <span class="open-chat-warning" role="img" title="@($"Hidden descendants requiring input: {row.Hidden.Waiting}")" aria-label="@($"Hidden descendants requiring input: {row.Hidden.Waiting}")">
+                            <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Size="Size.Small" />
+                        </span>
+                    }
+                    @if (row.Hidden.Errors > 0)
+                    {
+                        <span class="open-chat-error" role="img" title="@($"Hidden descendants with errors: {row.Hidden.Errors}")" aria-label="@($"Hidden descendants with errors: {row.Hidden.Errors}")">
+                            <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" />
+                        </span>
+                    }
+                    @if (row.Hidden.Running > 0)
+                    {
+                        <span class="open-chat-running" role="img" title="@($"Hidden descendants executing or waiting for dependencies: {row.Hidden.Running}")" aria-label="@($"Hidden descendants executing or waiting for dependencies: {row.Hidden.Running}")">
+                            <span class="open-chat-spinner"></span>
+                        </span>
+                    }
+                </span>
+                <MudMenu @ref="menus[row.Session.Id]" Icon="@Icons.Material.Filled.MoreHoriz" Size="Size.Small" Dense="true"
+                         Class="open-chat-menu" ListClass="open-chat-context-menu"
+                         AriaLabel="@($"Actions for {row.Title}")" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <MudMenuItem Icon="@Icons.Material.Filled.SubdirectoryArrowRight" Label="New child chat"
+                                 Disabled="@(Launching || row.Status == OpenChatStatus.Closing)" OnClick="@(() => NewChildChat(row.Session))" />
+                    <MudMenuItem Icon="@Icons.Material.Filled.Edit" Label="Rename"
+                                 Disabled="@(Launching || row.CanStop || row.Status == OpenChatStatus.Closing)" OnClick="@(() => BeginRename(row.Session))" />
+                    <MudDivider />
+                    <MudMenuItem Icon="@Icons.Material.Filled.Stop" Label="Stop execution"
+                                 Disabled="@(!row.CanStop)" OnClick="@(() => StopAsync(row.Session))" />
+                    <MudDivider />
+                    <MudMenuItem Icon="@Icons.Material.Filled.Close" IconColor="Color.Error" Label="Close chat"
+                                 Disabled="@(Launching || row.Status == OpenChatStatus.Closing)" OnClick="@(() => CloseAsync(row.Session))" />
+                </MudMenu>
+            </div>
+        }
+    </div>
 </aside>
+
+<AppEditDialog @bind-Visible="renameVisible" Title="Rename chat" OnSave="RenameAsync" SaveDisabled="@string.IsNullOrWhiteSpace(renameTitle)">
+    <MudTextField T="string" @bind-Value="renameTitle" Label="Chat name" Immediate="true" Margin="Margin.Dense" Variant="Variant.Outlined" />
+</AppEditDialog>
 
 @code {
     [Parameter] public ManagedChatSession? Selected { get; set; }
     [Parameter] public bool Launching { get; set; }
     [Parameter] public EventCallback<Guid?> OnNewChatRequested { get; set; }
 
-    private sealed record Row(ManagedChatSession Session, string Title, OpenChatStatus Status, int Depth, bool HasChildren, int HiddenActionCount);
+    private sealed record Row(ManagedChatSession Session, string Title, OpenChatStatus Status, int Depth, bool HasChildren, bool CanStop, OpenChatTree.HiddenStates Hidden);
     private Row[] rows = [];
     private readonly HashSet<Guid> collapsed = [];
+    private readonly Dictionary<Guid, MudMenu> menus = [];
     private readonly CancellationTokenSource lifetime = new();
     private Task? observer;
+    private Guid? lastSelection;
+    private ManagedChatSession? renameSession;
+    private bool renameVisible;
+    private string renameTitle = string.Empty;
 
-    protected override void OnInitialized() => Refresh();
+    protected override void OnParametersSet()
+    {
+        if (lastSelection != Selected?.Id)
+        {
+            lastSelection = Selected?.Id;
+            if (Selected is { } selected)
+                OpenChatTree.ExpandAncestors(Manager.GetSessions(), session => session.Id, session => session.ParentChatId, selected.Id, collapsed);
+        }
+        Refresh();
+    }
 
     protected override void OnAfterRender(bool firstRender)
     {
@@ -75,31 +131,59 @@
 
     private Task NewChat() => OnNewChatRequested.InvokeAsync(null);
 
-    private Task NewChildChat() =>
-        Selected is null ? Task.CompletedTask : OnNewChatRequested.InvokeAsync(Selected.Id);
+    private bool IsCurrent(ManagedChatSession session) =>
+        ReferenceEquals(Manager.GetSession(session.Id), session) && !session.IsClosing;
+
+    private Task NewChildChat(ManagedChatSession session) =>
+        !Launching && IsCurrent(session) ? OnNewChatRequested.InvokeAsync(session.Id) : Task.CompletedTask;
+
+    private Task OpenContextMenu(Guid id, MouseEventArgs args) =>
+        menus.TryGetValue(id, out var menu) ? menu.OpenMenuAsync(args) : Task.CompletedTask;
+
+    private void BeginRename(ManagedChatSession session)
+    {
+        if (!IsCurrent(session) || session.CanStop || Launching) return;
+        renameSession = session;
+        renameTitle = session.Title;
+        renameVisible = true;
+    }
+
+    private async Task RenameAsync()
+    {
+        if (renameSession is not { } session || !IsCurrent(session)) { renameVisible = false; return; }
+        try
+        {
+            await Manager.RenameAsync(session.Id, renameTitle);
+            renameVisible = false;
+            Refresh();
+        }
+        catch (Exception ex) { Snackbar.Add($"Could not rename chat: {ex.Message}", Severity.Error); }
+    }
+
+    private async Task StopAsync(ManagedChatSession session)
+    {
+        try
+        {
+            if (IsCurrent(session) && session.CanStop)
+                await Manager.CancelAsync(session.Id);
+            Refresh();
+        }
+        catch (Exception ex) { Snackbar.Add($"Could not stop chat: {ex.Message}", Severity.Error); }
+    }
 
     private bool Refresh()
     {
         var sessions = Manager.GetSessions().ToArray();
         var openIds = sessions.Select(session => session.Id).ToHashSet();
         collapsed.RemoveWhere(id => !openIds.Contains(id));
+        foreach (var id in menus.Keys.Where(id => !openIds.Contains(id)).ToArray())
+            menus.Remove(id);
 
+        var statuses = sessions.ToDictionary(session => session.Id, session => session.Status);
         var byParent = sessions.Where(s => s.ParentChatId.HasValue).ToLookup(s => s.ParentChatId!.Value);
-        int CountWaiting(Guid root)
-        {
-            var visited = new HashSet<Guid> { root };
-            var pending = new Stack<ManagedChatSession>(byParent[root]);
-            var count = 0;
-            while (pending.TryPop(out var child))
-            {
-                if (!visited.Add(child.Id)) continue;
-                if (child.Status == OpenChatStatus.WaitingForUser) count++;
-                foreach (var descendant in byParent[child.Id]) pending.Push(descendant);
-            }
-            return count;
-        }
         var next = OpenChatTree.Build(sessions, session => session.Id, session => session.ParentChatId, collapsed)
-            .Select(row => new Row(row.Item, row.Item.Title, row.Item.Status, row.Depth, row.HasChildren, collapsed.Contains(row.Item.Id) ? CountWaiting(row.Item.Id) : 0))
+            .Select(row => new Row(row.Item, row.Item.Title, statuses[row.Item.Id], row.Depth, row.HasChildren, row.Item.CanStop,
+                collapsed.Contains(row.Item.Id) ? OpenChatTree.SummarizeDescendants(row.Item.Id, byParent, session => session.Id, session => statuses[session.Id]) : default))
             .ToArray();
         if (rows.SequenceEqual(next))
             return false;
@@ -129,10 +213,11 @@
     {
         try
         {
+            if (!IsCurrent(session) || Launching) return;
             if (session.RequiresCloseConfirmation &&
                 !await JS.InvokeAsync<bool>("confirm", "Close this chat and stop its current work? Saved history will be retained."))
                 return;
-            if (ReferenceEquals(Manager.GetSession(session.Id), session))
+            if (IsCurrent(session))
                 await Manager.CloseAsync(session.Id);
             Refresh();
         }
@@ -148,10 +233,18 @@
 
     private static string StatusClass(OpenChatStatus status) => status switch
     {
-        OpenChatStatus.Error => "open-chat-status mud-error-text",
-        OpenChatStatus.WaitingForUser => "open-chat-status mud-warning-text",
-        OpenChatStatus.Running => "open-chat-status mud-primary-text",
-        _ => "open-chat-status mud-text-secondary"
+        OpenChatStatus.Error => "open-chat-error",
+        OpenChatStatus.WaitingForUser => "open-chat-warning",
+        OpenChatStatus.Running => "open-chat-running",
+        _ => "open-chat-muted"
+    };
+
+    private static string StatusIcon(OpenChatStatus status) => status switch
+    {
+        OpenChatStatus.Error => Icons.Material.Filled.ErrorOutline,
+        OpenChatStatus.WaitingForUser => Icons.Material.Filled.WarningAmber,
+        OpenChatStatus.WaitingForDependency => Icons.Material.Filled.HourglassEmpty,
+        _ => Icons.Material.Filled.RemoveCircleOutline
     };
 
     public async ValueTask DisposeAsync()

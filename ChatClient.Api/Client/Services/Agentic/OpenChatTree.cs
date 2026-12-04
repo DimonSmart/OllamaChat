@@ -4,6 +4,54 @@ public static class OpenChatTree
 {
     public sealed record Row<T>(T Item, int Depth, bool HasChildren);
 
+    public readonly record struct HiddenStates(int Waiting, int Errors, int Running);
+
+    public static HiddenStates SummarizeDescendants<T>(
+        Guid root,
+        ILookup<Guid, T> children,
+        Func<T, Guid> getId,
+        Func<T, OpenChatStatus> getStatus)
+    {
+        var visited = new HashSet<Guid> { root };
+        var pending = new Stack<T>(children[root]);
+        int waiting = 0, errors = 0, running = 0;
+        while (pending.TryPop(out var child))
+        {
+            var id = getId(child);
+            if (!visited.Add(id))
+                continue;
+
+            switch (getStatus(child))
+            {
+                case OpenChatStatus.WaitingForUser: waiting++; break;
+                case OpenChatStatus.Error: errors++; break;
+                case OpenChatStatus.Running:
+                case OpenChatStatus.WaitingForDependency: running++; break;
+            }
+
+            foreach (var descendant in children[id])
+                pending.Push(descendant);
+        }
+        return new HiddenStates(waiting, errors, running);
+    }
+
+    public static void ExpandAncestors<T>(
+        IReadOnlyList<T> items,
+        Func<T, Guid> getId,
+        Func<T, Guid?> getParentId,
+        Guid selectedId,
+        ISet<Guid> collapsed)
+    {
+        var byId = items.ToDictionary(getId);
+        var visited = new HashSet<Guid> { selectedId };
+        while (byId.TryGetValue(selectedId, out var item) &&
+               getParentId(item) is Guid parent && visited.Add(parent))
+        {
+            collapsed.Remove(parent);
+            selectedId = parent;
+        }
+    }
+
     public static IReadOnlyList<Row<T>> Build<T>(
         IReadOnlyList<T> items,
         Func<T, Guid> getId,

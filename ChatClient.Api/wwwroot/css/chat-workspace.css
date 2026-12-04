@@ -108,3 +108,6 @@
         grid-template-rows: fit-content(30%) minmax(0, 1fr);
     }
 }
+
+/* OpenChatList owns this portaled MudMenu list; isolated CSS cannot reach it. */
+.open-chat-context-menu .mud-menu-item { white-space: nowrap; }

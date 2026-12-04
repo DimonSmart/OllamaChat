@@ -30,7 +30,13 @@ async function closeAllChats(page) {
   try {
     let count = await rows.count();
     while (count > 0) {
-      await rows.first().getByRole('button', { name: /^Close / }).click();
+      const actions = rows.first().getByRole('button', { name: /^Actions for / });
+      if (await actions.count()) {
+        await actions.click();
+        await page.locator('.open-chat-context-menu:visible').getByText('Close chat', { exact: true }).click();
+      } else {
+        await rows.first().getByRole('button', { name: /^Close / }).click();
+      }
       await expect(rows).toHaveCount(count - 1, { timeout: 30000 });
       count--;
     }
@@ -299,7 +305,7 @@ if (verify) {
         messages: rect('.chat-messages-container'),
         composer: rect('.chat-input-panel'),
         workspace: rect('.chat-workspace'),
-        chats: rect('.open-chat-list'),
+        chats: rect(document.querySelector('.open-chat-tree') ? '.open-chat-tree' : '.open-chat-list'),
         toolbar: rect('.application-toolbar'),
         pageWidth: document.scrollingElement.scrollWidth,
         pageHeight: document.scrollingElement.scrollHeight,
