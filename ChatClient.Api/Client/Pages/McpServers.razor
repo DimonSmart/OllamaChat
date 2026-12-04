@@ -12,7 +12,7 @@
 @inject NavigationManager NavigationManager
 
 <AppPage Title="MCP Servers">
-    <AppCrudToolbar AddText="Add Server" OnAdd="AddNewServer" SearchTextChanged="OnSearch" SearchPlaceholder="Search servers...">
+    <AppCrudToolbar AddText="Add Server" OnAdd="AddNewServer" SearchText="@searchString" SearchTextChanged="OnSearch" SearchPlaceholder="Search servers...">
         <Actions>
             <MudButton Variant="Variant.Outlined"
                        Color="Color.Default"
@@ -26,9 +26,11 @@
 
         @if (loading)
         {
-            <MudStack Justify="Justify.Center" Class="my-4">
-                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-            </MudStack>
+            <AppLoadingState Message="Loading MCP servers..." />
+        }
+        else if (loadError is not null)
+        {
+            <AppErrorState Message="@loadError" OnRetry="LoadServers" />
         }
         else
         {
@@ -37,10 +39,9 @@
                          ReadOnly="true"
                          Bordered="true"
                          Hover="true"
-                         Striped="true"
                          Dense="true"
                          FixedHeader="true"
-                         Height="100%">
+                         Height="100%" Class="app-management-table">
                 <Columns>
                     <TemplateColumn Title="Name" isEditable="false">
                         <CellTemplate>
@@ -136,10 +137,8 @@
                 <PagerContent>
                     <MudDataGridPager T="IMcpServerDescriptor" PageSizeOptions="new[] { 10, 25, 50, 100 }" />
                 </PagerContent>
-                <NoRecordsContent><MudText Class="pa-3">No MCP servers yet.</MudText></NoRecordsContent>
-                <LoadingContent>
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.Center" Class="pa-3"><MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Small" /><MudText>Loading servers...</MudText></MudStack>
-                </LoadingContent>
+                <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(servers.Count > 0 && !string.IsNullOrWhiteSpace(searchString) ? "No matching MCP servers." : "No MCP servers yet.")</MudText></NoRecordsContent>
+                <LoadingContent><AppLoadingState Message="Loading MCP servers..." /></LoadingContent>
             </MudDataGrid>
         }
 </AppPage>
@@ -185,11 +184,22 @@
                       Margin="Margin.Dense"
                       Clearable="true"
                       Placeholder="Select model for MCP sampling requests">
+                @if (!string.IsNullOrWhiteSpace(editingServer.SamplingModel) && !availableModels.Any(m => m.Name == editingServer.SamplingModel))
+                {
+                    <MudSelectItem Value="@editingServer.SamplingModel">@editingServer.SamplingModel</MudSelectItem>
+                }
                 @foreach (var model in availableModels)
                 {
                     <MudSelectItem Value="@model.Name">@model.Name</MudSelectItem>
                 }
             </MudSelect></MudItem>
+            <MudItem xs="12" sm="4">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="@loadingSamplingModels" OnClick="LoadAvailableModels">@(loadingSamplingModels ? "Loading..." : "Load models")</MudButton>
+            </MudItem>
+            @if (samplingModelsError is not null)
+            {
+                <MudItem xs="12"><MudAlert Severity="Severity.Warning" Dense="true">@samplingModelsError <MudLink Href="/llm-servers">LLM Servers</MudLink></MudAlert></MudItem>
+            }
             <MudItem xs="12"><MudText Typo="Typo.caption" Class="mud-text-secondary">
                 If not specified, the user's default model will be used for sampling requests from this server.
             </MudText></MudItem>
@@ -254,7 +264,10 @@
     private List<IMcpServerDescriptor> servers = new();
     private List<IMcpServerDescriptor> filteredServers = new();
     private List<OllamaModel> availableModels = new();
+    private bool loadingSamplingModels;
+    private string? samplingModelsError;
     private bool loading = true;
+    private string? loadError;
     private IMcpServerDescriptor? serverToDelete;
     private McpServerConfig editingServer = new();
     private bool showDeleteDialog { get; set; } = false;
@@ -306,20 +319,22 @@
     protected override async Task OnInitializedAsync()
     {
         await LoadServers();
-        await LoadAvailableModels();
     }
     
     private async Task LoadAvailableModels()
     {
+        if (loadingSamplingModels) return;
+        loadingSamplingModels = true;
+        samplingModelsError = null;
         try
         {
             availableModels = (await OllamaService.GetModelsAsync(Guid.Empty)).ToList();
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Warning: Could not load available models: {ex.Message}", Severity.Warning);
-            availableModels = [];
+            samplingModelsError = $"Could not load sampling models: {ex.Message}";
         }
+        finally { loadingSamplingModels = false; }
     }
 
     private async Task LoadServers()
@@ -327,16 +342,18 @@
         try
         {
             loading = true;
+            loadError = null;
             StateHasChanged();
 
             servers = (await McpServerConfigService.GetAllAsync())
                 .OrderByDescending(IsBuiltIn)
                 .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            filteredServers = new List<IMcpServerDescriptor>(servers);
+            ApplySearch();
         }
         catch (Exception ex)
         {
+            loadError = $"Failed to load MCP servers: {ex.Message}";
             Snackbar.Add($"Error loading MCP servers: {ex.Message}", Severity.Error);
         }
         finally

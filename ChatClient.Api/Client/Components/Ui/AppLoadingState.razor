@@ -1,0 +1,8 @@
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.Center" Class="app-list-state" role="status">
+    <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Small" />
+    <MudText Typo="Typo.body2">@Message</MudText>
+</MudStack>
+
+@code {
+    [Parameter] public string Message { get; set; } = "Loading...";
+}

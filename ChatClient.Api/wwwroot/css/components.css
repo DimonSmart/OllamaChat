@@ -194,3 +194,22 @@
 .server-model-picker__compact-popover { width: min(22rem, calc(100vw - 2rem)); }
 
 .app-preformatted-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Administrative lists: MudBlazor owns paging and selection; overflow stays local. */
+.app-management-table {
+    min-width: 0;
+    max-width: 100%;
+    box-shadow: none;
+}
+
+.app-management-table .mud-table-container {
+    overflow-x: auto;
+}
+
+.app-management-table .mud-table-cell {
+    vertical-align: middle;
+}
+
+.app-list-state {
+    padding: var(--app-section-gap);
+}

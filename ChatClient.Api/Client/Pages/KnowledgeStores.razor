@@ -146,7 +146,7 @@
                         </MudStack>
                     }
 
-                    <MudTable Items="FilteredDocuments" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Class="mt-1">
+                    <MudTable Items="FilteredDocuments" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Class="mt-1 app-management-table" Bordered="true" Elevation="0">
                         <HeaderContent>
                             <MudTh>File</MudTh>
                             <MudTh>Size</MudTh>
@@ -182,8 +182,9 @@
                                 </MudMenu>
                             </MudTd>
                         </RowTemplate>
+                        <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(string.IsNullOrWhiteSpace(documentSearch) ? "No documents." : "No matching documents.")</MudText></NoRecordsContent>
                         <PagerContent>
-                            <MudTablePager PageSizeOptions="new int[] { 25, 50, 100 }" />
+                            <MudTablePager PageSizeOptions="new[] { 10, 25, 50, 100 }" />
                         </PagerContent>
                     </MudTable>
                 </AppSection>

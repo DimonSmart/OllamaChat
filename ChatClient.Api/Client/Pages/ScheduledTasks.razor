@@ -48,14 +48,11 @@
     }
     @if (loading)
     {
-        <MudStack Justify="Justify.Center" Class="my-4">
-            <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-        </MudStack>
+        <AppLoadingState Message="Loading scheduled tasks..." />
     }
-    else
+    else if (storageError is null)
     {
-        <MudDataGrid T="ScheduledTaskView" Items="@filtered" ReadOnly="true" Bordered="true" Hover="true"
-                     Striped="true" Dense="true" FixedHeader="true">
+        <MudDataGrid T="ScheduledTaskView" Items="@filtered" ReadOnly="true" Bordered="true" Hover="true" Dense="true" FixedHeader="true" Class="app-management-table">
             <Columns>
                 <TemplateColumn Title="Name" SortBy="x => x.Definition.Name">
                     <CellTemplate>
@@ -150,7 +147,7 @@
                 </TemplateColumn>
             </Columns>
             <PagerContent><MudDataGridPager T="ScheduledTaskView" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
-            <NoRecordsContent><MudText Class="pa-3">No scheduled tasks yet.</MudText></NoRecordsContent>
+            <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(timers.Count > 0 && !string.IsNullOrWhiteSpace(searchText) ? "No matching scheduled tasks." : "No scheduled tasks yet.")</MudText></NoRecordsContent>
         </MudDataGrid>
     }
 </AppPage>

@@ -10,7 +10,7 @@
 @inject ISnackbar Snackbar
 
 <AppPage Title="Workflow Definitions">
-    <AppCrudToolbar AddText="Add Workflow" OnAdd="AddNewWorkflowAsync" AddDisabled="restoringBuiltInWorkflows" SearchTextChanged="OnSearch" SearchPlaceholder="Search workflows...">
+    <AppCrudToolbar AddText="Add Workflow" OnAdd="AddNewWorkflowAsync" AddDisabled="restoringBuiltInWorkflows" SearchText="@searchString" SearchTextChanged="OnSearch" SearchPlaceholder="Search workflows...">
         <Actions>
             <MudButton Variant="Variant.Outlined"
                        Color="Color.Default"
@@ -25,9 +25,11 @@
 
         @if (loading)
         {
-            <MudStack Justify="Justify.Center" Class="my-4">
-                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-            </MudStack>
+            <AppLoadingState Message="Loading workflow definitions..." />
+        }
+        else if (loadError is not null)
+        {
+            <AppErrorState Message="@loadError" OnRetry="LoadWorkflowsAsync" />
         }
         else
         {
@@ -36,10 +38,9 @@
                          ReadOnly="true"
                          Bordered="true"
                          Hover="true"
-                         Striped="true"
                          Dense="true"
                          FixedHeader="true"
-                         Height="100%">
+                         Height="100%" Class="app-management-table">
                 <Columns>
                     <TemplateColumn Title="Name" isEditable="false">
                         <CellTemplate>
@@ -93,10 +94,8 @@
                 <PagerContent>
                     <MudDataGridPager T="SavedWorkflowDefinition" PageSizeOptions="new[] { 10, 25, 50, 100 }" />
                 </PagerContent>
-                <NoRecordsContent><MudText Class="pa-3">No workflow definitions yet.</MudText></NoRecordsContent>
-                <LoadingContent>
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.Center" Class="pa-3"><MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Small" /><MudText>Loading workflow definitions...</MudText></MudStack>
-                </LoadingContent>
+                <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(workflows.Count > 0 && !string.IsNullOrWhiteSpace(searchString) ? "No matching workflow definitions." : "No workflow definitions yet.")</MudText></NoRecordsContent>
+                <LoadingContent><AppLoadingState Message="Loading workflow definitions..." /></LoadingContent>
             </MudDataGrid>
         }
 </AppPage>
@@ -187,6 +186,7 @@
     private SavedWorkflowDefinition? workflowToDelete;
     private CompiledWorkflowDefinition? compiledEditingWorkflow;
     private bool loading = true;
+    private string? loadError;
     private bool showDeleteDialog;
     private bool showEditWorkflowDialog;
     private bool showRestoreBuiltInWorkflowsDialog;
@@ -206,6 +206,7 @@
         try
         {
             loading = true;
+            loadError = null;
             StateHasChanged();
 
             workflows = (await WorkflowDefinitionService.GetAllAsync()).ToList();
@@ -213,6 +214,7 @@
         }
         catch (Exception ex)
         {
+            loadError = $"Failed to load workflow definitions: {ex.Message}";
             Snackbar.Add($"Error loading workflow definitions: {ex.Message}", Severity.Error);
         }
         finally

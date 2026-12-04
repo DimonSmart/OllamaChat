@@ -35,11 +35,15 @@
                 This Knowledge Store is not ready for search. Complete indexing or reindex it with the current configuration.
             </MudAlert>
         }
-        @if (hasSearched && !isSearching && results.Count == 0 && IsSelectedStoreReadyForSearch)
+        @if (hasSearched && searchError is null && !isSearching && results.Count == 0 && IsSelectedStoreReadyForSearch)
         {
             <MudAlert Severity="Severity.Info" Dense="true">
                 No indexed chunks were returned for this Knowledge Store.
             </MudAlert>
+        }
+        @if (searchError is not null)
+        {
+            <AppErrorState Message="@searchError" OnRetry="SearchAsync" />
         }
         @foreach (var result in results)
         {
@@ -73,6 +77,8 @@
 
     protected override async Task OnInitializedAsync() => stores = (await Stores.GetAllAsync()).OrderBy(x => x.Name).ToList();
 
+    private string? searchError;
+
     private async Task SearchAsync()
     {
         if (isSearching || selectedStoreId is not Guid id || string.IsNullOrWhiteSpace(query) || !IsSelectedStoreReadyForSearch)
@@ -80,6 +86,7 @@
 
         isSearching = true;
         hasSearched = false;
+        searchError = null;
         results.Clear();
 
         try
@@ -95,7 +102,7 @@
         }
         catch (Exception ex)
         {
-            Snackbar.Add(ex.Message, Severity.Error);
+            searchError = ex.Message;
         }
         finally
         {

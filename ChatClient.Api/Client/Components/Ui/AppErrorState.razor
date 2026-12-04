@@ -1,0 +1,12 @@
+<MudAlert Severity="Severity.Error" Dense="true" role="alert">
+    @Message
+    @if (OnRetry.HasDelegate)
+    {
+        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="OnRetry">Retry</MudButton>
+    }
+</MudAlert>
+
+@code {
+    [Parameter, EditorRequired] public string Message { get; set; } = string.Empty;
+    [Parameter] public EventCallback OnRetry { get; set; }
+}

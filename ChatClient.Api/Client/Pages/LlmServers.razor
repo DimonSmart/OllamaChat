@@ -13,13 +13,15 @@
 
         @if (loading)
         {
-            <MudStack Justify="Justify.Center" Class="my-4">
-                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-            </MudStack>
+            <AppLoadingState Message="Loading LLM servers..." />
+        }
+        else if (loadError is not null)
+        {
+            <AppErrorState Message="@loadError" OnRetry="LoadServers" />
         }
         else
         {
-            <MudTable Items="servers" Hover="true" Striped="true" Bordered="true" Dense="true">
+            <MudTable Items="servers" Hover="true" Bordered="true" Dense="true" Class="app-management-table" Elevation="0">
                 <HeaderContent>
                     <MudTh>Name</MudTh>
                     <MudTh>Type</MudTh>
@@ -40,10 +42,9 @@
                         </div>
                     </MudTd>
                 </RowTemplate>
-                <NoRecordsContent>
-                    <MudText Class="pa-3">No LLM servers yet.</MudText>
-                </NoRecordsContent>
-            </MudTable>
+                <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">No LLM servers yet.</MudText></NoRecordsContent>
+                <PagerContent><MudTablePager PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
+</MudTable>
         }
 </AppPage>
 
@@ -58,6 +59,7 @@
 @code {
     private List<LlmServerConfig> servers = new();
     private bool loading = true;
+    private string? loadError;
     private bool editDialog;
     private bool deleteDialog;
     private LlmServerConfig editingServer = new();
@@ -74,10 +76,12 @@
         try
         {
             loading = true;
+            loadError = null;
             servers = (await LlmServerConfigService.GetAllAsync()).ToList();
         }
         catch (Exception ex)
         {
+            loadError = $"Failed to load LLM servers: {ex.Message}";
             Snackbar.Add($"Error loading servers: {ex.Message}", Severity.Error);
         }
         finally

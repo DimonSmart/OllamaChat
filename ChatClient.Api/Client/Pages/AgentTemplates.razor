@@ -21,10 +21,10 @@
 @inject IRagProviderProfileService RagProviderProfileService
 
 <AppPage Title="Agent Templates">
-    <AppCrudToolbar AddText="Add Agent Template" OnAdd="AddNewAgent" AddDisabled="restoringBuiltInAgents" SearchTextChanged="OnSearch" SearchPlaceholder="Search agent templates...">
+    <AppCrudToolbar AddText="Add Agent Template" OnAdd="AddNewAgent" AddDisabled="restoringBuiltInAgents" SearchText="@searchString" SearchTextChanged="OnSearch" SearchPlaceholder="Search agent templates...">
         <Actions>
             <MudButton Variant="Variant.Outlined"
-                       Color="Color.Warning"
+                       Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.Restore"
                        OnClick="ConfirmRestoreBuiltInAgents"
                        Disabled="@(loading || restoringBuiltInAgents)"
@@ -36,9 +36,11 @@
 
         @if (loading)
         {
-            <MudStack Justify="Justify.Center" Class="my-4">
-                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-            </MudStack>
+            <AppLoadingState Message="Loading agent templates..." />
+        }
+        else if (loadError is not null)
+        {
+            <AppErrorState Message="@loadError" OnRetry="LoadAgents" />
         }
         else
         {
@@ -47,10 +49,9 @@
                          ReadOnly="true"
                          Bordered="true"
                          Hover="true"
-                         Striped="true"
                          Dense="true"
                          FixedHeader="true"
-                         Height="100%">
+                         Height="100%" Class="app-management-table">
                 <Columns>
                     <PropertyColumn Property="x => x.AgentName" Title="Name" SortBy="x => x.AgentName" />
                     <TemplateColumn Title="Summary" isEditable="false">
@@ -152,10 +153,8 @@
                 <PagerContent>
                     <MudDataGridPager T="AgentTemplateDefinition" PageSizeOptions="new[] { 10, 25, 50, 100 }" />
                 </PagerContent>
-                <NoRecordsContent><MudText Class="pa-3">No agent templates yet.</MudText></NoRecordsContent>
-                <LoadingContent>
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.Center" Class="pa-3"><MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Small" /><MudText>Loading agent templates...</MudText></MudStack>
-                </LoadingContent>
+                <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(agents.Count > 0 && !string.IsNullOrWhiteSpace(searchString) ? "No matching agent templates." : "No agent templates yet.")</MudText></NoRecordsContent>
+                <LoadingContent><AppLoadingState Message="Loading agent templates..." /></LoadingContent>
             </MudDataGrid>
         }
 </AppPage>
@@ -260,6 +259,7 @@
     private List<AgentTemplateDefinition> agents = new();
     private List<AgentTemplateDefinition> filteredAgents = new();
     private bool loading = true;
+    private string? loadError;
     private AgentTemplateDefinition? agentToDelete;
     private AgentTemplateDefinition editingAgent = new();
     private bool showDeleteDialog { get; set; }
@@ -323,15 +323,17 @@
         try
         {
             loading = true;
+            loadError = null;
             StateHasChanged();
 
             agents = (await AgentService.GetAllAsync()).ToList();
-            filteredAgents = agents;
+            ApplySearch();
 
             knowledgeStores = (await KnowledgeStoreService.GetAllAsync()).ToList();
         }
         catch (Exception ex)
         {
+            loadError = $"Failed to load agent templates: {ex.Message}";
             Snackbar.Add($"Error loading agents: {ex.Message}", Severity.Error);
         }
         finally
