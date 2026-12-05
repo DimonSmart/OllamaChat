@@ -10,7 +10,7 @@
     <div class="chat-current-title session-inspector-heading">
         <div class="session-inspector-identity">
             <MudText Typo="Typo.subtitle2">@Title</MudText>
-            <MudText Typo="Typo.caption" Class="mud-text-secondary">@AgentName · @ModelLabel @if (SessionState?.Mode is { } currentMode) { <span> · @currentMode</span> }</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@AgentName · @ModelLabel@if (SessionState?.Mode is { } currentMode) { <span> · @currentMode</span> }</MudText>
         </div>
         <MudTooltip Text="Session Inspector">
             <MudIconButton Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" aria-label="Session Inspector"
@@ -142,13 +142,18 @@
 
                                 }
                             }
-                            else if (CurrentTab == "Context" && SessionState is not null)
+                            else if (CurrentTab == "Context")
                             {
-                                var fileAccess = SessionState.FileAccess;
-                                var fileMemory = SessionState.FileMemory;
-                                var sandbox = SessionState.Sandbox;
+                                var fileAccess = SessionState?.FileAccess;
+                                var fileMemory = SessionState?.FileMemory;
+                                var sandbox = SessionState?.Sandbox;
                                 var workspacePath = fileAccess?.WorkspacePath ?? sandbox?.WorkspacePath;
-                    @if (SessionState.Compaction is { } compaction)
+                                @if (RecentInputUsage is not null)
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Last completed run input tokens (aggregate)</MudText>
+                                    <MudText Typo="Typo.body2">@RecentInputUsage</MudText>
+                                }
+                    @if (SessionState?.Compaction is { } compaction)
                     {
                         <MudStack Class="mt-2" Spacing="1">
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Compaction</MudText>
@@ -245,6 +250,7 @@
     [Parameter] public HarnessTraceSession TraceSession { get; set; } = null!;
     [Parameter] public ContextCaptureStore CaptureStore { get; set; } = null!;
     [Parameter] public IReadOnlyList<McpServerSessionBinding>? McpBindings { get; set; }
+    [Parameter] public string? RecentInputUsage { get; set; }
     [Parameter] public bool IsLlmAnswering { get; set; }
     [Parameter] public bool HasPendingApproval { get; set; }
     [Parameter] public EventCallback<string> OnAgentModeChanged { get; set; }
@@ -264,7 +270,7 @@
             yield return "Overview";
             if (McpBindings?.Any(b => b.Enabled) == true || (SessionState?.Skills?.Count ?? 0) > 0 || (SessionState?.SkillDiagnostics?.Count ?? 0) > 0)
                 yield return "Tools";
-            if (SessionState is { } state && (state.FileAccess is not null || state.FileMemory is not null || state.Sandbox is not null || state.Compaction is not null))
+            if (RecentInputUsage is not null || SessionState is { } state && (state.FileAccess is not null || state.FileMemory is not null || state.Sandbox is not null || state.Compaction is not null))
                 yield return "Context";
             if (HasHarnessTrace) yield return "Trace";
         }

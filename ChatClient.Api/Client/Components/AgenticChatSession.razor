@@ -17,6 +17,7 @@
 <SessionInspector Title="@Title" AgentName="@AgentName" ModelLabel="@ModelLabel"
                   SessionState="SessionState" HasHarnessTrace="HasHarnessTrace"
                   TraceSession="TraceSession" CaptureStore="CaptureStore" McpBindings="McpBindings"
+                  RecentInputUsage="@(Messages.LastOrDefault(message => !message.IsStreaming && message.Usage?.InputTokens is not null)?.Usage?.InputTokens?.ToString("N0"))"
                   IsLlmAnswering="IsLlmAnswering" HasPendingApproval="@(PendingToolApproval is not null)"
                   OnAgentModeChanged="OnAgentModeChanged" OnViewFileMemory="OnViewFileMemory"
                   OnClearFileMemory="OnClearFileMemory" OnCopyChat="OnCopyChat">

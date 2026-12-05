@@ -141,16 +141,13 @@
                         @if (selectedDefinition?.LaunchCapabilities.SupportsSandboxProfile == true)
                         {
                             <MudExpansionPanels Elevation="0"><MudExpansionPanel Text="Advanced configuration">
-                        @if (selectedDefinition?.LaunchCapabilities.SupportsSandboxProfile == true)
-                        {
-                            <MudSelect T="Guid?" Label="Sandbox profile" Value="sandboxProfileId" ValueChanged="OnSandboxProfileChanged" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Disabled="@isStartingChat">
+<MudSelect T="Guid?" Label="Sandbox profile" Value="sandboxProfileId" ValueChanged="OnSandboxProfileChanged" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Disabled="@isStartingChat">
                                 <MudSelectItem T="Guid?" Value="@((Guid?)null)">Select sandbox profile</MudSelectItem>
                                 @foreach (var profile in sandboxProfiles)
                                 {
                                     <MudSelectItem T="Guid?" Value="@((Guid?)profile.Id)">@profile.Name</MudSelectItem>
                                 }
                             </MudSelect>
-                        }
                             </MudExpansionPanel></MudExpansionPanels>
                         }
 
@@ -167,12 +164,15 @@
                                                          Disabled="@isStartingChat" />
                             }
 
-                            <ServerModelPicker Value="LaunchModelSelection"
+                            @if (selectedDefinition?.ModelRequirement != AgentModelRequirement.None)
+                        {
+<ServerModelPicker Value="LaunchModelSelection"
                                                ValueChanged="OnLaunchModelChangedAsync"
                                                Presentation="ServerModelPickerPresentation.Toolbar"
                                                FillAvailableWidth="false"
                                                Disabled="isStartingChat"
                                                Class="chat-launch-model-selector" />
+                        }
                         </MudStack>
                                 </ComposerActions>
                             </ChatInput>
@@ -187,12 +187,15 @@
                                                          Disabled="@isStartingChat" />
                             }
 
-                            <ServerModelPicker Value="LaunchModelSelection"
+                            @if (selectedDefinition?.ModelRequirement != AgentModelRequirement.None)
+                        {
+<ServerModelPicker Value="LaunchModelSelection"
                                                ValueChanged="OnLaunchModelChangedAsync"
                                                Presentation="ServerModelPickerPresentation.Toolbar"
                                                FillAvailableWidth="false"
                                                Disabled="isStartingChat"
                                                Class="chat-launch-model-selector" />
+                        }
                         </MudStack>
                         }
 
@@ -221,11 +224,11 @@
                         }
 
                         <MudTooltip Text="Select server and model" Disabled="@CanStartChat">
-                            <MudButton Variant="Variant.Filled"
+                            <MudButton Variant="@(selectedDefinition?.LaunchBehavior == AgentLaunchBehavior.RunOnStart ? Variant.Filled : Variant.Text)"
                                        Color="Color.Primary"
                                        FullWidth="true"
                                        Size="Size.Small"
-                                       title="Start without a first message"
+                                       title="@(selectedDefinition?.LaunchBehavior == AgentLaunchBehavior.RunOnStart ? "Run workflow" : "Start without a first message")"
                                        Disabled="@(!CanStartChat)"
                                        OnClick="@(() => StartChat())">
                                 @if (isStartingChat)
@@ -235,7 +238,7 @@
                                 }
                                 else
                                 {
-                                    <span>Start Chat</span>
+                                    <span>@(selectedDefinition?.LaunchBehavior == AgentLaunchBehavior.RunOnStart ? "Start Chat" : "Start empty session")</span>
                                 }
                             </MudButton>
                         </MudTooltip>
@@ -246,15 +249,16 @@
     }
     else if (SelectedSession is { } session)
     {
+        var activeSession = session.Runtime.ActiveSession;
         @if (HasPendingElicitation)
         {
             <MudButton Size="Size.Small" Color="Color.Primary" OnClick="ReviewElicitationAsync">Review user input</MudButton>
         }
         <AgenticChatSession @key="session.Id" @ref="chatSessionView"
                             Title="@session.Title"
-                            AgentName="@(catalogItems.FirstOrDefault(item => item.Reference == session.Runtime.ActiveSession?.RuntimeReference)?.Name ?? "Active session")"
-                            ModelLabel="@GetRuntimeModelLabel(session.Runtime.ActiveSession?.Model)"
-                            McpBindings="session.Runtime.ActiveSession?.Overrides.McpServerBindings"
+                            AgentName="@(catalogItems.FirstOrDefault(item => item.Reference == activeSession?.RuntimeReference)?.Name ?? "Active session")"
+                            ModelLabel="@GetRuntimeModelLabel(activeSession?.Model)"
+                            McpBindings="@(activeSession?.Overrides.McpServerBindings ?? (activeSession?.RuntimeReference.Kind == AgentDefinitionKind.SavedAgent ? session.Runtime.Agents.FirstOrDefault()?.McpServerBindings : null))"
                             Draft="session.Draft"
                             TraceSession="session.Trace"
                             CaptureStore="session.Capture"
