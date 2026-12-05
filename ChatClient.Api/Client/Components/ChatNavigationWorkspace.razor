@@ -1,0 +1,38 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="multi-chat-layout" @ref="_root">
+    <div class="chat-navigation-toolbar">
+        <MudTooltip Text="Toggle open chats">
+            <MudIconButton Icon="@Icons.Material.Filled.Menu" Size="Size.Small" Class="chat-navigation-toggle"
+                           aria-label="Toggle open chats" aria-controls="chat-navigation-panel" aria-expanded="true" />
+        </MudTooltip>
+    </div>
+    <div class="chat-navigation-panel" id="chat-navigation-panel">
+        @Sidebar
+    </div>
+    <div class="chat-navigation-resizer" role="separator" aria-label="Resize open chats" aria-orientation="vertical"
+         aria-valuemin="180" aria-valuemax="480" aria-valuenow="260" tabindex="0"></div>
+    <button class="chat-navigation-scrim" type="button" aria-label="Close open chats"></button>
+    <main class="multi-chat-content">
+        @ChildContent
+    </main>
+</div>
+
+@code {
+    [Parameter] public RenderFragment? Sidebar { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private ElementReference _root;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await JS.InvokeVoidAsync("chatNavigation.attach", _root);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("chatNavigation.detach", _root); }
+        catch (JSDisconnectedException) { }
+    }
+}

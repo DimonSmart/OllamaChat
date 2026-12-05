@@ -15,3 +15,47 @@
     min-height: 0;
     overflow: hidden;
 }
+
+.application-shell {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+}
+.application-workspace {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--app-space-sm);
+}
+.local-navigation-panel {
+    flex: 0 0 220px;
+    width: 220px;
+    position: sticky;
+    top: 52px;
+    height: calc(100dvh - 52px);
+    background: var(--mud-palette-surface);
+    border-right: 1px solid var(--mud-palette-divider);
+}
+.local-navigation-scrim { display: none; }
+@media (max-width: 959px) {
+    .local-navigation-panel {
+        display: none;
+        position: fixed;
+        inset: 52px auto 0 48px;
+        z-index: 20;
+        width: min(220px, calc(100vw - 48px));
+        box-shadow: var(--mud-elevation-8);
+    }
+    .local-navigation-panel.is-open { display: block; }
+    .local-navigation-scrim.is-open {
+        display: block;
+        position: fixed;
+        inset: 52px 0 0 48px;
+        z-index: 19;
+        border: 0;
+        background: rgba(0,0,0,.32);
+    }
+}
