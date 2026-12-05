@@ -3,12 +3,10 @@
     {
         var active = Section == item.Section;
         <div class="@(item.Section == ActivitySection.Settings ? "activity-item activity-item--bottom" : "activity-item")">
-            <MudTooltip Text="@item.Label" Placement="Placement.Right">
-                <a class="@(active ? "activity-link active" : "activity-link")" href="@item.Path"
-                   aria-label="@item.Label" aria-current="@(active ? "page" : null)">
-                    <MudIcon Icon="@item.Icon" Size="Size.Medium" />
-                </a>
-            </MudTooltip>
+            <a class="@(active ? "activity-link active" : "activity-link")" href="@item.Path"
+               title="@item.Label" aria-label="@item.Label" aria-current="@(active ? "page" : null)">
+                <MudIcon Icon="@item.Icon" Size="Size.Medium" />
+            </a>
         </div>
     }
 </nav>

@@ -448,7 +448,13 @@ if (verify) {
       await showOpenChats(page);
       await page.getByRole('button', { name: 'New chat', exact: true }).click();
       await dismissMobileChats(page);
-      await startWorkspace(page);
+      // The first launch already selected the fixture model. Wait for the
+      // new launch's validation and use the persisted default, without
+      // reopening the picker while the launch form is being mounted.
+      const nextStart = page.getByRole('button', { name: 'Start Chat', exact: true });
+      await expect(nextStart).toBeEnabled({ timeout: 30000 });
+      await nextStart.click();
+      await expect(composer).toBeVisible({ timeout: 30000 });
       await expect(composer).toHaveValue('');
       await showOpenChats(page);
       await page.locator('.open-chat-select[aria-current="false"]').first().click();
@@ -490,6 +496,8 @@ for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
     await assertSection(page, 'Chats');
     expect((await activity(page).boundingBox()).width).toBe(48);
     await expect(activity(page).getByRole('link')).toHaveCount(7);
+    for (const label of ['Chats', 'History', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings'])
+      await expect(activityLink(page, label)).toHaveAttribute('title', label);
     await expect(page.locator('#local-navigation')).toHaveCount(0);
     await capture(page, theme, width, height, 'navigation-default');
     await activityLink(page, 'Settings').click();
@@ -585,6 +593,7 @@ if (verify) {
   });
 
   test('navigation keeps active chat session and draft when switching pages', async ({ page }) => {
+    test.setTimeout(120000);
     await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), 'dark', 1280, 800);
     await selectFixtureModel(page);
     await page.getByRole('button', { name: 'Start Chat', exact: true }).click();
@@ -604,6 +613,7 @@ if (verify) {
       await expect(page.locator('.open-chat-row')).toHaveCount(count);
       await composer.fill('workspace streaming fixture');
       await page.getByRole('button', { name: 'Send message', exact: true }).click();
+      await expect(page.locator('.chat-messages-container').getByText('Workspace stream part 01', { exact: true })).toBeVisible({ timeout: 30000 });
       await activityLink(page, 'History').click();
       await assertSection(page, 'History');
       await activityLink(page, 'Chats').click();

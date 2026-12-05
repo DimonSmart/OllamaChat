@@ -14,7 +14,6 @@
 }
 .activity-item { flex: 0 0 auto; }
 .activity-item--bottom { margin-top: auto; }
-.activity-item ::deep .mud-tooltip-root { display: block; width: 100%; }
 .activity-link {
     display: flex;
     align-items: center;
