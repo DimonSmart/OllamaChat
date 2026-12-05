@@ -12,10 +12,9 @@
             <MudText Typo="Typo.subtitle2">@Title</MudText>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">@AgentName · @ModelLabel @(SessionState?.Mode is { } currentMode ? $"· {currentMode}" : "")</MudText>
         </div>
-        <MudTooltip Text="Session Inspector">
-            <MudIconButton Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" aria-label="Session Inspector"
-                           aria-expanded="@open" Color="@(open ? Color.Primary : Color.Default)" OnClick="ToggleAsync" />
-        </MudTooltip>
+        <MudIconButton Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" aria-label="Session Inspector"
+                       title="Session Inspector" aria-expanded="@open"
+                       Color="@(open ? Color.Primary : Color.Default)" OnClick="ToggleAsync" />
         <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" AriaLabel="Chat actions">
             <MudMenuItem OnClick="@(() => OnCopyChat.InvokeAsync(ChatFormat.Text))">Copy as Text</MudMenuItem>
             <MudMenuItem OnClick="@(() => OnCopyChat.InvokeAsync(ChatFormat.Markdown))">Copy as Markdown</MudMenuItem>
