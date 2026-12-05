@@ -159,3 +159,7 @@
 
 /* OpenChatList owns this portaled MudMenu list; isolated CSS cannot reach it. */
 .open-chat-context-menu .mud-menu-item { white-space: nowrap; }
+
+.chat-container--active { max-width:none; }
+.chat-launch-card { width:min(100%,48rem); }
+.session-inspector-body > .chat-workspace { flex:1 1 0; }

@@ -1,7 +1,7 @@
 {
   "private": true,
   "scripts": {
-    "test": "playwright test visual.spec.cjs --workers=1"
+    "test": "playwright test visual.spec.cjs --workers=1 --reporter=list"
   },
   "devDependencies": {
     "@playwright/test": "1.51.1"

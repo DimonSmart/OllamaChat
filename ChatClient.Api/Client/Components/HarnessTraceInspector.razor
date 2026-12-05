@@ -21,6 +21,8 @@
                 Clear
             </MudButton>
 
+            @if (ShowCloseButton)
+            {
             <MudTooltip Text="Close trace"
                         Placement="Placement.Left">
                 <MudIconButton Icon="@Icons.Material.Filled.Close"
@@ -28,6 +30,7 @@
                                aria-label="Close trace"
                                OnClick="CloseAsync" />
             </MudTooltip>
+            }
         </MudStack>
     </div>
     <div class="session-state-drawer-content">
@@ -72,6 +75,7 @@
 
     [Parameter]
     public EventCallback OnClose { get; set; }
+    [Parameter] public bool ShowCloseButton { get; set; } = true;
 
     private HarnessTraceSessionSnapshot snapshot = new([]);
     private readonly Dictionary<string, AgentVisualIdentityMap> agentVisualsByRun = new(StringComparer.Ordinal);

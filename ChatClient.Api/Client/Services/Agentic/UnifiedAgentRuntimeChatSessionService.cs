@@ -445,7 +445,11 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             _directCompaction,
             _directSkills,
             _directSkillDiagnostics,
-            _directBackgroundAgents);
+            _directBackgroundAgents,
+            _directToolMetadata.Values.OrderBy(static tool => tool.ServerName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(static tool => tool.RegisteredName, StringComparer.OrdinalIgnoreCase)
+                .Select(static tool => new AgentSessionRegisteredToolViewModel(tool.RegisteredName, tool.ServerName, tool.ToolName, tool.BindingName))
+                .ToArray());
     }
 
     public async Task SetFileAccessWorkspaceAsync(string workspace, CancellationToken cancellationToken = default)

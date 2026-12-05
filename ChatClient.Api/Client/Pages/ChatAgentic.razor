@@ -4,6 +4,9 @@
 @using System.Linq
 @using ChatClient.Api.Client.Components
 @using ChatClient.Api.Client.Models
+@using ChatClient.Api.Client.Services.Agentic
+@using ChatClient.Api.Services
+@inject ILlmServerConfigService LlmServerConfigService
 @using ChatClient.Application.Helpers
 @using ChatClient.Application.Services
 @using ChatClient.Application.Services.Agentic
@@ -31,8 +34,10 @@
     }
     else if (!chatStarted)
     {
-        <MudCard Class="ma-auto app-form-card app-form-card--narrow">
+        <MudCard Class="ma-auto app-form-card chat-launch-card" Elevation="0">
             <MudCardContent>
+                <MudText Typo="Typo.h5">Start a new session</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">Choose an agent and describe your task</MudText>
                 @if (catalogItems.Count == 0)
                 {
                     <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
@@ -135,15 +140,22 @@
                         }
                         @if (selectedDefinition?.LaunchCapabilities.SupportsSandboxProfile == true)
                         {
-                            <MudSelect T="Guid?" Label="Sandbox profile" Value="sandboxProfileId" ValueChanged="OnSandboxProfileChanged" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Disabled="@isStartingChat">
+                            <MudExpansionPanels Elevation="0"><MudExpansionPanel Text="Advanced configuration">
+<MudSelect T="Guid?" Label="Sandbox profile" Value="sandboxProfileId" ValueChanged="OnSandboxProfileChanged" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Disabled="@isStartingChat">
                                 <MudSelectItem T="Guid?" Value="@((Guid?)null)">Select sandbox profile</MudSelectItem>
                                 @foreach (var profile in sandboxProfiles)
                                 {
                                     <MudSelectItem T="Guid?" Value="@((Guid?)profile.Id)">@profile.Name</MudSelectItem>
                                 }
                             </MudSelect>
+                            </MudExpansionPanel></MudExpansionPanels>
                         }
 
+                        @if (selectedDefinition?.LaunchBehavior != AgentLaunchBehavior.RunOnStart)
+                        {
+                            <ChatInput Draft="launchDraft" Label="What would you like to accomplish?" ShowModelSelector="false"
+                                       PreserveDraftOnSend="true" Disabled="isStartingChat" SendDisabled="@(!CanStartChat)" OnSend="StartWithMessageAsync">
+                                <ComposerActions>
                         <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                             @if (selectedDefinition?.LaunchCapabilities.SupportsMcpBindingOverrides == true)
                             {
@@ -151,14 +163,39 @@
                                                          BindingsChanged="OnMcpServerBindingsChanged"
                                                          Disabled="@isStartingChat" />
                             }
-
-                            <ServerModelPicker Value="LaunchModelSelection"
+                            @if (selectedDefinition?.ModelRequirement != AgentModelRequirement.None)
+                            {
+                                <ServerModelPicker Value="LaunchModelSelection"
                                                ValueChanged="OnLaunchModelChangedAsync"
                                                Presentation="ServerModelPickerPresentation.Toolbar"
                                                FillAvailableWidth="false"
                                                Disabled="isStartingChat"
                                                Class="chat-launch-model-selector" />
+                        }
                         </MudStack>
+                                </ComposerActions>
+                            </ChatInput>
+                        }
+                        else
+                        {
+                        <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                            @if (selectedDefinition?.LaunchCapabilities.SupportsMcpBindingOverrides == true)
+                            {
+                                <McpServerBindingsPicker Bindings="@mcpServerBindings"
+                                                         BindingsChanged="OnMcpServerBindingsChanged"
+                                                         Disabled="@isStartingChat" />
+                            }
+                            @if (selectedDefinition?.ModelRequirement != AgentModelRequirement.None)
+                            {
+                                <ServerModelPicker Value="LaunchModelSelection"
+                                               ValueChanged="OnLaunchModelChangedAsync"
+                                               Presentation="ServerModelPickerPresentation.Toolbar"
+                                               FillAvailableWidth="false"
+                                               Disabled="isStartingChat"
+                                               Class="chat-launch-model-selector" />
+                        }
+                        </MudStack>
+                        }
 
                         @if (!isStartingChat && launchValidation.Problems.Count > 0)
                         {
@@ -185,12 +222,13 @@
                         }
 
                         <MudTooltip Text="Select server and model" Disabled="@CanStartChat">
-                            <MudButton Variant="Variant.Filled"
+                            <MudButton Variant="@(selectedDefinition?.LaunchBehavior == AgentLaunchBehavior.RunOnStart ? Variant.Filled : Variant.Text)"
                                        Color="Color.Primary"
                                        FullWidth="true"
                                        Size="Size.Small"
+                                       title="@(selectedDefinition?.LaunchBehavior == AgentLaunchBehavior.RunOnStart ? "Run workflow" : "Start without a first message")"
                                        Disabled="@(!CanStartChat)"
-                                       OnClick="StartChat">
+                                       OnClick="@(() => StartChat())">
                                 @if (isStartingChat)
                                 {
                                     <MudProgressCircular Color="Color.Inherit" Size="Size.Small" Indeterminate="true" Class="mr-2" />
@@ -198,7 +236,7 @@
                                 }
                                 else
                                 {
-                                    <span>Start Chat</span>
+                                    <span>@(selectedDefinition?.LaunchBehavior == AgentLaunchBehavior.RunOnStart ? "Start Chat" : "Start empty session")</span>
                                 }
                             </MudButton>
                         </MudTooltip>
@@ -209,18 +247,16 @@
     }
     else if (SelectedSession is { } session)
     {
-        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="chat-current-title">
-            <MudText Typo="Typo.subtitle2">@session.Title</MudText>
-            @if (session.Runtime.ActiveSession?.Model is { } model)
-            {
-                <MudText Typo="Typo.caption" Class="mud-text-secondary" title="Current session model">@model.ModelName</MudText>
-            }
-        </MudStack>
+        var activeSession = session.Runtime.ActiveSession;
         @if (HasPendingElicitation)
         {
             <MudButton Size="Size.Small" Color="Color.Primary" OnClick="ReviewElicitationAsync">Review user input</MudButton>
         }
         <AgenticChatSession @key="session.Id" @ref="chatSessionView"
+                            Title="@session.Title"
+                            AgentName="@(session.Runtime.Agents.FirstOrDefault()?.AgentName ?? "Active session")"
+                            ModelLabel="@GetRuntimeModelLabel(activeSession?.Model)"
+                            McpBindings="activeSession?.Overrides.McpServerBindings"
                             Draft="session.Draft"
                             TraceSession="session.Trace"
                             CaptureStore="session.Capture"
@@ -302,6 +338,9 @@
     public UiModelSelectionContext ModelSelectionContext { get; set; } = null!;
 
     private ServerModel? effectiveModel;
+    private ChatDraft launchDraft = new();
+    private IReadOnlyCollection<LlmServerConfig> llmServers = [];
+    private string GetRuntimeModelLabel(ServerModel? model) => model is null ? "No model" : $"{llmServers.FirstOrDefault(server => server.Id == model.ServerId)?.Name ?? model.ServerId.ToString()} · {model.ModelName}";
 
     private bool CanStartChat => launchValidation.CanLaunch && !isValidatingLaunch && !isStartingChat;
 
@@ -323,6 +362,7 @@
     protected override async Task LoadAgentsAsync()
     {
         catalogItems = (await AgentDefinitionCatalog.GetAllAsync()).ToList();
+        llmServers = await LlmServerConfigService.GetAllAsync();
         sandboxProfiles = (await SandboxProfileService.GetAllAsync())
             .OrderBy(static profile => profile.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -377,6 +417,7 @@
 
     private Task BeginNewChat(Guid? parentChatId)
     {
+        launchDraft = new ChatDraft();
         pendingParentChatId = parentChatId;
         parentModel = parentChatId is Guid id ? ChatManager.GetSession(id)?.Runtime.ActiveSession?.Model : null;
         childModelExplicitlySelected = false;
@@ -385,9 +426,11 @@
         return Task.CompletedTask;
     }
 
-    private async Task StartChat()
+    private Task StartWithMessageAsync((string text, IReadOnlyList<AppChatMessageFile> files) message) => StartChat(message);
+
+    private async Task StartChat((string text, IReadOnlyList<AppChatMessageFile> files)? firstMessage = null)
     {
-        if (isStartingChat || selectedDefinition is null)
+        if (!CanStartChat || selectedDefinition is null)
             return;
 
         isStartingChat = true;
@@ -437,9 +480,15 @@
             ChatSelection.Select(session);
             AttachSelectedSession();
             chatStarted = true;
+            launchDraft = new ChatDraft();
+            session.Draft.Text = string.Empty;
             if (resolved.Descriptor.LaunchBehavior == AgentLaunchBehavior.RunOnStart)
             {
                 _ = RunOnStartObservedAsync(session.Id);
+            }
+            else if (firstMessage is { } message)
+            {
+                _ = SendFirstMessageObservedAsync(session, message);
             }
         }
         catch (OperationCanceledException)
@@ -461,6 +510,17 @@
             }
 
             await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task SendFirstMessageObservedAsync(ManagedChatSession session, (string text, IReadOnlyList<AppChatMessageFile> files) message)
+    {
+        try { await SendChatMessageAsync(session, message); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "First message failed for chat {ChatId}.", session.Id);
+            Snackbar.Add($"Could not send first message: {ex.Message}", Severity.Error);
         }
     }
 

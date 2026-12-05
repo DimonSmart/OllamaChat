@@ -5,6 +5,7 @@ const path = require('node:path');
 const baseUrl = process.env.MCP_PICKER_BASE_URL || 'http://127.0.0.1:5080';
 const output = path.resolve(process.env.VISUAL_EVIDENCE_DIR || 'visual-evidence');
 const verify = process.env.VISUAL_REVISION !== 'before';
+const launchButtonName = verify ? 'Start empty session' : 'Start Chat';
 const sizes = [[1920,1080], [1280,800], [768,1024], [390,844]];
 const modelName = 'visual-model-with-a-long-technical-name-for-responsive-layout:latest';
 test.use({ actionTimeout: 15000, navigationTimeout: 20000, colorScheme: 'dark' });
@@ -18,14 +19,13 @@ const surface = page => page.evaluate(() => getComputedStyle(document.documentEl
 // ChatManager and ChatSelection are application singletons, not browser-context
 // state. Close sessions through the real UI and await removal before continuing.
 async function showOpenChats(page) {
-  if (!verify) return;
   await expect(page.locator('.multi-chat-layout[data-layout-ready="true"]')).toBeAttached({ timeout: 30000 });
   if (!(await page.locator('.open-chat-list').isVisible()))
     await page.getByRole('button', { name: 'Toggle open chats' }).click();
   await expect(page.locator('.open-chat-list')).toBeVisible();
 }
 async function dismissMobileChats(page) {
-  if (verify && page.viewportSize().width < 960 && await page.locator('.chat-navigation-scrim').isVisible())
+  if (page.viewportSize().width < 960 && await page.locator('.chat-navigation-scrim').isVisible())
     await page.locator('.chat-navigation-scrim').click({ position: { x: (await page.locator('.chat-navigation-scrim').boundingBox()).width - 5, y: 20 } });
 }
 async function closeAllChats(page) {
@@ -63,22 +63,13 @@ async function open(page, route, ready, theme, width, height) {
   await page.setViewportSize({ width, height });
   await page.goto(baseUrl + route);
   const isChat = route === '/chat';
-  await expect(isChat ? page.locator(verify ? '.multi-chat-layout[data-layout-ready="true"]' : '.open-chat-list') : ready(page)).toBeVisible({ timeout: 30000 });
+  await expect(isChat ? page.locator('.multi-chat-layout[data-layout-ready="true"]') : ready(page)).toBeVisible({ timeout: 30000 });
   await expect(themeButton(page)).toBeVisible();
   await expect.poll(() => surface(page)).not.toBe('');
   if (theme === 'light') {
     const dark = await surface(page);
     await themeButton(page).click();
     await expect.poll(() => surface(page)).not.toBe(dark);
-  }
-  if (!verify && width < 960) {
-    const drawer = page.locator('#nav-drawer');
-    if (await drawer.count() && await drawer.evaluate(el => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.right > 1 && r.left >= -1;
-    })) {
-      await page.getByRole('button', { name: 'Toggle navigation' }).click();
-    }
   }
   if (isChat) await closeAllChats(page);
   await expect(ready(page)).toBeVisible({ timeout: 30000 });
@@ -208,20 +199,21 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     if (verify) expect.soft(errors).toEqual([]);
   });
 
-  screen('chat-launch', '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), async (p, save) => {
+  screen('chat-launch', '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), async (p, save) => {
     const picker = p.getByRole('button', { name: 'Select server and model' });
     await picker.click();
     await expect(p.locator('.server-model-picker__compact-popover:visible')).toBeVisible();
     await save('model-picker');
     await selectFixtureModel(p);
-    const start = p.getByRole('button', { name: 'Start Chat', exact: true });
+    const start = p.getByRole('button', { name: launchButtonName, exact: true });
     await expect(start).toBeEnabled();
     await save('chat-launch-ready');
-    await start.click();
+    if (!verify) await start.click();
     const composer = p.locator('.chat-composer textarea');
     await expect(composer).toBeVisible({ timeout: 30000 });
     await composer.fill('Show the deterministic Markdown sample.');
     await p.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(p.locator('.chat-workspace .chat-composer textarea')).toBeVisible({ timeout: 30000 });
     await expect(p.locator('.chat-markdown-content h1')).toHaveText('Design system sample', { timeout: 30000 });
     await save('active-chat');
     await expect(p.getByRole('button', { name: 'Send message', exact: true })).toBeVisible({ timeout: 30000 });
@@ -349,11 +341,11 @@ if (verify) {
   }
 
   async function startWorkspace(page) {
-    const start = page.getByRole('button', { name: 'Start Chat', exact: true });
+    const start = page.getByRole('button', { name: launchButtonName, exact: true });
     await selectFixtureModel(page);
     await expect(start).toBeEnabled({ timeout: 30000 });
     await start.click();
-    await expect(page.locator('.chat-composer textarea')).toBeVisible({ timeout: 30000 });
+    await expect(page.locator('.chat-workspace .chat-composer textarea')).toBeVisible({ timeout: 30000 });
   }
 
   async function assertPinned(scroll) {
@@ -366,10 +358,11 @@ if (verify) {
       test.setTimeout(120000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), theme, width, height);
+      await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), theme, width, height);
       await startWorkspace(page);
+      try {
       const scroll = page.locator('.chat-messages-container');
-      const composer = page.locator('.chat-composer textarea');
+      const composer = page.locator('.chat-workspace .chat-composer textarea');
       const initial = await assertWorkspace(page);
       await capture(page, theme, width, height, 'workspace-empty');
 
@@ -421,27 +414,32 @@ if (verify) {
       await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
       await assertPinned(scroll);
 
-      const sessionState = page.getByRole('button', { name: 'Session state', exact: true });
-      const trace = page.getByRole('button', { name: 'Harness trace', exact: true });
-      await expect(sessionState).toBeVisible();
-      await expect(trace).toBeVisible();
-      await sessionState.click();
-      await trace.click();
-      await expect(page.getByRole('button', { name: 'Close session state' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Close trace' })).toBeVisible();
-      await expect.poll(() => page.locator('.session-state-drawer-content').evaluateAll(nodes =>
-        nodes.length === 2 && nodes.every(n => n.clientHeight > 0 && getComputedStyle(n).overflowY === 'auto')
-      )).toBe(true);
-      await expect.poll(() => page.locator('.session-state-drawer').evaluate(el => {
-        const drawer = el.getBoundingClientRect();
-        const parent = document.querySelector('.session-state-drawer-container').getBoundingClientRect();
-        return drawer.left >= parent.left - 2 && drawer.right <= parent.right + 2 &&
-          drawer.top >= parent.top - 2 && drawer.bottom <= parent.bottom + 2;
+      const inspector = page.getByRole('button', { name: 'Session Inspector', exact: true });
+      const panel = page.getByRole('complementary', { name: 'Session Inspector' });
+      await expect(inspector).toBeVisible();
+      await expect(panel).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Select server and model' })).toHaveCount(0);
+      await inspector.click();
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'Overview', exact: true })).toBeVisible();
+      await expect.poll(() => panel.evaluate(el => {
+        const body = el.parentElement;
+        const overlay = body.clientWidth <= 720;
+        return getComputedStyle(el).position === (overlay ? 'absolute' : 'relative');
       })).toBe(true);
+      await panel.locator('.session-inspector-tabs').getByRole('button', { name: 'Trace', exact: true }).click();
+      await expect(panel.getByText('Diagnostics', { exact: false }).first()).toBeVisible();
+      const resize = panel.getByRole('separator', { name: 'Resize Session Inspector' });
+      await resize.focus();
+      await page.keyboard.press('ArrowLeft');
+      await expect(resize).toHaveAttribute('aria-valuenow', '420');
       await capture(page, theme, width, height, 'workspace-inspectors');
-      await page.getByRole('button', { name: 'Close session state' }).click();
-      await expect(page.getByRole('button', { name: 'Close trace' })).toBeVisible();
-      await page.getByRole('button', { name: 'Close trace' }).click();
+      await panel.getByRole('button', { name: 'Close Session Inspector' }).click();
+      await expect(panel).toHaveCount(0);
+      await inspector.click();
+      await expect(panel.locator('.session-inspector-tabs').getByRole('button', { name: 'Trace', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(resize).toHaveAttribute('aria-valuenow', '420');
+      await panel.getByRole('button', { name: 'Close Session Inspector' }).click();
       await assertWorkspace(page);
 
       await composer.fill('Draft belonging to first session');
@@ -451,7 +449,7 @@ if (verify) {
       // The first launch already selected the fixture model. Wait for the
       // new launch's validation and use the persisted default, without
       // reopening the picker while the launch form is being mounted.
-      const nextStart = page.getByRole('button', { name: 'Start Chat', exact: true });
+      const nextStart = page.getByRole('button', { name: launchButtonName, exact: true });
       await expect(nextStart).toBeEnabled({ timeout: 30000 });
       await nextStart.click();
       await expect(composer).toBeVisible({ timeout: 30000 });
@@ -462,8 +460,10 @@ if (verify) {
       await expect(composer).toHaveValue('Draft belonging to first session');
       await assertWorkspace(page);
       await capture(page, theme, width, height, 'workspace-restored');
-      await closeAllChats(page);
       expect(errors).toEqual([]);
+      } finally {
+        await closeAllChats(page);
+      }
     });
   }
 }
@@ -484,15 +484,7 @@ async function showLocal(page) {
 }
 for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
   test('navigation evidence ' + theme + ' ' + width + 'x' + height, async ({ page }) => {
-    await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), theme, width, height);
-    if (!verify) {
-      const drawer = page.locator('#nav-drawer');
-      if (!(await drawer.evaluate(el => el.classList.contains('mud-drawer--open'))))
-        await page.getByRole('button', { name: 'Toggle navigation' }).click();
-      await capture(page, theme, width, height, 'navigation-default');
-      await capture(page, theme, width, height, 'navigation-expanded');
-      return;
-    }
+    await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), theme, width, height);
     await assertSection(page, 'Chats');
     expect((await activity(page).boundingBox()).width).toBe(48);
     await expect(activity(page).getByRole('link')).toHaveCount(7);
@@ -515,7 +507,7 @@ for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
 if (verify) {
   test('activity routes, keyboard, history and local navigation', async ({ page }) => {
     test.setTimeout(180000);
-    await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), 'dark', 1280, 800);
+    await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), 'dark', 1280, 800);
     for (const [label, route] of [['History','/chats'], ['Workflows','/workflow-definitions'], ['Scheduled Tasks','/scheduled-tasks'],
       ['Agents','/agent-templates'], ['Knowledge','/knowledge-stores'], ['Settings','/app-settings']]) {
       await activityLink(page, label).focus();
@@ -556,7 +548,7 @@ if (verify) {
   });
 
   test('chat sidebar pointer resize, keyboard resize, persistence and responsive overlay', async ({ page }) => {
-    await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), 'dark', 1280, 800);
+    await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), 'dark', 1280, 800);
     const sidebar = page.locator('.chat-navigation-panel');
     const toggle = page.getByRole('button', { name: 'Toggle open chats' });
     const handle = page.getByRole('separator', { name: 'Resize open chats' });
@@ -594,10 +586,10 @@ if (verify) {
 
   test('navigation keeps active chat session and draft when switching pages', async ({ page }) => {
     test.setTimeout(120000);
-    await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), 'dark', 1280, 800);
+    await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), 'dark', 1280, 800);
     await selectFixtureModel(page);
-    await page.getByRole('button', { name: 'Start Chat', exact: true }).click();
-    const composer = page.locator('.chat-composer textarea');
+    await page.getByRole('button', { name: launchButtonName, exact: true }).click();
+    const composer = page.locator('.chat-workspace .chat-composer textarea');
     await expect(composer).toBeVisible({ timeout: 30000 });
     try {
       await composer.fill('Draft retained across navigation');
@@ -630,7 +622,7 @@ if (verify) {
     test('compact chat tree context actions ' + theme, async ({ page }) => {
       test.setTimeout(180000);
       const width = 1280, height = 800;
-      await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), theme, width, height);
+      await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), theme, width, height);
       const sidebar = page.locator('.open-chat-list');
       const rows = sidebar.locator('.open-chat-row');
       const menu = page.locator('.open-chat-context-menu:visible');
@@ -639,10 +631,10 @@ if (verify) {
       const select = r => r.locator('.open-chat-select');
       const selectedRow = () => rows.filter({ has: page.locator('.open-chat-select[aria-current="true"]') });
       const launch = async () => {
-        const start = page.getByRole('button', { name: 'Start Chat', exact: true });
+        const start = page.getByRole('button', { name: launchButtonName, exact: true });
         await expect(start).toBeEnabled({ timeout: 30000 });
         await start.click();
-        await expect(page.locator('.chat-composer textarea')).toBeVisible({ timeout: 30000 });
+        await expect(page.locator('.chat-workspace .chat-composer textarea')).toBeVisible({ timeout: 30000 });
       };
       const rename = async (r, title) => {
         await select(r).click({ button: 'right' });
