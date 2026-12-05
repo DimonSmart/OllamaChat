@@ -15,7 +15,10 @@ public sealed record AgentSessionStateViewModel(
     AgentSessionCompactionViewModel? Compaction = null,
     IReadOnlyList<AgentSessionSkillViewModel>? Skills = null,
     IReadOnlyList<string>? SkillDiagnostics = null,
-    IReadOnlyList<AgentSessionBackgroundAgentViewModel>? BackgroundAgents = null);
+    IReadOnlyList<AgentSessionBackgroundAgentViewModel>? BackgroundAgents = null,
+    IReadOnlyList<AgentSessionRegisteredToolViewModel>? RegisteredTools = null);
+
+public sealed record AgentSessionRegisteredToolViewModel(string RegisteredName, string ServerName, string ToolName, string? BindingName);
 
 public sealed record AgentSessionBackgroundAgentViewModel(string Name, string Summary, string? ModelName);
 
