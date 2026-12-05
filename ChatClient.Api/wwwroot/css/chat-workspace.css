@@ -1,15 +1,43 @@
 /* Shared workspace geometry crosses MudBlazor component boundaries. */
 .multi-chat-layout {
     display: grid;
-    grid-template-columns: 15rem minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    --chat-sidebar-width: 260px;
+    grid-template-columns: minmax(0, var(--chat-sidebar-width)) 6px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    position: relative;
     flex: 1 1 0;
     min-height: 0;
     min-width: 0;
-    gap: var(--app-section-gap);
+    gap: 0;
 }
+.chat-navigation-toolbar { grid-column: 1 / -1; grid-row: 1; }
+.chat-navigation-panel {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+}
+.chat-navigation-panel > .open-chat-list { flex: 1 1 0; border-right: 0; }
+.chat-navigation-resizer {
+    grid-column: 2;
+    grid-row: 2;
+    cursor: col-resize;
+    touch-action: none;
+    border-left: 1px solid var(--mud-palette-divider);
+}
+.chat-navigation-resizer:hover, .chat-navigation-resizer:focus-visible {
+    background: var(--mud-palette-primary-hover);
+    outline: 1px solid var(--mud-palette-primary);
+}
+.chat-navigation-scrim { display: none; }
+.multi-chat-layout[data-desktop-open="false"] { grid-template-columns: 0 0 minmax(0, 1fr); }
+.multi-chat-layout[data-desktop-open="false"] > .chat-navigation-panel,
+.multi-chat-layout[data-desktop-open="false"] > .chat-navigation-resizer { display: none; }
 
 .multi-chat-content {
+    grid-column: 3;
+    grid-row: 2;
     display: flex;
     min-width: 0;
     min-height: 0;
@@ -103,9 +131,29 @@
 }
 
 @media (max-width: 959px) {
-    .multi-chat-layout {
+    .multi-chat-layout, .multi-chat-layout[data-desktop-open="false"] {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: fit-content(30%) minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+    .multi-chat-content { grid-column: 1; }
+    .multi-chat-layout > .chat-navigation-resizer { display: none; }
+    .multi-chat-layout > .chat-navigation-panel { display: none; }
+    .multi-chat-layout[data-mobile-open="true"] > .chat-navigation-panel {
+        display: flex;
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: min(var(--chat-sidebar-width), calc(100% - 24px));
+        z-index: 12;
+        background: var(--mud-palette-surface);
+        box-shadow: var(--mud-elevation-8);
+    }
+    .multi-chat-layout[data-mobile-open="true"] > .chat-navigation-scrim {
+        display: block;
+        position: absolute;
+        inset: 0;
+        z-index: 11;
+        border: 0;
+        background: rgba(0,0,0,.32);
     }
 }
 

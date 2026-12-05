@@ -16,9 +16,11 @@
 <PageTitle>Agentic Chat with AI Assistant</PageTitle>
 
 <OllamaCheck SkipCheck="@(ChatManager.GetSessions().Count > 0)">
-    <div class="multi-chat-layout">
-        <OpenChatList Selected="SelectedSession" Launching="isStartingChat" OnNewChatRequested="BeginNewChat" />
-        <main class="multi-chat-content">
+    <ChatNavigationWorkspace>
+        <Sidebar>
+            <OpenChatList Selected="SelectedSession" Launching="isStartingChat" OnNewChatRequested="BeginNewChat" />
+        </Sidebar>
+        <ChildContent>
     <MudStack Class="@(chatStarted ? "chat-container chat-container--active" : "chat-container chat-container--launch")">
     @if (isLoadingInitialData)
     {
@@ -242,8 +244,8 @@
                             OnCopyChat="@(format => CopyChatAsync(session, format))" />
     }
     </MudStack>
-        </main>
-    </div>
+        </ChildContent>
+    </ChatNavigationWorkspace>
 </OllamaCheck>
 
 @code {

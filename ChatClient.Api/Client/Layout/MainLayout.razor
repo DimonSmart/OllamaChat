@@ -27,7 +27,10 @@
 <CascadingValue Value="@pickerModel" Name="UiModelSelection">
 <MudLayout>
     <MudAppBar Elevation="1" Dense="true" Class="application-toolbar">
-        <MudTooltip Text="Toggle navigation"><MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" Size="Size.Small" aria-label="Toggle navigation" aria-controls="nav-drawer" aria-expanded="@_drawerOpen" /></MudTooltip>
+        @if (ApplicationNavigation.HasLocalNavigation(CurrentSection))
+        {
+            <MudTooltip Text="Toggle section navigation"><MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Size="Size.Small" Class="section-navigation-toggle" OnClick="ToggleLocalNavigation" aria-label="Toggle section navigation" aria-controls="local-navigation" aria-expanded="@(_localOpen ? "true" : "false")" /></MudTooltip>
+        }
         <MudText Typo="Typo.h6" Class="ml-3 application-toolbar__title">Ollama chat with MCP</MudText>
         @if (!IsOnChatPage() && ActiveChatHasAgents())
         {
@@ -70,13 +73,21 @@
         }
         <MudTooltip Text="Toggle light and dark theme"><MudIconButton Icon="@(DarkLightModeButtonIcon)" Color="Color.Inherit" OnClick="@DarkModeToggle" Size="Size.Small" aria-label="Toggle light and dark theme" /></MudTooltip>
     </MudAppBar>
-    <MudDrawer id="nav-drawer" @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md" Elevation="2">
-        <NavMenu />
-    </MudDrawer>
-    <MudMainContent Class="@(IsOnChatPage() ? "pt-13 pa-2 app-main-content app-main-content--chat" : "pt-13 pa-2 app-main-content")">
-        <div class="@(IsOnChatPage() ? "app-page-content app-page-content--chat" : "app-page-content")">
-            @Body
-        </div>
+
+    <MudMainContent Class="@(IsOnChatPage() ? "pt-13 app-main-content app-main-content--chat" : "pt-13 app-main-content")">
+        <div class="application-shell">
+            <NavMenu Section="CurrentSection" />
+            @if (ApplicationNavigation.HasLocalNavigation(CurrentSection))
+            {
+                <button type="button" class="@(_localOpen ? "local-navigation-scrim is-open" : "local-navigation-scrim")" aria-label="Close section navigation" @onclick="ToggleLocalNavigation"></button>
+                <aside id="local-navigation" class="@(_localOpen ? "local-navigation-panel is-open" : "local-navigation-panel")" @onkeydown="OnLocalKeyDown">
+                    <LocalNavigation Section="CurrentSection" />
+                </aside>
+            }
+            <div class="application-workspace">
+                <div class="@(IsOnChatPage() ? "app-page-content app-page-content--chat" : "app-page-content")">
+                    <CascadingValue Value="this"><CascadingValue Value="_isDarkMode" Name="ApplicationDarkMode">@Body</CascadingValue></CascadingValue>
+                </div>
         @if (!IsOnChatPage())
         {
             <footer class="app-footer">
@@ -87,13 +98,16 @@
                 </MudContainer>
             </footer>
         }
+            </div>
+        </div>
     </MudMainContent>
 </MudLayout>
 </CascadingValue>
 </CascadingValue>
 
 @code {
-    private bool _drawerOpen = true;
+    private bool _localOpen;
+    private ActivitySection CurrentSection => ApplicationNavigation.SectionFor(NavigationManager.ToAbsoluteUri(NavigationManager.Uri));
     private bool _isDarkMode = true;
     private ServerModelSelection pickerModel = new(null, null);
     private UiModelSelectionContext modelSelectionContext = null!;
@@ -135,6 +149,7 @@
 
         modelSelectionContext = new UiModelSelectionContext(pickerModel, OnModelChanged);
 
+        NavigationManager.LocationChanged += OnLocationChanged;
         ChatToolbar.Changed += OnChatToolbarChanged;
         ChatSelection.Changed += OnChatToolbarChanged;
 
@@ -145,15 +160,31 @@
         _theme = AppTheme.Create();
     }
 
-    private void DrawerToggle()
+    private void ToggleLocalNavigation() => _localOpen = !_localOpen;
+
+    private void OnLocalKeyDown(KeyboardEventArgs args)
     {
-        _drawerOpen = !_drawerOpen;
+        if (args.Key == "Escape") _localOpen = false;
     }
 
-    private void DarkModeToggle()
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
     {
-        _isDarkMode = !_isDarkMode;
+        _ = InvokeAsync(() =>
+        {
+            _localOpen = false;
+            StateHasChanged();
+        });
     }
+
+    public bool IsDarkMode => _isDarkMode;
+
+    public void SetDarkMode(bool value)
+    {
+        _isDarkMode = value;
+        StateHasChanged();
+    }
+
+    private void DarkModeToggle() => SetDarkMode(!_isDarkMode);
 
     private void OnChatToolbarChanged()
     {
@@ -200,6 +231,7 @@
     {
         _disposed = true;
         TimerEvents.TimerFired -= OnTimerFired;
+        NavigationManager.LocationChanged -= OnLocationChanged;
         ChatToolbar.Changed -= OnChatToolbarChanged;
         ChatSelection.Changed -= OnChatToolbarChanged;
         return ValueTask.CompletedTask;

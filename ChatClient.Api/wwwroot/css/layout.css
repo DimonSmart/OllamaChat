@@ -90,3 +90,8 @@
     min-height: 0;
     overflow: hidden;
 }
+
+/* MainLayout owns this MudIconButton rendered in the application toolbar. */
+@media (min-width: 960px) {
+    .application-toolbar .section-navigation-toggle { display: none; }
+}

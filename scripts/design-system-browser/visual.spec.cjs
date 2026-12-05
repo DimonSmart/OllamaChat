@@ -17,7 +17,19 @@ const surface = page => page.evaluate(() => getComputedStyle(document.documentEl
 
 // ChatManager and ChatSelection are application singletons, not browser-context
 // state. Close sessions through the real UI and await removal before continuing.
+async function showOpenChats(page) {
+  if (!verify) return;
+  await expect(page.locator('.multi-chat-layout[data-layout-ready="true"]')).toBeAttached({ timeout: 30000 });
+  if (!(await page.locator('.open-chat-list').isVisible()))
+    await page.getByRole('button', { name: 'Toggle open chats' }).click();
+  await expect(page.locator('.open-chat-list')).toBeVisible();
+}
+async function dismissMobileChats(page) {
+  if (verify && page.viewportSize().width < 960 && await page.locator('.chat-navigation-scrim').isVisible())
+    await page.locator('.chat-navigation-scrim').click({ position: { x: (await page.locator('.chat-navigation-scrim').boundingBox()).width - 5, y: 20 } });
+}
 async function closeAllChats(page) {
+  await showOpenChats(page);
   const rows = page.locator('.open-chat-list .open-chat-row');
   const confirmClose = async dialog => {
     if (dialog.type() === 'confirm' && dialog.message().startsWith('Close this chat and stop its current work?')) {
@@ -43,6 +55,7 @@ async function closeAllChats(page) {
     await expect(rows).toHaveCount(0);
   } finally {
     page.off('dialog', confirmClose);
+    await dismissMobileChats(page);
   }
 }
 
@@ -50,7 +63,7 @@ async function open(page, route, ready, theme, width, height) {
   await page.setViewportSize({ width, height });
   await page.goto(baseUrl + route);
   const isChat = route === '/chat';
-  await expect(isChat ? page.locator('.open-chat-list') : ready(page)).toBeVisible({ timeout: 20000 });
+  await expect(isChat ? page.locator(verify ? '.multi-chat-layout[data-layout-ready="true"]' : '.open-chat-list') : ready(page)).toBeVisible({ timeout: 30000 });
   await expect(themeButton(page)).toBeVisible();
   await expect.poll(() => surface(page)).not.toBe('');
   if (theme === 'light') {
@@ -58,7 +71,7 @@ async function open(page, route, ready, theme, width, height) {
     await themeButton(page).click();
     await expect.poll(() => surface(page)).not.toBe(dark);
   }
-  if (width < 960) {
+  if (!verify && width < 960) {
     const drawer = page.locator('#nav-drawer');
     if (await drawer.count() && await drawer.evaluate(el => {
       const r = el.getBoundingClientRect();
@@ -279,7 +292,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await expect(p.getByLabel('Name', { exact: true })).toBeVisible();
     await save('knowledge-store-detail');
   });
-  screen('application-settings', '/app-settings', p => p.getByText('Application Settings', { exact: true }).first());
+  screen('application-settings', '/app-settings', p => p.getByRole('button', { name: 'Save application settings' }));
   screen('vector-search', '/vector-search', p => p.getByRole('button', { name: 'Search', exact: true }));
   screen('todo-profiles', '/todo-provider-profiles', p => p.getByRole('button', { name: 'Add Todo Profile' }));
   screen('skills-profiles', '/agent-skills-profiles', p => p.getByRole('button', { name: 'Add Skills Profile' }));
@@ -375,19 +388,14 @@ if (verify) {
       await page.locator('.chat-composer-attachment button').click();
       await expect(page.locator('.chat-composer-attachment')).toHaveCount(0);
 
-      const nav = page.getByRole('button', { name: 'Toggle navigation' });
+      const nav = page.getByRole('button', { name: 'Toggle open chats' });
       await nav.click();
-      await assertWorkspace(page);
+      const changed = await assertWorkspace(page);
       if (width < 960) {
-        // The responsive drawer is modal. Its scrim intentionally blocks
-        // the toolbar, so dismiss it as a user would: tap outside the drawer.
-        const scrim = page.locator('.mud-drawer-overlay--open.mud-drawer-pos-left .mud-overlay-scrim');
-        await expect(scrim).toBeVisible();
-        const bounds = await scrim.boundingBox();
-        expect(bounds).not.toBeNull();
-        await scrim.click({ position: { x: bounds.width - 12, y: bounds.height / 2 } });
-        await expect(scrim).not.toBeVisible();
+        expect(changed.workspace.left).toBeCloseTo(initial.workspace.left, 0);
+        await dismissMobileChats(page);
       } else {
+        expect(changed.workspace.left).toBeLessThan(initial.workspace.left);
         await nav.click();
       }
       await assertWorkspace(page);
@@ -437,10 +445,20 @@ if (verify) {
       await assertWorkspace(page);
 
       await composer.fill('Draft belonging to first session');
+      await showOpenChats(page);
       await page.getByRole('button', { name: 'New chat', exact: true }).click();
-      await startWorkspace(page);
+      await dismissMobileChats(page);
+      // The first launch already selected the fixture model. Wait for the
+      // new launch's validation and use the persisted default, without
+      // reopening the picker while the launch form is being mounted.
+      const nextStart = page.getByRole('button', { name: 'Start Chat', exact: true });
+      await expect(nextStart).toBeEnabled({ timeout: 30000 });
+      await nextStart.click();
+      await expect(composer).toBeVisible({ timeout: 30000 });
       await expect(composer).toHaveValue('');
+      await showOpenChats(page);
       await page.locator('.open-chat-select[aria-current="false"]').first().click();
+      await dismissMobileChats(page);
       await expect(composer).toHaveValue('Draft belonging to first session');
       await assertWorkspace(page);
       await capture(page, theme, width, height, 'workspace-restored');
@@ -451,132 +469,132 @@ if (verify) {
 }
 
 
-// Navigation evidence runs on both revisions. Only the redesigned revision
-// has group and persistence assertions.
-const navigationGroups = {
-  'Agents & Knowledge': ['/agent-templates', '/knowledge-stores', '/vector-search', '/plugins'],
-  Connections: ['/llm-servers', '/models', '/mcp-servers', '/mcp-playground'],
-  'Provider Profiles': ['/todo-provider-profiles', '/agent-mode-provider-profiles', '/file-access-provider-profiles',
-    '/agent-skills-profiles', '/rag-provider-profiles', '/sandbox-profiles', '/compaction-profiles']
-};
-const navigationDrawer = page => page.locator('#nav-drawer');
-const groupButton = (page, name) => navigationDrawer(page).locator('nav[aria-label="' + name + '"] > button');
-const navLink = (page, route) => navigationDrawer(page).locator('a[href="' + route + '"]');
-async function ensureDrawerOpen(page) {
-  const drawer = navigationDrawer(page);
-  if (!(await drawer.evaluate(el => el.classList.contains('mud-drawer--open'))))
-    await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await expect(drawer).toHaveClass(/mud-drawer--open/);
+// Keep baseline capture compatible with the old drawer.
+const activity = page => page.locator('.activity-bar');
+const activityLink = (page, label) => activity(page).getByRole('link', { name: label, exact: true });
+const localLink = (page, route) => page.locator('#local-navigation a[href="' + route + '"]');
+async function assertSection(page, label) {
+  await expect(activity(page).locator('a[aria-current="page"]')).toHaveCount(1);
+  await expect(activityLink(page, label)).toHaveAttribute('aria-current', 'page');
 }
-async function setNavigationGroup(page, name, expanded) {
-  const button = groupButton(page, name);
-  if ((await button.getAttribute('aria-expanded')) !== String(expanded))
-    await button.click();
-  await expect(button).toHaveAttribute('aria-expanded', String(expanded));
+async function showLocal(page) {
+  if (!(await page.locator('#local-navigation').isVisible()))
+    await page.getByRole('button', { name: 'Toggle section navigation' }).click();
+  await expect(page.locator('#local-navigation')).toBeVisible();
 }
-async function navigationReady(page) {
-  await expect(page.locator('[data-navigation-ready="true"]')).toBeAttached();
-}
-async function assertActive(page, route) {
-  const active = navigationDrawer(page).locator('a[aria-current="page"]');
-  await expect(active).toHaveCount(1);
-  await expect(active).toHaveAttribute('href', route);
-}
-
 for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
   test('navigation evidence ' + theme + ' ' + width + 'x' + height, async ({ page }) => {
     await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), theme, width, height);
-    if (verify) await navigationReady(page);
-    await ensureDrawerOpen(page);
-    if (verify) {
-      await expect(groupButton(page, 'Agents & Knowledge')).toHaveAttribute('aria-expanded', 'true');
-      await expect(groupButton(page, 'Connections')).toHaveAttribute('aria-expanded', 'false');
-      await expect(groupButton(page, 'Provider Profiles')).toHaveAttribute('aria-expanded', 'false');
-      await assertActive(page, '/chat');
+    if (!verify) {
+      const drawer = page.locator('#nav-drawer');
+      if (!(await drawer.evaluate(el => el.classList.contains('mud-drawer--open'))))
+        await page.getByRole('button', { name: 'Toggle navigation' }).click();
+      await capture(page, theme, width, height, 'navigation-default');
+      await capture(page, theme, width, height, 'navigation-expanded');
+      return;
     }
+    await assertSection(page, 'Chats');
+    expect((await activity(page).boundingBox()).width).toBe(48);
+    await expect(activity(page).getByRole('link')).toHaveCount(7);
+    for (const label of ['Chats', 'History', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings'])
+      await expect(activityLink(page, label)).toHaveAttribute('title', label);
+    await expect(page.locator('#local-navigation')).toHaveCount(0);
     await capture(page, theme, width, height, 'navigation-default');
-    if (verify) {
-      for (const name of Object.keys(navigationGroups)) await setNavigationGroup(page, name, true);
-      for (const name of Object.keys(navigationGroups))
-        await expect(groupButton(page, name)).toHaveAttribute('aria-expanded', 'true');
-      const menu = page.locator('.application-navigation');
-      await expect.poll(() => menu.evaluate(el => getComputedStyle(el).overflowY)).toBe('auto');
-      await menu.evaluate(el => { el.scrollTop = el.scrollHeight; });
-      await expect(navLink(page, '/app-settings')).toBeInViewport();
-      await menu.evaluate(el => { el.scrollTop = 0; });
-    }
+    await activityLink(page, 'Settings').click();
+    await assertSection(page, 'Settings');
+    await showLocal(page);
     await capture(page, theme, width, height, 'navigation-expanded');
+    if (width < 960) {
+      await localLink(page, '/models').focus();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#local-navigation')).not.toBeVisible();
+    }
   });
 }
 
 if (verify) {
-  test('navigation routes, independent groups, persistence, keyboard and history', async ({ page }) => {
+  test('activity routes, keyboard, history and local navigation', async ({ page }) => {
     test.setTimeout(180000);
     await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), 'dark', 1280, 800);
-    await navigationReady(page);
-    await ensureDrawerOpen(page);
-    for (const [route, label] of [['/chat','Chat'], ['/chats','Saved Chats'], ['/workflow-definitions','Workflows'], ['/scheduled-tasks','Scheduled Tasks'], ['/app-settings','App Settings']])
-      await expect(navLink(page, route)).toHaveText(label);
-    const connections = groupButton(page, 'Connections');
-    await connections.focus();
-    await expect(connections).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(connections).toHaveAttribute('aria-expanded', 'true');
-    await setNavigationGroup(page, 'Provider Profiles', true);
-    await expect(connections).toHaveAttribute('aria-expanded', 'true');
-    await setNavigationGroup(page, 'Agents & Knowledge', false);
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('ollamachat.navigation.expanded.v1'))).toBe('6');
-    await page.reload();
-    await navigationReady(page);
-    await expect(groupButton(page, 'Agents & Knowledge')).toHaveAttribute('aria-expanded', 'false');
-    await expect(connections).toHaveAttribute('aria-expanded', 'true');
-    await expect(groupButton(page, 'Provider Profiles')).toHaveAttribute('aria-expanded', 'true');
-
-    // Navigate via the real menu and confirm every destination is routed.
-    for (const route of ['/chats', '/workflow-definitions', '/scheduled-tasks', '/app-settings']) {
-      await navLink(page, route).click();
+    for (const [label, route] of [['History','/chats'], ['Workflows','/workflow-definitions'], ['Scheduled Tasks','/scheduled-tasks'],
+      ['Agents','/agent-templates'], ['Knowledge','/knowledge-stores'], ['Settings','/app-settings']]) {
+      await activityLink(page, label).focus();
+      await page.keyboard.press('Enter');
       await expect(page).toHaveURL(baseUrl + route);
-      await assertActive(page, route);
+      await assertSection(page, label);
       await expect(page.getByText('Page not found', { exact: true })).toHaveCount(0);
     }
-    for (const [name, routes] of Object.entries(navigationGroups)) {
-      await setNavigationGroup(page, name, true);
+    for (const [label, routes] of Object.entries({
+      Agents: ['/agent-templates', '/plugins'],
+      Knowledge: ['/knowledge-stores', '/vector-search'],
+      Settings: ['/app-settings', '/llm-servers', '/models', '/mcp-servers', '/mcp-playground', '/todo-provider-profiles',
+        '/agent-mode-provider-profiles', '/file-access-provider-profiles', '/agent-skills-profiles', '/rag-provider-profiles',
+        '/sandbox-profiles', '/compaction-profiles', '/appearance']
+    })) {
+      await activityLink(page, label).click();
       for (const route of routes) {
-        await navLink(page, route).click();
+        await localLink(page, route).click();
         await expect(page).toHaveURL(baseUrl + route);
-        await assertActive(page, route);
+        await assertSection(page, label);
+        await expect(localLink(page, route)).toHaveAttribute('aria-current', 'page');
         await expect(page.getByText('Page not found', { exact: true })).toHaveCount(0);
       }
     }
-
-    await navLink(page, '/models').click();
-    await assertActive(page, '/models');
-    await navLink(page, '/app-settings').click();
-    await setNavigationGroup(page, 'Connections', false);
+    const beforeTheme = await surface(page);
+    await page.getByText('Dark theme', { exact: true }).click();
+    await expect.poll(() => surface(page)).not.toBe(beforeTheme);
     await page.goBack();
-    await assertActive(page, '/models');
-    await expect(connections).toHaveAttribute('aria-expanded', 'true');
+    await assertSection(page, 'Settings');
+    await expect(localLink(page, '/compaction-profiles')).toHaveAttribute('aria-current', 'page');
     await page.goForward();
-    await assertActive(page, '/app-settings');
-
-    await setNavigationGroup(page, 'Provider Profiles', false);
-    await expect.poll(() => page.evaluate(() => Number(localStorage.getItem('ollamachat.navigation.expanded.v1')) & 4)).toBe(0);
-    await page.goto(baseUrl + '/sandbox-profiles');
-    await navigationReady(page);
-    await expect(groupButton(page, 'Provider Profiles')).toHaveAttribute('aria-expanded', 'true');
-    await assertActive(page, '/sandbox-profiles');
-
+    await expect(localLink(page, '/appearance')).toHaveAttribute('aria-current', 'page');
     for (const route of ['/', '/chat', '/chat-agentic', '/chats']) {
       await page.goto(baseUrl + route);
-      await navigationReady(page);
-      await assertActive(page, route);
-      await expect(page.getByText('Page not found', { exact: true })).toHaveCount(0);
+      await assertSection(page, route === '/chats' ? 'History' : 'Chats');
+      await expect(page.locator('#local-navigation')).toHaveCount(0);
     }
   });
 
-  test('navigation keeps active chat session when switching pages', async ({ page }) => {
+  test('chat sidebar pointer resize, keyboard resize, persistence and responsive overlay', async ({ page }) => {
     await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), 'dark', 1280, 800);
-    await navigationReady(page);
+    const sidebar = page.locator('.chat-navigation-panel');
+    const toggle = page.getByRole('button', { name: 'Toggle open chats' });
+    const handle = page.getByRole('separator', { name: 'Resize open chats' });
+    const workspace = page.locator('.multi-chat-content');
+    expect((await sidebar.boundingBox()).width).toBe(260);
+    const handleRect = await handle.boundingBox();
+    await page.mouse.move(handleRect.x + 3, handleRect.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(handleRect.x + 83, handleRect.y + 20);
+    await page.mouse.up();
+    await expect(handle).toHaveAttribute('aria-valuenow', '340');
+    await handle.press('ArrowRight');
+    await expect(handle).toHaveAttribute('aria-valuenow', '350');
+    const withPanel = (await workspace.boundingBox()).width;
+    await toggle.click();
+    await expect(sidebar).not.toBeVisible();
+    expect((await workspace.boundingBox()).width).toBeGreaterThan(withPanel);
+    await page.reload();
+    await expect(page.locator('[data-layout-ready="true"]')).toBeAttached();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    expect((await sidebar.boundingBox()).width).toBe(350);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(sidebar).not.toBeVisible();
+    const narrow = await workspace.boundingBox();
+    await toggle.click();
+    await expect(sidebar).toBeVisible();
+    expect((await workspace.boundingBox()).width).toBe(narrow.width);
+    await dismissMobileChats(page);
+    await expect(sidebar).not.toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(sidebar).toBeVisible();
+    expect((await sidebar.boundingBox()).width).toBe(350);
+  });
+
+  test('navigation keeps active chat session and draft when switching pages', async ({ page }) => {
+    test.setTimeout(120000);
+    await open(page, '/chat', p => p.getByRole('button', { name: 'Start Chat', exact: true }), 'dark', 1280, 800);
     await selectFixtureModel(page);
     await page.getByRole('button', { name: 'Start Chat', exact: true }).click();
     const composer = page.locator('.chat-composer textarea');
@@ -584,13 +602,22 @@ if (verify) {
     try {
       await composer.fill('Draft retained across navigation');
       const count = await page.locator('.open-chat-row').count();
-      await ensureDrawerOpen(page);
-      await navLink(page, '/app-settings').click();
-      await assertActive(page, '/app-settings');
-      await navLink(page, '/').click();
-      await expect(composer).toBeVisible({ timeout: 30000 });
-      await expect(page.locator('.open-chat-row')).toHaveCount(count);
+      await page.getByRole('button', { name: 'Toggle open chats' }).click();
       await expect(composer).toHaveValue('Draft retained across navigation');
+      await activityLink(page, 'Settings').click();
+      await assertSection(page, 'Settings');
+      await activityLink(page, 'Chats').click();
+      await expect(composer).toBeVisible({ timeout: 30000 });
+      await expect(composer).toHaveValue('Draft retained across navigation');
+      await showOpenChats(page);
+      await expect(page.locator('.open-chat-row')).toHaveCount(count);
+      await composer.fill('workspace streaming fixture');
+      await page.getByRole('button', { name: 'Send message', exact: true }).click();
+      await expect(page.locator('.chat-messages-container').getByText('Workspace stream part 01', { exact: true })).toBeVisible({ timeout: 30000 });
+      await activityLink(page, 'History').click();
+      await assertSection(page, 'History');
+      await activityLink(page, 'Chats').click();
+      await expect(page.locator('.chat-messages-container').getByText('Workspace stream part 08', { exact: true })).toBeVisible({ timeout: 30000 });
     } finally {
       if (!(await composer.isVisible())) await page.goto(baseUrl + '/chat');
       await closeAllChats(page);

@@ -1,0 +1,12 @@
+@page "/appearance"
+
+<AppPage Title="Appearance" Layout="AppPageLayout.Form">
+    <AppSection Title="Theme">
+        <MudSwitch T="bool" Value="DarkMode" ValueChanged="Layout.SetDarkMode" Color="Color.Primary" Label="Dark theme" />
+    </AppSection>
+</AppPage>
+
+@code {
+    [CascadingParameter(Name = "ApplicationDarkMode")] public bool DarkMode { get; set; }
+    [CascadingParameter] public MainLayout Layout { get; set; } = null!;
+}

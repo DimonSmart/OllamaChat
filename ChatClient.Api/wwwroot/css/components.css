@@ -193,6 +193,19 @@
 .server-model-picker--compact { min-width: 0; max-width: 100%; }
 .server-model-picker__compact-popover { width: min(22rem, calc(100vw - 2rem)); }
 
+/* The persistent Activity Bar shifts the center of the compact picker to
+   the right on phones. Reserve room for that offset and the menu edges.
+   Portal content is owned by ServerModelPicker, not the page's CSS scope. */
+@media (max-width: 600px) {
+    .server-model-picker__compact-popover {
+        width: min(22rem, calc(100vw - 6rem));
+        max-width: calc(100vw - 6rem);
+    }
+    .server-model-picker__compact-popover .mud-input-control {
+        min-width: 0;
+    }
+}
+
 .app-preformatted-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Administrative lists: MudBlazor owns paging and selection; overflow stays local. */
