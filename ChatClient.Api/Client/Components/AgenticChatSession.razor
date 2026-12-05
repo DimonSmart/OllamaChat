@@ -13,192 +13,13 @@
 @inject IJSRuntime JSRuntime
 @inject IDialogService DialogService
 @inject ILogger<AgenticChatSession> Logger
-@inject ChatToolbarState ChatToolbar
 
-<MudDrawerContainer Class="session-state-drawer-container">
-    @if (SessionState is not null || showTrace)
-    {
-        <MudDrawer Open="@InspectorDockOpen"
-                   OpenChanged="OnInspectorDockOpenChanged"
-                   Anchor="Anchor.Right"
-                   Variant="DrawerVariant.Temporary"
-                   Fixed="false"
-                   Overlay="false"
-                   Elevation="8"
-                   Width="@(showSessionState && showTrace ? "min(72rem, 100%)" : showTrace ? "min(44rem, 100%)" : "min(26rem, 100%)")"
-                   Class="session-state-drawer">
-            <div class="agentic-chat-session-layout">
-            @if (showSessionState && SessionState is not null)
-            {
-            var fileAccess = SessionState.FileAccess;
-            var fileMemory = SessionState.FileMemory;
-            var sandbox = SessionState.Sandbox;
-            var workspacePath = fileAccess?.WorkspacePath ?? sandbox?.WorkspacePath;
-            <div class="session-state-drawer-layout">
-                <div class="session-state-drawer-header">
-                    <MudText Typo="Typo.subtitle2">Session state</MudText>
-                    <MudTooltip Text="Close session state" Placement="Placement.Left">
-                        <MudIconButton Icon="@Icons.Material.Filled.Close"
-                                       Size="Size.Small"
-                                       aria-label="Close session state"
-                                       OnClick="CloseSessionState" />
-                    </MudTooltip>
-                </div>
-                <div class="session-state-drawer-content">
-                    @if (SessionState.HasAgentModeProvider)
-                    {
-                        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Mode</MudText>
-                            @if (SessionState.AvailableModes.Count == 1)
-                            {
-                                <MudText Typo="Typo.body2" Class="session-state-value" title="@SessionState.Mode">@SessionState.Mode</MudText>
-                            }
-                            else
-                            {
-                                <MudSelect T="string" Value="SessionState.Mode" ValueChanged="OnAgentModeChangedAsync" Dense="true" Margin="Margin.Dense" Disabled="@(IsLlmAnswering || isChangingAgentMode || PendingToolApproval is not null)" Class="agentic-chat-mode-select">
-                                    @foreach (var mode in SessionState.AvailableModes)
-                                    {
-                                        <MudSelectItem T="string" Value="@mode">@mode</MudSelectItem>
-                                    }
-                                </MudSelect>
-                            }
-                        </MudStack>
-                    }
-                    @if (SessionState.Compaction is { } compaction)
-                    {
-                        <MudStack Class="mt-2" Spacing="1">
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Compaction</MudText>
-                            <MudText Typo="Typo.body2" Class="session-state-value" title="@compaction.ProfileName">@compaction.ProfileName</MudText>
-                            <MudText Typo="Typo.caption" Class="session-state-value" title="@compaction.PolicySummary">@compaction.PolicySummary</MudText>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Input budget</MudText>
-                            <MudText Typo="Typo.body2">@compaction.InputBudgetTokens.ToString("N0") tokens</MudText>
-                        </MudStack>
-                    }
-                    @if ((SessionState.Skills?.Count ?? 0) > 0 || (SessionState.SkillDiagnostics?.Count ?? 0) > 0)
-                    {
-                        <MudStack Class="mt-2" Spacing="1"><MudText Typo="Typo.caption" Class="mud-text-secondary">Skills: @(SessionState.Skills?.Count ?? 0)</MudText>@foreach (var skill in SessionState.Skills ?? []) { <MudText Typo="Typo.caption" title="@skill.SourcePath">@skill.Name @(skill.PluginName is null ? "" : $"({skill.PluginName})") — @skill.Description</MudText> } @if (SessionState.SkillDiagnostics is { Count: > 0 } diagnostics) { <MudText Typo="Typo.caption" Class="mud-text-secondary">@diagnostics.Count ignored</MudText>@foreach (var diagnostic in diagnostics) { <MudText Typo="Typo.caption">@diagnostic</MudText> } }</MudStack>
-                    }
-                    @if (SessionState.BackgroundAgents is { Count: > 0 } backgroundAgents)
-                    {
-                        <section class="session-state-section">
-                            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="session-state-section-heading">
-                                <MudText Typo="Typo.subtitle2" Class="session-state-section-title">Background Agents</MudText>
-                                <MudText Typo="Typo.caption" Class="session-state-section-count">@backgroundAgents.Count</MudText>
-                            </MudStack>
-                            @foreach (var agent in backgroundAgents)
-                            {
-                                <div class="session-state-agent">
-                                    <MudText Typo="Typo.body2" Class="session-state-agent-name">@agent.Name</MudText>
-                                    @if (!string.IsNullOrWhiteSpace(agent.Summary))
-                                    {
-                                        <MudText Typo="Typo.caption" Class="session-state-agent-description" title="@agent.Summary">@agent.Summary</MudText>
-                                    }
-                                </div>
-                            }
-                        </section>
-                    }
-                    @if (SessionState.HasTodoProvider)
-                    {
-                        var completed = SessionState.Todos.Count(todo => todo.IsComplete);
-                        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-2">
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">TODO</MudText>
-                            @if (SessionState.Todos.Count > 0)
-                            {
-                                <MudText Typo="Typo.caption">@completed/@SessionState.Todos.Count</MudText>
-                            }
-                        </MudStack>
-                        @if (SessionState.Todos.Count == 0)
-                        {
-                            <MudText Typo="Typo.caption">No tasks</MudText>
-                        }
-                        else
-                        {
-                            @foreach (var todo in SessionState.Todos)
-                            {
-                                <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="session-state-todo">
-                                    <MudIcon Icon="@(todo.IsComplete ? Icons.Material.Filled.CheckCircle : Icons.Material.Outlined.RadioButtonUnchecked)" Color="@(todo.IsComplete ? Color.Success : Color.Default)" Size="Size.Small" />
-                                    <MudText Typo="Typo.caption" Class="@(todo.IsComplete ? "session-state-todo-complete session-state-value" : "session-state-value")" title="@todo.Title">@todo.Title</MudText>
-                                </MudStack>
-                            }
-                        }
-                    }
-                    @if (!string.IsNullOrWhiteSpace(workspacePath) || fileAccess is not null || fileMemory is not null)
-                    {
-                        <section class="session-state-section">
-                            <MudText Typo="Typo.subtitle2" Class="session-state-section-title">Workspace</MudText>
-                            @if (!string.IsNullOrWhiteSpace(workspacePath))
-                            {
-                                <div class="session-state-field">
-                                    <MudText Typo="Typo.caption" Class="session-state-field-label">Path</MudText>
-                                    <MudText Typo="Typo.body2" Class="session-state-value" title="@workspacePath">@workspacePath</MudText>
-                                </div>
-                            }
-                            @if (fileAccess is not null)
-                            {
-                                <div class="session-state-field">
-                                    <MudText Typo="Typo.caption" Class="session-state-field-label">File access</MudText>
-                                    <MudText Typo="Typo.body2" Class="session-state-value" title="@fileAccess.ProfileName">@fileAccess.ProfileName</MudText>
-                                </div>
-                            }
-                            @if (fileMemory is not null)
-                            {
-                                <div class="session-state-subsection">
-                                    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="session-state-subsection-header">
-                                        <MudText Typo="Typo.caption" Class="session-state-field-label">File Memory</MudText>
-                                        <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(!fileMemory.Enabled || fileMemory.Files.Count == 0 || IsLlmAnswering)" OnClick="OnClearFileMemory">Clear memory</MudButton>
-                                    </MudStack>
-                                    @if (!fileMemory.Enabled)
-                                    {
-                                        <MudText Typo="Typo.caption">Disabled</MudText>
-                                    }
-                                    else if (fileMemory.Files.Count == 0)
-                                    {
-                                        <MudText Typo="Typo.caption">No memories yet</MudText>
-                                    }
-                                    else
-                                    {
-                                        @foreach (var memory in fileMemory.Files)
-                                        {
-                                            <MudButton Variant="Variant.Text" Size="Size.Small" Class="justify-start" OnClick="@(() => OnViewFileMemory.InvokeAsync(memory.Name))">@memory.Name</MudButton>
-                                            @if (!string.IsNullOrWhiteSpace(memory.Description))
-                                            {
-                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@memory.Description</MudText>
-                                            }
-                                        }
-                                    }
-                                </div>
-                            }
-                        </section>
-                    }
-                    @if (sandbox is not null)
-                    {
-                        <section class="session-state-section">
-                            <MudText Typo="Typo.subtitle2" Class="session-state-section-title">Sandbox</MudText>
-                            <div class="session-state-field">
-                                <MudText Typo="Typo.caption" Class="session-state-field-label">Profile</MudText>
-                                <MudText Typo="Typo.body2" Class="session-state-value" title="@sandbox.ProfileName">@sandbox.ProfileName</MudText>
-                            </div>
-                            <div class="session-state-field">
-                                <MudText Typo="Typo.caption" Class="session-state-field-label">Image</MudText>
-                                <MudText Typo="Typo.body2" Class="session-state-value" title="@sandbox.Image">@sandbox.Image</MudText>
-                            </div>
-                            <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="session-state-status-row">
-                                <MudText Typo="Typo.caption" Class="session-state-field-label">State</MudText>
-                                <MudChip T="string" Size="Size.Small" Color="Color.Primary">@sandbox.State</MudChip>
-                            </MudStack>
-                        </section>
-                    }
-                </div>
-            </div>
-            }
-            @if (showTrace)
-            {
-                <div class="@(showSessionState ? "agentic-chat-trace agentic-chat-trace--split" : "agentic-chat-trace")"><HarnessTraceInspector TraceSession="TraceSession" CaptureStore="CaptureStore" OnClose="CloseTrace" /></div>
-            }
-            </div>
-        </MudDrawer>
-    }
-
+<SessionInspector Title="@Title" AgentName="@AgentName" ModelLabel="@ModelLabel"
+                  SessionState="SessionState" HasHarnessTrace="HasHarnessTrace"
+                  TraceSession="TraceSession" CaptureStore="CaptureStore" McpBindings="McpBindings"
+                  IsLlmAnswering="IsLlmAnswering" HasPendingApproval="@(PendingToolApproval is not null)"
+                  OnAgentModeChanged="OnAgentModeChanged" OnViewFileMemory="OnViewFileMemory"
+                  OnClearFileMemory="OnClearFileMemory" OnCopyChat="OnCopyChat">
     <div class="chat-workspace">
     <chat-message-scroll class="chat-messages-container" @ref="messagesContainer" tabindex="0" aria-label="Chat messages" role="region">
     <div class="chat-messages-content">
@@ -413,14 +234,14 @@
                    OnSteer="OnSteerMessage"
                    SteeringAvailability="SteeringAvailability"
                    Disabled="@(RequiresReset || PendingToolApproval is not null)"
-                   ModelSelectorDisabled="@(IsLlmAnswering || RequiresReset || PendingToolApproval is not null)"
+                   ShowModelSelector="false"
                    ShowStopButton="@(IsLlmAnswering && PendingToolApproval is null)"
                    OnStopClick="OnStop"
                    IsMultiAgent="IsMultiAgent" />
     </MudStack>
 </div>
     </div>
-</MudDrawerContainer>
+</SessionInspector>
 
 @code {
     [Parameter, EditorRequired]
@@ -491,10 +312,10 @@
     public EventCallback<ToolApprovalDecision> OnToolApprovalDecision { get; set; }
 
     private ElementReference messagesContainer;
-    private bool showSessionState;
-    private bool showTrace;
-    private bool InspectorDockOpen => showSessionState || showTrace;
-    private bool isChangingAgentMode;
+    [Parameter] public string Title { get; set; } = "Chat";
+    [Parameter] public string AgentName { get; set; } = "Active session";
+    [Parameter] public string ModelLabel { get; set; } = string.Empty;
+    [Parameter] public IReadOnlyList<McpServerSessionBinding>? McpBindings { get; set; }
     private bool isRespondingToToolApproval;
     private IDialogReference? toolApprovalDialog;
     private string? toolApprovalDialogRequestId;
@@ -505,13 +326,9 @@
 
     protected override void OnParametersSet()
     {
-        if (SessionState is null) showSessionState = false;
-        if (!HasHarnessTrace) showTrace = false;
-
         if (SessionState?.FileAccess is { } fileAccess && !isChangingWorkspace)
             workspaceInput = fileAccess.WorkspacePath;
 
-        PublishToolbarState();
         SynchronizeToolApprovalDialog();
     }
 
@@ -519,7 +336,6 @@
     {
         disposed = true;
         CloseToolApprovalDialog();
-        ChatToolbar.Clear(this);
     }
 
     private async Task ChangeWorkspaceAsync()
@@ -528,66 +344,6 @@
         isChangingWorkspace = true;
         try { await OnFileAccessWorkspaceChanged.InvokeAsync(workspaceInput); }
         finally { isChangingWorkspace = false; }
-    }
-
-    private Task ToggleSessionStateAsync()
-    {
-        showSessionState = !showSessionState;
-        PublishToolbarState();
-        return Task.CompletedTask;
-    }
-
-    private void CloseSessionState()
-    {
-        showSessionState = false;
-        PublishToolbarState();
-    }
-
-    private void CloseTrace()
-    {
-        showTrace = false;
-        PublishToolbarState();
-    }
-
-    private Task OnInspectorDockOpenChanged(bool open)
-    {
-        if (!open)
-        {
-            showSessionState = false;
-            showTrace = false;
-            PublishToolbarState();
-        }
-        return Task.CompletedTask;
-    }
-
-    private Task ToggleTraceAsync() { if (!HasHarnessTrace) return Task.CompletedTask; showTrace = !showTrace; PublishToolbarState(); return Task.CompletedTask; }
-
-    private void PublishToolbarState() => ChatToolbar.Update(
-        SessionState is not null,
-        showSessionState,
-        HasHarnessTrace,
-        showTrace,
-        ToggleSessionStateAsync,
-        ToggleTraceAsync,
-        format => OnCopyChat.InvokeAsync(format), this);
-
-    private async Task OnAgentModeChangedAsync(string mode)
-    {
-        if (isChangingAgentMode || IsLlmAnswering ||
-            string.Equals(mode, SessionState?.Mode, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        isChangingAgentMode = true;
-        try
-        {
-            await OnAgentModeChanged.InvokeAsync(mode);
-        }
-        finally
-        {
-            isChangingAgentMode = false;
-        }
     }
 
     private async Task RespondToToolApprovalAsync(string requestId, ToolApprovalDecision decision)

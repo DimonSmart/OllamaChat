@@ -48,29 +48,6 @@
             </div>
         }
         <MudSpacer />
-        @if (IsOnChatPage() && ChatToolbar.IsAvailable)
-        {
-            @if (ChatToolbar.HasSessionState)
-            {
-                <MudTooltip Text="Session state">
-                    <MudIconButton Icon="@Icons.Material.Filled.FactCheck"
-                                   Size="Size.Small"
-                                   aria-label="Session state"
-                                   aria-expanded="@ChatToolbar.IsSessionStateOpen"
-                                   Color="@(ChatToolbar.IsSessionStateOpen ? Color.Primary : Color.Default)"
-                                   OnClick="ToggleSessionStateAsync" />
-                </MudTooltip>
-            }
-            @if (ChatToolbar.HasTrace)
-            {
-                <MudTooltip Text="Harness trace"><MudIconButton Icon="@Icons.Material.Filled.AccountTree" Size="Size.Small" aria-label="Harness trace" aria-expanded="@ChatToolbar.IsTraceOpen" Color="@(ChatToolbar.IsTraceOpen ? Color.Primary : Color.Default)" OnClick="ToggleTraceAsync" /></MudTooltip>
-            }
-            <MudMenu Icon="@Icons.Material.Filled.ContentCopy" AnchorOrigin="Origin.TopRight" TransformOrigin="Origin.TopRight">
-                <MudMenuItem OnClick="@(() => ChatToolbar.CopyConversationAsync(ChatFormat.Text))">Copy as Text</MudMenuItem>
-                <MudMenuItem OnClick="@(() => ChatToolbar.CopyConversationAsync(ChatFormat.Markdown))">Copy as Markdown</MudMenuItem>
-                <MudMenuItem OnClick="@(() => ChatToolbar.CopyConversationAsync(ChatFormat.Html))">Copy as HTML</MudMenuItem>
-            </MudMenu>
-        }
         <MudTooltip Text="Toggle light and dark theme"><MudIconButton Icon="@(DarkLightModeButtonIcon)" Color="Color.Inherit" OnClick="@DarkModeToggle" Size="Size.Small" aria-label="Toggle light and dark theme" /></MudTooltip>
     </MudAppBar>
 

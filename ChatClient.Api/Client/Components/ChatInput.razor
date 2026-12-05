@@ -54,11 +54,15 @@
             </MudFileUpload>
         }
 
+        @if (ShowModelSelector)
+        {
         <ServerModelPicker CompactLabelPrefix="New chat default" Value="ModelSelectionContext.Value"
                            ValueChanged="ModelSelectionContext.SetValueAsync"
                            Presentation="ServerModelPickerPresentation.Composer"
                            FillAvailableWidth="false"
                            Disabled="ModelSelectorDisabled" />
+        }
+        @ComposerActions
 
         <div class="flex-grow-1"></div>
 
@@ -78,7 +82,7 @@
         <MudIconButton Icon="@(ShowStopButton ? Icons.Material.Filled.Stop : Icons.Material.Filled.Send)"
                        Color="@(ShowStopButton ? Color.Error : Color.Primary)"
                        Size="Size.Small"
-                       Disabled="Disabled"
+                       Disabled="@(ShowStopButton ? Disabled : IsSendDisabled)"
                        OnClick="HandleAdornmentClick"
                        aria-label="@(ShowStopButton ? "Stop generation" : "Send message")"
                        title="@(ShowStopButton ? "Stop generation" : "Send message (Ctrl+Enter)")" />
@@ -159,6 +163,10 @@
     [Parameter] public ChatDraft? Draft { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public bool ModelSelectorDisabled { get; set; }
+    [Parameter] public bool ShowModelSelector { get; set; } = true;
+    [Parameter] public RenderFragment? ComposerActions { get; set; }
+    [Parameter] public bool PreserveDraftOnSend { get; set; }
+    [Parameter] public bool SendDisabled { get; set; }
     [Parameter] public EventCallback<string> TextChanged { get; set; }
 
     [CascadingParameter(Name = "UiModelSelectionContext")]
@@ -218,7 +226,7 @@
 
     private bool IsSending { get; set; }
     private bool IsTextEntered => !string.IsNullOrWhiteSpace(CurrentText);
-    private bool IsSendDisabled => Disabled || IsSending || !IsTextEntered;
+    private bool IsSendDisabled => Disabled || SendDisabled || IsSending || !IsTextEntered;
     private bool CanShowVoiceButton =>
         _voiceInputSettings.IsEnabled &&
         _voiceInputSettings.Status == VoiceInputInitializationStatus.Ready;
@@ -287,13 +295,12 @@
             var textToSend = CurrentText.Trim();
             var filesToSend = attachedFiles.ToList();
 
-            CurrentText = string.Empty;
-            if (TextChanged.HasDelegate)
+            if (!PreserveDraftOnSend)
             {
-                await TextChanged.InvokeAsync(CurrentText);
+                CurrentText = string.Empty;
+                if (TextChanged.HasDelegate) await TextChanged.InvokeAsync(CurrentText);
+                attachedFiles.Clear();
             }
-
-            attachedFiles.Clear();
             await OnSend.InvokeAsync((textToSend, filesToSend));
         }
         finally
