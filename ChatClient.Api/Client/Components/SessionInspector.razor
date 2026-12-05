@@ -37,7 +37,7 @@
                     <div class="session-inspector-tabs">
                         @foreach (var tab in AvailableTabs)
                         {
-                            <MudButton Size="Size.Small" Variant="@(CurrentTab == tab ? Variant.Filled : Variant.Text)" OnClick="@(() => SelectAsync(tab))" aria-pressed="@(CurrentTab == tab)">@tab</MudButton>
+                            <MudButton Size="Size.Small" Variant="@(CurrentTab == tab ? Variant.Filled : Variant.Text)" OnClick="@(() => SelectAsync(tab))" aria-pressed="@(CurrentTab == tab ? "true" : "false")">@tab</MudButton>
                         }
                     </div>
                     @if (CurrentTab == "Trace")

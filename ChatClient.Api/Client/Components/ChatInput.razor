@@ -82,7 +82,7 @@
         <MudIconButton Icon="@(ShowStopButton ? Icons.Material.Filled.Stop : Icons.Material.Filled.Send)"
                        Color="@(ShowStopButton ? Color.Error : Color.Primary)"
                        Size="Size.Small"
-                       Disabled="@(ShowStopButton ? Disabled : IsSendDisabled)"
+                       Disabled="@(Disabled || (!ShowStopButton && (SendDisabled || (PreserveDraftOnSend && IsSendDisabled))))"
                        OnClick="HandleAdornmentClick"
                        aria-label="@(ShowStopButton ? "Stop generation" : "Send message")"
                        title="@(ShowStopButton ? "Stop generation" : "Send message (Ctrl+Enter)")" />
