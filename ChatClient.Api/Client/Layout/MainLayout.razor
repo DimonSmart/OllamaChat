@@ -76,7 +76,7 @@
 
     <MudMainContent Class="@(IsOnChatPage() ? "pt-13 app-main-content app-main-content--chat" : "pt-13 app-main-content")">
         <div class="application-shell">
-            <NavMenu />
+            <NavMenu Section="CurrentSection" />
             @if (ApplicationNavigation.HasLocalNavigation(CurrentSection))
             {
                 <button type="button" class="@(_localOpen ? "local-navigation-scrim is-open" : "local-navigation-scrim")" aria-label="Close section navigation" @onclick="ToggleLocalNavigation"></button>
@@ -86,7 +86,7 @@
             }
             <div class="application-workspace">
                 <div class="@(IsOnChatPage() ? "app-page-content app-page-content--chat" : "app-page-content")">
-                    <CascadingValue Value="this">@Body</CascadingValue>
+                    <CascadingValue Value="this"><CascadingValue Value="_isDarkMode" Name="ApplicationDarkMode">@Body</CascadingValue></CascadingValue>
                 </div>
         @if (!IsOnChatPage())
         {

@@ -44,6 +44,9 @@ jobs:
           node-version: 22
       - name: Build selected revision
         run: dotnet build revision/ChatClient.Api/ChatClient.Api.csproj
+      - name: Run automated .NET tests
+        if: matrix.revision == 'after'
+        run: dotnet test revision/ChatClient.Tests/ChatClient.Tests.csproj
       - name: Install browser
         working-directory: scripts/design-system-browser
         run: |

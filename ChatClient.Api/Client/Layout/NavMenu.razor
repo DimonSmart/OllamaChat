@@ -1,9 +1,7 @@
-@inject NavigationManager Navigation
-
 <nav class="activity-bar" aria-label="Application navigation" data-navigation-ready="true">
     @foreach (var item in Items)
     {
-        var active = ApplicationNavigation.SectionFor(Navigation.ToAbsoluteUri(Navigation.Uri)) == item.Section;
+        var active = Section == item.Section;
         <div class="@(item.Section == ActivitySection.Settings ? "activity-item activity-item--bottom" : "activity-item")">
             <MudTooltip Text="@item.Label" Placement="Placement.Right">
                 <a class="@(active ? "activity-link active" : "activity-link")" href="@item.Path"
@@ -16,6 +14,8 @@
 </nav>
 
 @code {
+    [Parameter] public ActivitySection Section { get; set; }
+
     private static readonly (ActivitySection Section, string Path, string Label, string Icon)[] Items =
     [
         (ActivitySection.Chats, "/chat", "Chats", Icons.Material.Filled.Chat),

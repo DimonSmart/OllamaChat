@@ -23,15 +23,20 @@
     [Parameter] public RenderFragment? Sidebar { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     private ElementReference _root;
+    private bool _attached;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
+        {
             await JS.InvokeVoidAsync("chatNavigation.attach", _root);
+            _attached = true;
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
+        if (!_attached) return;
         try { await JS.InvokeVoidAsync("chatNavigation.detach", _root); }
         catch (JSDisconnectedException) { }
     }
