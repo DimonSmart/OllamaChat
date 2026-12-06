@@ -58,7 +58,13 @@ public sealed class FactoryDemoAgentSeederTests
             var worker = Assert.Single(templates, template => template.Id == FactoryWorkerId);
             var reviewer = Assert.Single(templates, template => template.Id == FactoryReviewerId);
 
-            Assert.Equal("Factory Demo", coordinator.AgentName);
+            Assert.Equal("Demos/Factory/Coordinator", coordinator.AgentName);
+            Assert.Equal("Demos/Factory/Planner", planner.AgentName);
+            Assert.Equal("Demos/Factory/Worker", worker.AgentName);
+            Assert.Equal("Demos/Factory/Reviewer", reviewer.AgentName);
+            Assert.Contains("`Demos/Factory/Planner`", coordinator.Content);
+            Assert.Contains("`Demos/Factory/Worker`", coordinator.Content);
+            Assert.Contains("`Demos/Factory/Reviewer`", coordinator.Content);
             Assert.Equal(new[] { FactoryPlannerId, FactoryWorkerId, FactoryReviewerId }, coordinator.BackgroundAgentIds);
             Assert.Empty(planner.BackgroundAgentIds);
             Assert.Empty(worker.BackgroundAgentIds);
@@ -73,7 +79,7 @@ public sealed class FactoryDemoAgentSeederTests
             Assert.Contains("Close out the durable run record before sending the final user response", coordinator.Content);
             Assert.Contains("set the phase to `completed`", coordinator.Content);
             Assert.Contains("Never replace the event history with only the newest event", coordinator.Content);
-            Assert.Contains("you must invoke `Factory Reviewer` yourself", coordinator.Content);
+            Assert.Contains("you must invoke `Demos/Factory/Reviewer` yourself", coordinator.Content);
             Assert.Contains("Accept `APPROVED` only from the result of that Reviewer invocation", coordinator.Content);
             Assert.Contains("Do not create a Worker task whose outcome is the final review", planner.Content);
             Assert.Contains("Shell commands run in a Linux container rooted at `/workspace`", worker.Content);

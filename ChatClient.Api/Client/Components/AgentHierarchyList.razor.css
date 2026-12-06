@@ -1,0 +1,10 @@
+.agent-hierarchy-row {
+    padding-inline-start: calc(var(--agent-depth) * 1rem);
+    min-width: 0;
+}
+.agent-hierarchy-row ::deep .agent-hierarchy-leaf {
+    text-align: start;
+    text-transform: none;
+    width: 100%;
+    overflow-wrap: anywhere;
+}

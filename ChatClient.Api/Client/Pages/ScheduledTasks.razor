@@ -249,10 +249,11 @@
             }
 
             <MudText Typo="Typo.subtitle2" Class="mt-2">Agent Execution</MudText>
-            <MudAutocomplete T="Guid?" Value="@selectedAgentId" ValueChanged="OnAgentChanged"
-                             SearchFunc="SearchAgents" ToStringFunc="AgentLabel"
-                             Label="Saved Agent" Margin="Margin.Dense" Clearable="true"
-                             ResetValueOnEmptyText="false" MaxItems="40" />
+            <AgentHierarchyPicker TItem="AgentDefinitionDescriptor" Items="agents"
+                                   Name="@(agent => agent.Name)" Description="@(agent => agent.Description)"
+                                   Label="Saved Agent" SelectedLabel="@(selectedAgentId is null ? null : AgentLabel(selectedAgentId))"
+                                   Clearable="true" OnClear="@(() => OnAgentChanged(null))"
+                                   OnSelected="@(agent => OnAgentChanged(Guid.Parse(agent.Reference.Id)))" />
             @if (selectedAgentId is { } selected && !agents.Any(x => x.Reference.Id == selected.ToString("D")))
             {
                 <MudAlert Severity="Severity.Warning" Dense="true">
@@ -373,17 +374,6 @@
         if (id is null || id == Guid.Empty) return "—";
         return agents.FirstOrDefault(a => a.Reference.Id == id.Value.ToString("D"))?.Name
             ?? $"Missing Agent ({id:D})";
-    }
-
-    private Task<IEnumerable<Guid?>> SearchAgents(string search, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        IEnumerable<Guid?> matching = agents
-            .Where(a => string.IsNullOrWhiteSpace(search) ||
-                a.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
-            .Take(40)
-            .Select(a => (Guid?)Guid.Parse(a.Reference.Id));
-        return Task.FromResult(matching);
     }
 
     private Task OnAgentChanged(Guid? value)

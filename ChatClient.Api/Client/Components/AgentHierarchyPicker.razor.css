@@ -1,0 +1,5 @@
+.agent-picker-panel {
+    max-height: 20rem;
+    overflow: auto;
+    min-width: 0;
+}

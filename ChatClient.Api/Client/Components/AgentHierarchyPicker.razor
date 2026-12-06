@@ -1,0 +1,59 @@
+@typeparam TItem where TItem : class
+
+<MudStack Spacing="0">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" FullWidth="true"
+                   EndIcon="@(open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                   aria-label="@Label" aria-expanded="@(open ? "true" : "false")" OnClick="Toggle">
+            @Label: @(string.IsNullOrEmpty(SelectedLabel) ? "Select..." : SelectedLabel)
+        </MudButton>
+        @if (Clearable && !string.IsNullOrEmpty(SelectedLabel))
+        {
+            <MudIconButton Icon="@Icons.Material.Filled.Clear" Size="Size.Small" aria-label="Clear agent selection" OnClick="ClearAsync" />
+        }
+    </MudStack>
+    @if (open)
+    {
+        <div class="agent-picker-panel">
+            <MudTextField T="string" @bind-Value="search" Immediate="true" Margin="Margin.Dense"
+                          Placeholder="Search by name or description..." aria-label="Search agents" />
+            <AgentHierarchyList TItem="TItem" Items="Items" Name="Name" Description="Description"
+                                Hierarchical="Hierarchical" SearchText="search" OnSelected="SelectAsync" />
+        </div>
+    }
+</MudStack>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<TItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public Func<TItem, string> Name { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<TItem, string?> Description { get; set; } = default!;
+    [Parameter] public Func<TItem, bool>? Hierarchical { get; set; }
+    [Parameter] public string Label { get; set; } = "Select agent";
+    [Parameter] public string? SelectedLabel { get; set; }
+    [Parameter] public bool Clearable { get; set; }
+    [Parameter] public EventCallback<TItem> OnSelected { get; set; }
+    [Parameter] public EventCallback OnClear { get; set; }
+
+    private bool open;
+    private string search = string.Empty;
+
+    private void Toggle()
+    {
+        open = !open;
+        search = string.Empty;
+    }
+
+    private async Task SelectAsync(TItem item)
+    {
+        open = false;
+        search = string.Empty;
+        await OnSelected.InvokeAsync(item);
+    }
+
+    private async Task ClearAsync()
+    {
+        open = false;
+        search = string.Empty;
+        await OnClear.InvokeAsync();
+    }
+}

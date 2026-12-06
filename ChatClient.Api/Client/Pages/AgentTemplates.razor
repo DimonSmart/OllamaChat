@@ -44,118 +44,28 @@
         }
         else
         {
-            <MudDataGrid T="AgentTemplateDefinition" @ref="dataGrid"
-                         Items="@filteredAgents"
-                         ReadOnly="true"
-                         Bordered="true"
-                         Hover="true"
-                         Dense="true"
-                         FixedHeader="true"
-                         Height="100%" Class="app-management-table">
-                <Columns>
-                    <PropertyColumn Property="x => x.AgentName" Title="Name" SortBy="x => x.AgentName" />
-                    <TemplateColumn Title="Summary" isEditable="false">
-                        <CellTemplate>
-                            @if (!string.IsNullOrWhiteSpace(context.Item.Summary))
-                            {
-                                <MudText Typo="Typo.body2" Class="mud-text-truncate">
-                                    @context.Item.Summary
-                                </MudText>
-                            }
-                            else
-                            {
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">No summary</MudText>
-                            }
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="Short Name" isEditable="false">
-                        <CellTemplate>
-                            <div>
-                                @if (!string.IsNullOrWhiteSpace(context.Item.ShortName))
-                                {
-                                    <MudChip T="string" Color="Color.Primary" Size="Size.Small">
-                                        @context.Item.ShortName
-                                    </MudChip>
-                                }
-                                else
-                                {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Default</MudText>
-                                }
-                            </div>
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="Model" isEditable="false">
-                        <CellTemplate>
-                            <div>
-                                @{ var modelDisplay = GetModelDisplay(context.Item); }
-                                @if (!string.IsNullOrWhiteSpace(modelDisplay))
-                                {
-                                    <MudChip T="string" Color="Color.Default" Variant="Variant.Outlined" Size="Size.Small">
-                                        @modelDisplay
-                                    </MudChip>
-                                }
-                                else
-                                {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Default</MudText>
-                                }
-                            </div>
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="Knowledge Stores" isEditable="false" Class="app-table-cell--center">
-                        <CellTemplate>
-                            @context.Item.KnowledgeStoreIds.Count
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="Tools" isEditable="false" Class="app-table-cell--center">
-                        <CellTemplate>
-                            @{
-                                var displayText = GetToolingDisplayText(context.Item);
-                                var tooltipText = GetToolingTooltip(context.Item);
-                                var hasAttachments = HasConfiguredMcpBindings(context.Item);
-                            }
-                            @if (hasAttachments)
-                            {
-                                <MudText Typo="Typo.body2" Color="Color.Primary" title="@tooltipText">@displayText</MudText>
-                            }
-                            else
-                            {
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary" title="@tooltipText">@displayText</MudText>
-                            }
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <PropertyColumn Property="x => x.UpdatedAt" Title="Updated" Format="g" />
-                    <PropertyColumn Property="x => x.CreatedAt" Title="Created" Format="g" />
-                    <TemplateColumn Title="Content" isEditable="false">
-                        <CellTemplate>
-                            <div>
-                                <MudText Typo="Typo.body2" Class="mud-text-truncate">
-                                    @context.Item.Content?.Substring(0, Math.Min(50, context.Item.Content?.Length ?? 0))@(context.Item.Content?.Length > 50 ? "..." : "")
-                                </MudText>
-                            </div>
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="Actions">
-                        <CellTemplate>
-                            <div class="app-table-actions">
-                                <MudTooltip Text="Edit template"><MudIconButton Icon="@Icons.Material.Filled.Edit"
-                                               Size="Size.Small"
-                                               aria-label="Edit template"
-                                               OnClick="@(async () => await StartEditingAgent(context.Item))" /></MudTooltip>
-                                <MudTooltip Text="Delete template"><MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                               Size="Size.Small"
-                                               Color="Color.Error"
-                                               aria-label="Delete template"
-                                               OnClick="() => ConfirmDeleteAgent(context.Item)" /></MudTooltip>
-                            </div>
-                        </CellTemplate>
-                    </TemplateColumn>
-                </Columns>
-                <PagerContent>
-                    <MudDataGridPager T="AgentTemplateDefinition" PageSizeOptions="new[] { 10, 25, 50, 100 }" />
-                </PagerContent>
-                <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(agents.Count > 0 && !string.IsNullOrWhiteSpace(searchString) ? "No matching agent templates." : "No agent templates yet.")</MudText></NoRecordsContent>
-                <LoadingContent><AppLoadingState Message="Loading agent templates..." /></LoadingContent>
-            </MudDataGrid>
+            <AgentHierarchyList TItem="AgentTemplateDefinition" Items="agents"
+                                Name="@(agent => agent.AgentName)" Description="@(agent => agent.Summary)"
+                                SearchText="@searchString">
+                <ItemContent Context="row">
+                    @{ var agent = row.Item!; }
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudStack Spacing="0" Class="flex-grow-1">
+                            <MudText Typo="Typo.body2" title="@agent.AgentName">@row.Label</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@agent.Summary</MudText>
+                        </MudStack>
+                        <MudText Typo="Typo.caption" title="Model">@(string.IsNullOrEmpty(GetModelDisplay(agent)) ? "Default" : GetModelDisplay(agent))</MudText>
+                        <MudText Typo="Typo.caption" title="@GetToolingTooltip(agent)">@GetToolingDisplayText(agent)</MudText>
+                        <MudText Typo="Typo.caption" title="Knowledge Stores">@agent.KnowledgeStoreIds.Count stores</MudText>
+                        <div class="app-table-actions">
+                            <MudTooltip Text="Edit template"><MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                aria-label="Edit template" OnClick="@(() => StartEditingAgent(agent))" /></MudTooltip>
+                            <MudTooltip Text="Delete template"><MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                aria-label="Delete template" OnClick="@(() => ConfirmDeleteAgent(agent))" /></MudTooltip>
+                        </div>
+                    </MudStack>
+                </ItemContent>
+            </AgentHierarchyList>
         }
 </AppPage>
 
@@ -186,7 +96,7 @@
             <MudExpansionPanels MultiExpansion="true" Dense="true" Outlined="true" Elevation="0">
                 <MudExpansionPanel Text="General" Expanded="true" KeepContentAlive="true">
                     <MudStack Spacing="2">
-                        <MudTextField @bind-Value="editingAgent.AgentName" Label="Agent Name" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" Immediate="true" Validation="@(new Func<string, string>(ValidateName))" />
+                        <MudTextField @bind-Value="editingAgent.AgentName" Label="Agent Name" HelperText="Use / to organize agents into groups. Example: Philosophers/Diogenes." Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" Immediate="true" Validation="@(new Func<string, string>(ValidateName))" />
                         <MudGrid Spacing="2">
                             <MudItem xs="12" md="4"><MudTextField @bind-Value="editingAgent.ShortName" Label="Short Name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" HelperText="Overrides the global agent name." HelperTextOnFocus="true" /></MudItem>
                             <MudItem xs="12" md="8"><MudTextField @bind-Value="editingAgent.Summary" Label="Summary" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="2" Immediate="true" HelperText="A short description of this saved agent." HelperTextOnFocus="true" /></MudItem>
@@ -245,9 +155,9 @@
 
                 <MudExpansionPanel Text="Background Agents" KeepContentAlive="true">
                     <MudStack Spacing="2">
-                        <MudAutocomplete T="AgentTemplateDefinition" Value="selectedBackgroundAgent" ValueChanged="SetSelectedBackgroundAgent" SearchFunc="SearchBackgroundAgents" ToStringFunc="@(agent => agent?.AgentName ?? string.Empty)" Placeholder="Search and add agent..." Variant="Variant.Outlined" Dense="true" Clearable="true" ResetValueOnEmptyText="true">
-                            <ItemTemplate Context="agent"><MudText Typo="Typo.body2">@agent.AgentName</MudText><MudText Typo="Typo.caption" Class="mud-text-secondary">@(string.IsNullOrWhiteSpace(agent.Summary) ? "No summary" : agent.Summary)</MudText></ItemTemplate>
-                        </MudAutocomplete>
+                        <AgentHierarchyPicker TItem="AgentTemplateDefinition" Items="@BackgroundAgentCandidates()"
+                                              Name="@(agent => agent.AgentName)" Description="@(agent => agent.Summary)"
+                                              Label="Add Background Agent" OnSelected="SetSelectedBackgroundAgent" />
                         @if (SelectedBackgroundAgents().Any()) { <MudChipSet T="Guid">@foreach (var candidate in SelectedBackgroundAgents()) { <MudChip T="Guid" Value="@candidate.Id" OnClose="@(() => SetBackgroundAgent(candidate.Id, false))">@candidate.AgentName</MudChip> }</MudChipSet> }
                     </MudStack>
                 </MudExpansionPanel>
@@ -257,7 +167,6 @@
 
 @code {
     private List<AgentTemplateDefinition> agents = new();
-    private List<AgentTemplateDefinition> filteredAgents = new();
     private bool loading = true;
     private string? loadError;
     private AgentTemplateDefinition? agentToDelete;
@@ -268,7 +177,6 @@
     private bool restoringBuiltInAgents;
     private string searchString = string.Empty;
     private MudForm? editAgentForm;
-    private MudDataGrid<AgentTemplateDefinition>? dataGrid;
     private List<KnowledgeStore> knowledgeStores = new();
     private ServerModelSelection editingServerModel = new(null, null);
     private List<LlmServerConfig> servers = new();
@@ -279,7 +187,6 @@
     private List<AgentSkillsProfile> skillsProfiles = new();
     private List<CompactionProfile> compactionProfiles = new();
     private List<RagProviderProfile> ragProviderProfiles = new();
-    private AgentTemplateDefinition? selectedBackgroundAgent;
     private DialogOptions dialogOptions = new()
     {
         CloseOnEscapeKey = true,
@@ -327,7 +234,6 @@
             StateHasChanged();
 
             agents = (await AgentService.GetAllAsync()).ToList();
-            ApplySearch();
 
             knowledgeStores = (await KnowledgeStoreService.GetAllAsync()).ToList();
         }
@@ -382,31 +288,13 @@
             McpServerBindings = []
         };
         editingServerModel = new ServerModelSelection(null, null);
-        selectedBackgroundAgent = null;
         showEditAgentDialog = true;
     }
 
     private void OnSearch(string text)
     {
         searchString = text;
-        ApplySearch();
     }
-
-    private void ApplySearch()
-    {
-        if (string.IsNullOrWhiteSpace(searchString))
-        {
-            filteredAgents = new List<AgentTemplateDefinition>(agents);
-            return;
-        }
-
-        filteredAgents = agents
-            .Where(p => p.AgentName.Contains(searchString, StringComparison.OrdinalIgnoreCase) ||
-                       p.Summary.Contains(searchString, StringComparison.OrdinalIgnoreCase) ||
-                       p.Content.Contains(searchString, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-    }
-
 
     private static string FormatSize(long bytes)
     {
@@ -450,7 +338,6 @@
         };
 
         editingServerModel = new ServerModelSelection(agent.LlmId, agent.ModelName);
-        selectedBackgroundAgent = null;
         showEditAgentDialog = true;
     }
 
@@ -483,23 +370,6 @@
         .Where(candidate => editingAgent.BackgroundAgentIds.Contains(candidate.Id))
         .OrderBy(candidate => candidate.AgentName, StringComparer.OrdinalIgnoreCase);
 
-    private Task<IEnumerable<AgentTemplateDefinition>> SearchBackgroundAgents(
-        string text,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var candidates = BackgroundAgentCandidates();
-        if (!string.IsNullOrWhiteSpace(text))
-        {
-            candidates = candidates.Where(candidate =>
-                candidate.AgentName.Contains(text, StringComparison.OrdinalIgnoreCase) ||
-                candidate.Summary.Contains(text, StringComparison.OrdinalIgnoreCase));
-        }
-
-        return Task.FromResult(candidates);
-    }
-
     private void SetSelectedBackgroundAgent(AgentTemplateDefinition? agent)
     {
         if (agent is not null)
@@ -507,7 +377,6 @@
             SetBackgroundAgent(agent.Id, true);
         }
 
-        selectedBackgroundAgent = null;
     }
 
     private void SetBackgroundAgent(Guid agentId, bool selected)
@@ -557,7 +426,6 @@
             Snackbar.Add("Agent deleted successfully", Severity.Success);
 
             agents.Remove(agentToDelete);
-            ApplySearch();
         }
         catch (Exception ex)
         {
@@ -570,10 +438,7 @@
 
     private string ValidateName(string name)
     {
-        if (string.IsNullOrWhiteSpace(name))
-            return "Name is required";
-
-        return string.Empty;
+        return AgentNameRules.TryNormalize(name, out _) ? string.Empty : "Name must contain non-empty hierarchy segments.";
     }
 
     private string ValidateContent(string content)
@@ -801,8 +666,7 @@
                 }
 
                 showEditAgentDialog = false;
-                ApplySearch();
-            }
+                }
             catch (Exception ex)
             {
                 Snackbar.Add($"Error saving agent: {ex.Message}", Severity.Error);
