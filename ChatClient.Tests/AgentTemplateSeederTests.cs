@@ -187,6 +187,7 @@ public sealed class AgentTemplateSeederTests
             var custom = Assert.Single(all, agent => agent.Id == customId);
 
             Assert.Equal(createdAt, restored.CreatedAt);
+            Assert.Equal("Philosophers/Immanuel Kant", restored.AgentName);
             Assert.Equal("Seeded philosopher.", restored.Summary);
             Assert.Equal("Defend reason and duty.", restored.Content);
             Assert.Equal("User Agent", custom.AgentName);
@@ -218,7 +219,7 @@ public sealed class AgentTemplateSeederTests
             new()
             {
                 Id = SeededPhilosopherId,
-                AgentName = "Immanuel Kant",
+                AgentName = "Philosophers/Immanuel Kant",
                 Summary = "Seeded philosopher.",
                 Content = "Defend reason and duty.",
                 CreatedAt = DateTime.UtcNow.AddDays(-9),

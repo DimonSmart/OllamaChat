@@ -53,7 +53,15 @@
                         <MudStack Spacing="0" Class="flex-grow-1">
                             <MudText Typo="Typo.body2" title="@agent.AgentName">@row.Label</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@agent.Summary</MudText>
+                            @if (!string.IsNullOrWhiteSpace(agent.Content))
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary mud-text-truncate" title="@agent.Content">
+                                    @(agent.Content.Length <= 50 ? agent.Content : agent.Content[..50] + "...")
+                                </MudText>
+                            }
                         </MudStack>
+                        <MudText Typo="Typo.caption" title="Short Name">@(string.IsNullOrEmpty(agent.ShortName) ? "Default" : agent.ShortName)</MudText>
+                        <MudText Typo="Typo.caption" title="@($"Created: {agent.CreatedAt:g}; Updated: {agent.UpdatedAt:g}")">@agent.UpdatedAt.ToString("g")</MudText>
                         <MudText Typo="Typo.caption" title="Model">@(string.IsNullOrEmpty(GetModelDisplay(agent)) ? "Default" : GetModelDisplay(agent))</MudText>
                         <MudText Typo="Typo.caption" title="@GetToolingTooltip(agent)">@GetToolingDisplayText(agent)</MudText>
                         <MudText Typo="Typo.caption" title="Knowledge Stores">@agent.KnowledgeStoreIds.Count stores</MudText>

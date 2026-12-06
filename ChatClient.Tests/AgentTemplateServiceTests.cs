@@ -55,6 +55,40 @@ public class AgentTemplateServiceTests
     }
 
     [Fact]
+    public async Task CreateAndUpdate_NormalizeHierarchicalNamesAndRejectEmptySegments()
+    {
+        var tempFile = Path.GetTempFileName();
+        File.WriteAllText(tempFile, "[]");
+        try
+        {
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["AgentTemplates:FilePath"] = tempFile })
+                .Build();
+            using var loggerFactory = new LoggerFactory();
+            var repository = new AgentTemplateRepository(config, loggerFactory.CreateLogger<AgentTemplateRepository>());
+            var service = new AgentTemplateService(repository);
+            var agent = new AgentTemplateDefinition { AgentName = " A / B ", Content = "Test" };
+            await service.CreateAsync(agent);
+            var id = agent.Id;
+            Assert.Equal("A/B", (await service.GetByIdAsync(id))!.AgentName);
+            agent.AgentName = " C / D / E ";
+            await service.UpdateAsync(agent);
+            Assert.Equal("C/D/E", (await service.GetByIdAsync(id))!.AgentName);
+            agent.AgentName = "C//E";
+            await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateAsync(agent));
+            await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(
+                new AgentTemplateDefinition { AgentName = "/bad", Content = "Test" }));
+            var reloaded = new AgentTemplateService(new AgentTemplateRepository(config,
+                loggerFactory.CreateLogger<AgentTemplateRepository>()));
+            Assert.Equal("C/D/E", (await reloaded.GetByIdAsync(id))!.AgentName);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
     public async Task GetByIdAsync_DoesNotPersistBindingIdsForExistingBindingsWithoutIds()
     {
         var tempFile = Path.GetTempFileName();

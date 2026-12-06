@@ -6,12 +6,12 @@
     {
         @if (Searching || row.Ancestors.All(expanded.Contains))
         {
-            <div class="agent-hierarchy-row" style="@($"--agent-depth: {row.Depth}")">
+            <div class="agent-hierarchy-row" data-agent-name="@(row.IsGroup ? null : row.FullName)" style="@($"--agent-depth: {row.Depth}")">
                 @if (row.IsGroup)
                 {
-                    <MudButton Size="Size.Small" Variant="Variant.Text"
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Class="agent-hierarchy-group-button"
                                StartIcon="@(IsExpanded(row.FullName) ? Icons.Material.Filled.ExpandMore : Icons.Material.Filled.ChevronRight)"
-                               aria-expanded="@(IsExpanded(row.FullName) ? "true" : "false")"
+                               aria-expanded="@(IsExpanded(row.FullName) ? "true" : "false")" Disabled="@Searching"
                                OnClick="@(() => Toggle(row.FullName))">
                         @row.Label (@row.Count)
                     </MudButton>
@@ -41,7 +41,7 @@
     }
     @if (rows.Count == 0)
     {
-        <MudText Typo="Typo.body2" Class="mud-text-secondary">No matching agents.</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">@(string.IsNullOrWhiteSpace(SearchText) ? "No agents available." : "No matching agents.")</MudText>
     }
 </div>
 

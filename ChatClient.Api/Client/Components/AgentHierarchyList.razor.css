@@ -8,3 +8,7 @@
     width: 100%;
     overflow-wrap: anywhere;
 }
+
+.agent-hierarchy-row ::deep .agent-hierarchy-group-button {
+    text-transform: none;
+}

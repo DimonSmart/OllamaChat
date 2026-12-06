@@ -220,7 +220,7 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await closeAllChats(p);
   });
 
-  screen('agent-templates', '/agent-templates', p => p.getByRole('row').filter({ hasText: 'Default Assistant' }).first(), async (p, save) => {
+  screen('agent-templates', '/agent-templates', p => p.locator('[data-agent-name="Default Assistant"]').first(), async (p, save) => {
     await p.getByRole('button', { name: 'Add Agent Template' }).click();
     await expect(dialog(p)).toBeVisible();
     await dialog(p).getByLabel('Agent Name').fill('Visual fixture agent with a long descriptive name');

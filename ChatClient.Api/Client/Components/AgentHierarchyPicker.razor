@@ -1,11 +1,12 @@
 @typeparam TItem where TItem : class
 
+<div class="agent-hierarchy-picker">
 <MudStack Spacing="0">
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
         <MudButton Variant="Variant.Outlined" Size="Size.Small" FullWidth="true"
                    EndIcon="@(open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
-                   aria-label="@Label" aria-expanded="@(open ? "true" : "false")" OnClick="Toggle">
-            @Label: @(string.IsNullOrEmpty(SelectedLabel) ? "Select..." : SelectedLabel)
+                   Class="agent-hierarchy-picker-button" title="@SelectedLabel" aria-label="@Label" aria-expanded="@(open ? "true" : "false")" OnClick="Toggle">
+            @(Label): @(string.IsNullOrEmpty(SelectedLabel) ? "Select..." : SelectedLabel)
         </MudButton>
         @if (Clearable && !string.IsNullOrEmpty(SelectedLabel))
         {
@@ -16,12 +17,13 @@
     {
         <div class="agent-picker-panel">
             <MudTextField T="string" @bind-Value="search" Immediate="true" Margin="Margin.Dense"
-                          Placeholder="Search by name or description..." aria-label="Search agents" />
+                          Label="Search agents" Placeholder="Name or description..." />
             <AgentHierarchyList TItem="TItem" Items="Items" Name="Name" Description="Description"
-                                Hierarchical="Hierarchical" SearchText="search" OnSelected="SelectAsync" />
+                                Hierarchical="Hierarchical" SearchText="@search" OnSelected="SelectAsync" />
         </div>
     }
 </MudStack>
+</div>
 
 @code {
     [Parameter, EditorRequired] public IEnumerable<TItem> Items { get; set; } = [];

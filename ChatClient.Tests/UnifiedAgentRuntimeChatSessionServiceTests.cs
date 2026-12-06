@@ -2364,6 +2364,22 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
 
     private sealed record RecordedChatRequest(IReadOnlyList<ChatMessage> Messages, ChatOptions? Options);
 
+    [Fact]
+    public async Task HarnessBackgroundAgent_CanBeInvokedByFullHierarchicalName()
+    {
+        var fixture = new BackgroundTaskHarnessFixture();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            await fixture.StartTaskAsync(token);
+            await fixture.ChildStarted.WaitAsync(TimeSpan.FromSeconds(15), token);
+        }
+        finally
+        {
+            fixture.Complete();
+        }
+    }
+
     private sealed class BackgroundTaskHarnessFixture
     {
         private readonly BlockingBackgroundTaskChatClient _childClient = new();
@@ -2373,7 +2389,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         {
             var child = _childClient.AsHarnessAgent(new HarnessAgentOptions
             {
-                Name = "Worker",
+                Name = "Demos/Factory/Worker",
                 DisableTodoProvider = true,
                 DisableAgentModeProvider = true,
                 DisableWebSearch = true,
@@ -2403,6 +2419,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
 
         public BackgroundTaskParentChatClient ParentClient { get; }
 
+        public Task ChildStarted => _childClient.Started;
         public void Complete() => _childClient.Complete();
 
         public async Task StartTaskAsync(CancellationToken cancellationToken)
@@ -2452,7 +2469,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                         "background_agents_start_task",
                         new Dictionary<string, object?>
                         {
-                            ["agentName"] = "Worker",
+                            ["agentName"] = "Demos/Factory/Worker",
                             ["input"] = "work",
                             ["description"] = "long-running work"
                         })
@@ -2469,6 +2486,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     {
         private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Started => _started.Task;
         public void Complete() => _completion.TrySetResult();
 
         public void Dispose()
@@ -2485,6 +2504,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
+            _started.TrySetResult();
             await _completion.Task.WaitAsync(cancellationToken);
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, "completed"));
         }
@@ -2494,6 +2514,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            _started.TrySetResult();
             await _completion.Task.WaitAsync(cancellationToken);
             yield return new ChatResponseUpdate(ChatRole.Assistant, "completed");
         }
