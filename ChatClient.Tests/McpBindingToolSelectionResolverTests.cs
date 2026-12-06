@@ -82,6 +82,20 @@ public class McpBindingToolSelectionResolverTests
         Assert.Equal($"binding:{dossierBindingId:N}:kb_upsert_note", qualifiedName);
     }
 
+    [Fact]
+    public void RetiredBindingDoesNotGrantToolsEvenWhenBindingIdMatches()
+    {
+        var bindingId = Guid.NewGuid();
+        var binding = new McpServerSessionBinding
+        {
+            BindingId = bindingId,
+            ServerId = McpServerSessionBinding.RetiredMarkdownServerId,
+            SelectAllTools = true
+        };
+        var tool = CreateTool("External", "kb_patch", bindingId);
+        Assert.Empty(McpBindingToolSelectionResolver.FilterAvailableTools([binding], [tool]));
+    }
+
     private static AppToolDescriptor CreateTool(
         string serverName,
         string toolName,

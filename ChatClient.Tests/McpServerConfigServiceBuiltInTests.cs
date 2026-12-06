@@ -36,6 +36,29 @@ public class McpServerConfigServiceBuiltInTests
     }
 
     [Fact]
+    public async Task GetAllAsync_LegacyMarkdownRegistration_RemovesOnlyRetiredRegistration()
+    {
+        await using var fixture = new TestFixture();
+        var service = fixture.CreateService();
+        var externalId = Guid.NewGuid();
+        await File.WriteAllTextAsync(fixture.StoragePath, System.Text.Json.JsonSerializer.Serialize(new[]
+        {
+            new McpServerConfig
+            {
+                Id = McpServerSessionBinding.RetiredMarkdownServerId,
+                Name = McpServerSessionBinding.RetiredMarkdownServerName,
+                IsBuiltIn = true,
+                BuiltInKey = McpServerSessionBinding.RetiredMarkdownServerKey
+            },
+            new McpServerConfig { Id = externalId, Name = "External", Command = "external-mcp" }
+        }));
+        var servers = await service.GetAllAsync();
+        Assert.DoesNotContain(servers, server => server.Id == McpServerSessionBinding.RetiredMarkdownServerId);
+        Assert.Contains(servers, server => server.Id == externalId);
+        Assert.Null(await service.GetByIdAsync(McpServerSessionBinding.RetiredMarkdownServerId));
+    }
+
+    [Fact]
     public async Task DeleteAsync_BuiltInServer_Throws()
     {
         await using var fixture = new TestFixture();
@@ -129,6 +152,8 @@ public class McpServerConfigServiceBuiltInTests
     {
         private readonly string _tempFilePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
         private readonly ILoggerFactory _loggerFactory = LoggerFactory.Create(static _ => { });
+
+        public string StoragePath => _tempFilePath;
 
         public McpServerConfigService CreateService()
         {

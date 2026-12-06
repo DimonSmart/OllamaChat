@@ -116,6 +116,29 @@ public sealed class BuiltInMcpConnectionTests
     }
 
     [Fact]
+    public async Task RemovedMarkdownBindingDoesNotPreventOtherConnections()
+    {
+        await using var application = BuiltInMcpTestHost.CreateServices();
+        await using var session = application.CreateAsyncScope();
+        var clients = session.ServiceProvider.GetRequiredService<IMcpClientService>();
+        var retired = new McpServerSessionBinding
+        {
+            ServerId = McpServerSessionBinding.RetiredMarkdownServerId,
+            ServerName = McpServerSessionBinding.RetiredMarkdownServerName
+        };
+        var token = TestContext.Current.CancellationToken;
+        var handles = await clients.GetMcpClientsAsync(new McpClientRequestContext([
+            retired,
+            new McpServerSessionBinding { ServerId = BuiltInTimeServerTools.Descriptor.Id }
+        ]), token);
+        var handle = Assert.Single(handles);
+        Assert.Equal("get_current_time", Assert.Single(await handle.Client.ListToolsAsync(cancellationToken: token)).Name);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            clients.GetMcpClientsAsync(new McpClientRequestContext([retired], strictDiscovery: true), token));
+        Assert.Contains("was removed", error.Message);
+    }
+
+    [Fact]
     public async Task TimeToolIsDiscoveredAndInvokedThroughMcp()
     {
         await using var host = new BuiltInMcpTestHost();
