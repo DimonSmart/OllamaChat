@@ -177,6 +177,8 @@ public class McpServerConfigService(IMcpServerConfigRepository repository) : IMc
     private static bool IsBuiltInServer(McpServerConfig serverConfig)
     {
         return serverConfig.IsBuiltIn ||
+               serverConfig.Id == McpServerSessionBinding.RetiredMarkdownServerId ||
+               string.Equals(serverConfig.BuiltInKey, McpServerSessionBinding.RetiredMarkdownServerKey, StringComparison.OrdinalIgnoreCase) ||
                BuiltInMcpServerCatalog.IsBuiltInId(serverConfig.Id) ||
                BuiltInMcpServerCatalog.TryGetDefinition(serverConfig.BuiltInKey, out _);
     }

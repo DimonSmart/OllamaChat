@@ -71,6 +71,7 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
     }
 
     private IMcpServerDescriptor? Resolve(McpServerSessionBinding binding) =>
+        binding.IsRetiredMarkdownServer ? null :
         binding.ServerId is Guid id && id != Guid.Empty
             ? _servers.FirstOrDefault(server => server.Id == id)
             : _servers.FirstOrDefault(binding.Matches);
@@ -177,6 +178,7 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
     }
 
     public static string? ConfigurationError(Row row) =>
+        row.Binding.IsRetiredMarkdownServer ? "Built-in Markdown Document MCP Server was removed. Configure an external MCP server and select its tools explicitly." :
         row.Server is null ? "Server is no longer registered." :
             GetParameterError(row.Binding, row.Server);
 

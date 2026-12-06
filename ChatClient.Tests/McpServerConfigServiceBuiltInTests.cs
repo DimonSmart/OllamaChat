@@ -30,7 +30,8 @@ public class McpServerConfigServiceBuiltInTests
         Assert.DoesNotContain("built-in-document-intake", keys);
         Assert.DoesNotContain("built-in-knowledge-book", keys);
         Assert.Contains("built-in-time", keys);
-        Assert.Contains("built-in-markdown-document", keys);
+        Assert.DoesNotContain("built-in-markdown-document", keys);
+        Assert.Null(await service.GetByIdAsync(McpServerSessionBinding.RetiredMarkdownServerId));
         Assert.Contains("built-in-user-memory", keys);
     }
 

@@ -54,6 +54,20 @@ public class McpClientService(
             if (normalizedContext.StrictDiscovery && !normalizedContext.HasBindings)
                 throw new InvalidOperationException("Discovery requires an explicit binding.");
 
+            foreach (var binding in normalizedContext.Bindings.Where(static binding => binding.IsRetiredMarkdownServer))
+            {
+                const string message = "Built-in Markdown Document MCP Server was removed. Configure an external MCP server and select its tools explicitly.";
+                logger.LogWarning("{Diagnostic}", message);
+                if (normalizedContext.StrictDiscovery)
+                    throw new InvalidOperationException(message);
+            }
+
+            foreach (var binding in normalizedContext.Bindings.Where(binding =>
+                         !binding.IsRetiredMarkdownServer && !mcpServerDescriptors.Any(binding.Matches)))
+            {
+                logger.LogWarning("MCP server is no longer registered: {ServerName} ({ServerId})", binding.ServerName, binding.ServerId);
+            }
+
             if (mcpServerDescriptors.Count == 0)
             {
                 logger.LogWarning("No MCP server configurations found");
