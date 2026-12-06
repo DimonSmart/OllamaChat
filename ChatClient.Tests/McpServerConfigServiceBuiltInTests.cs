@@ -118,6 +118,7 @@ public class McpServerConfigServiceBuiltInTests
         var savedServer = Assert.IsType<McpServerConfig>(await service.GetByIdAsync(serverId));
         var definition = Assert.Single(savedServer.OverrideDefinitions);
 
+        Assert.False(savedServer.PassSessionBindingArgument);
         Assert.Equal("connectionString", definition.Key);
         Assert.Equal("connectionString", definition.Label);
         Assert.Equal("main connection string", definition.Description);

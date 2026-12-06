@@ -86,3 +86,20 @@ jobs:
             scripts/mcp-picker-browser/test-results/
             ${{ runner.temp }}/mcp-picker-app.log
             ${{ env.OLLAMACHAT_STORAGE_ROOT }}/discovery.log
+
+  external-markdown-mcp:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Install pinned external MCP into temporary tool directory
+        run: dotnet tool install --tool-path "$RUNNER_TEMP/local-vector-search" DimonSmart.LocalVectorSearchMcp --version 0.1.5
+      - name: Verify ordinary stdio connection without embeddings
+        run: |
+          export OLLAMACHAT_TEST_LOCAL_VECTOR_SEARCH_MCP="$RUNNER_TEMP/local-vector-search/local-vector-search-mcp"
+          test -x "$OLLAMACHAT_TEST_LOCAL_VECTOR_SEARCH_MCP"
+          dotnet test ChatClient.Tests/ChatClient.Tests.csproj --configuration Release --filter FullyQualifiedName~ExternalMarkdownMcpIntegrationTests
