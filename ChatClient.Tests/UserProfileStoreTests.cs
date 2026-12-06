@@ -140,6 +140,56 @@ public sealed class UserProfileStoreTests
         Assert.Equal(12, (await fixture.CreateStore().GetAllAsync()).Count);
     }
 
+    [Fact]
+    public async Task EntryLimit_RejectsSetAndSaveWithoutChangingFile()
+    {
+        using var fixture = new ProfileFixture();
+        var profile = fixture.CreateStore();
+        var rows = Enumerable.Range(0, UserProfileStore.MaxEntries)
+            .Select(i => new KeyValuePair<string, string>($"key{i}", "value")).ToArray();
+        await profile.SaveAsync(rows);
+        var before = await File.ReadAllTextAsync(profile.FilePath);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SetAsync("extra", "value"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SaveAsync(rows.Append(new("extra", "value"))));
+        Assert.Equal(before, await File.ReadAllTextAsync(profile.FilePath));
+        await profile.SetAsync("KEY0", "updated");
+        Assert.Equal(UserProfileStore.MaxEntries, (await profile.GetAllAsync()).Count);
+    }
+
+    [Fact]
+    public async Task CharacterLimit_IncludesKeysAndValues_AndRejectsAtomicReplacement()
+    {
+        using var fixture = new ProfileFixture();
+        var profile = fixture.CreateStore();
+        await profile.SetAsync("k", new string('x', UserProfileStore.MaxCharacters - 1));
+        var before = await File.ReadAllTextAsync(profile.FilePath);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SetAsync("k", new string('x', UserProfileStore.MaxCharacters)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SaveAsync([new("key", new string('x', UserProfileStore.MaxCharacters))]));
+        Assert.Equal(before, await File.ReadAllTextAsync(profile.FilePath));
+        await profile.SetAsync("k", "");
+        Assert.Empty(await profile.GetAllAsync());
+    }
+
+    [Fact]
+    public async Task OversizedExistingProfile_RemainsReadableAndCanBeReduced()
+    {
+        using var fixture = new ProfileFixture();
+        var profile = fixture.CreateStore();
+        Directory.CreateDirectory(Path.GetDirectoryName(profile.FilePath)!);
+        var original = JsonSerializer.Serialize(Enumerable.Range(0, 51)
+            .ToDictionary(i => $"key{i}", _ => new string('x', 100)));
+        await File.WriteAllTextAsync(profile.FilePath, original);
+
+        Assert.Equal(51, (await profile.GetAllAsync()).Count);
+        Assert.Equal(original, await File.ReadAllTextAsync(profile.FilePath));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SetAsync("extra", "value"));
+        Assert.Equal(original, await File.ReadAllTextAsync(profile.FilePath));
+        await profile.SaveAsync([new("key0", "retained")]);
+        Assert.Equal("retained", (await profile.GetAsync("KEY0")).Value);
+    }
+
     private sealed class ProfileFixture : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "ollamachat-profile-tests", Guid.NewGuid().ToString("N"));

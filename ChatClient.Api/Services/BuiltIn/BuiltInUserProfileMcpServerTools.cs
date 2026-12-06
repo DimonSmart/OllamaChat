@@ -5,14 +5,14 @@ using System.Text.Json;
 namespace ChatClient.Api.Services.BuiltIn;
 
 [McpServerToolType]
-public sealed class BuiltInUserMemoryMcpServerTools
+public sealed class BuiltInUserProfileMcpServerTools
 {
     public static IBuiltInMcpServerDescriptor Descriptor { get; } = new BuiltInMcpServerDescriptor(
         id: Guid.Parse("c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3"),
         key: "built-in-user-memory",
-        name: "Built-in User Memory MCP Server",
-        description: "Get or update explicitly stored current-user profile fields.",
-        toolType: typeof(BuiltInUserMemoryMcpServerTools));
+        name: "User Profile",
+        description: "Read explicitly managed user preferences; update only on the user's explicit request.",
+        toolType: typeof(BuiltInUserProfileMcpServerTools));
 
     [McpServerTool(Name = "profile_get", ReadOnly = true, UseStructuredContent = true)]
     [Description("Get a stored value from the current user's profile by key.")]
@@ -37,7 +37,7 @@ public sealed class BuiltInUserMemoryMcpServerTools
         new { values = await store.GetAllAsync(cancellationToken) };
 
     [McpServerTool(Name = "profile_set", UseStructuredContent = true)]
-    [Description("Set a user profile value. An empty or null value deletes the key.")]
+    [Description("Set a user profile value only when explicitly requested by the user. An empty or null value deletes the key. Never store conversation history, temporary instructions, secrets, or project knowledge.")]
     internal static async Task<object> SetAsync(
         [Description("Profile key.")] string key,
         [Description("String value; empty or null deletes the key.")] string? value,

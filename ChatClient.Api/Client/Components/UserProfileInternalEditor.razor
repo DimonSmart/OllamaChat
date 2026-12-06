@@ -27,6 +27,9 @@ else
                        StartIcon="@Icons.Material.Filled.Add"
                        Disabled="@_saving" OnClick="AddField">Add field</MudButton>
         </MudStack>
+        <MudText Typo="Typo.caption" Color="@(EntryCount > UserProfileStore.MaxEntries || CharacterCount > UserProfileStore.MaxCharacters ? Color.Error : Color.Default)">
+            @EntryCount / @UserProfileStore.MaxEntries entries · @CharacterCount / @UserProfileStore.MaxCharacters characters
+        </MudText>
         <MudTable Items="@_rows" Dense="true" Hover="true" Striped="true"
                   Bordered="true" Breakpoint="Breakpoint.None">
             <HeaderContent>
@@ -108,6 +111,13 @@ else
             _saving = false;
         }
     }
+
+    private IEnumerable<ProfileRow> PopulatedRows => _rows.Where(static row =>
+        !string.IsNullOrWhiteSpace(row.Key) && !string.IsNullOrWhiteSpace(row.Value));
+
+    private int EntryCount => PopulatedRows.Count();
+    private long CharacterCount => PopulatedRows.Sum(static row =>
+        (long)row.Key.Trim().Length + row.Value.Trim().Length);
 
     private void AddField() => _rows.Add(new ProfileRow());
 

@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace ChatClient.Tests;
 
-public sealed class UserProfilePrefsMcpServerIntegrationTests
+public sealed class UserProfileMcpServerIntegrationTests
 {
     [Fact]
     public async Task UserProfileServer_ExposesExactlyThreeTools_AndPersistsAfterRestart()
@@ -112,7 +112,7 @@ public sealed class UserProfilePrefsMcpServerIntegrationTests
         {
             var binding = new McpServerSessionBinding
             {
-                ServerId = BuiltInUserMemoryMcpServerTools.Descriptor.Id
+                ServerId = BuiltInUserProfileMcpServerTools.Descriptor.Id
             };
 
             return await _host.ConnectAsync(binding);

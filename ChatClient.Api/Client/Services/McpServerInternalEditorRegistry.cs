@@ -18,9 +18,9 @@ public sealed class McpServerInternalEditorRegistry : IMcpServerInternalEditorRe
     private static readonly IReadOnlyDictionary<string, McpServerInternalEditorRegistration> Registrations =
         new Dictionary<string, McpServerInternalEditorRegistration>(StringComparer.OrdinalIgnoreCase)
         {
-            [BuiltInUserMemoryMcpServerTools.Descriptor.Key] = new(
-                Title: "User Memory Preferences",
-                ComponentType: typeof(UserProfilePrefsInternalEditor))
+            [BuiltInUserProfileMcpServerTools.Descriptor.Key] = new(
+                Title: "User Profile",
+                ComponentType: typeof(UserProfileInternalEditor))
         };
 
     public bool TryGetEditor(IMcpServerDescriptor serverDescriptor, out McpServerInternalEditorRegistration? registration)
