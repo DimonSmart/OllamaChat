@@ -6,7 +6,7 @@
     {
         @if (Searching || row.Ancestors.All(expanded.Contains))
         {
-            <div class="agent-hierarchy-row" data-agent-name="@(row.IsGroup ? null : row.FullName)" style="@($"--agent-depth: {row.Depth}")">
+            <div @key="(row.IsGroup ? (object)row.FullName : row.Item!)" class="agent-hierarchy-row" data-agent-name="@(row.IsGroup ? null : row.FullName)" style="@($"--agent-depth: {row.Depth}")">
                 @if (row.IsGroup)
                 {
                     <MudButton Size="Size.Small" Variant="Variant.Text" Class="agent-hierarchy-group-button"

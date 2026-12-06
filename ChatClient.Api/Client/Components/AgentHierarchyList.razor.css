@@ -1,5 +1,12 @@
+.agent-hierarchy-list {
+    min-width: 0;
+    max-width: 100%;
+}
+
 .agent-hierarchy-row {
-    padding-inline-start: calc(var(--agent-depth) * 1rem);
+    box-sizing: border-box;
+    max-width: 100%;
+    padding-inline-start: min(calc(var(--agent-depth) * 1rem), 25%);
     min-width: 0;
 }
 .agent-hierarchy-row ::deep .agent-hierarchy-leaf {
@@ -11,4 +18,6 @@
 
 .agent-hierarchy-row ::deep .agent-hierarchy-group-button {
     text-transform: none;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }

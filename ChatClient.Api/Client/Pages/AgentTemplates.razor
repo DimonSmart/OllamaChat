@@ -49,8 +49,8 @@
                                 SearchText="@searchString">
                 <ItemContent Context="row">
                     @{ var agent = row.Item!; }
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                        <MudStack Spacing="0" Class="flex-grow-1">
+                    <div class="agent-template-row">
+                        <div class="agent-template-description">
                             <MudText Typo="Typo.body2" title="@agent.AgentName">@row.Label</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@agent.Summary</MudText>
                             @if (!string.IsNullOrWhiteSpace(agent.Content))
@@ -59,19 +59,21 @@
                                     @(agent.Content.Length <= 50 ? agent.Content : agent.Content[..50] + "...")
                                 </MudText>
                             }
-                        </MudStack>
-                        <MudText Typo="Typo.caption" title="Short Name">@(string.IsNullOrEmpty(agent.ShortName) ? "Default" : agent.ShortName)</MudText>
-                        <MudText Typo="Typo.caption" title="@($"Created: {agent.CreatedAt:g}; Updated: {agent.UpdatedAt:g}")">@agent.UpdatedAt.ToString("g")</MudText>
-                        <MudText Typo="Typo.caption" title="Model">@(string.IsNullOrEmpty(GetModelDisplay(agent)) ? "Default" : GetModelDisplay(agent))</MudText>
-                        <MudText Typo="Typo.caption" title="@GetToolingTooltip(agent)">@GetToolingDisplayText(agent)</MudText>
-                        <MudText Typo="Typo.caption" title="Knowledge Stores">@agent.KnowledgeStoreIds.Count stores</MudText>
-                        <div class="app-table-actions">
+                        </div>
+                        <div class="agent-template-metadata">
+                            <MudText Typo="Typo.caption" title="Short Name">@(string.IsNullOrEmpty(agent.ShortName) ? "Default" : agent.ShortName)</MudText>
+                            <MudText Typo="Typo.caption" title="@($"Created: {agent.CreatedAt:g}; Updated: {agent.UpdatedAt:g}")">@agent.UpdatedAt.ToString("g")</MudText>
+                            <MudText Typo="Typo.caption" title="Model">@(string.IsNullOrEmpty(GetModelDisplay(agent)) ? "Default" : GetModelDisplay(agent))</MudText>
+                            <MudText Typo="Typo.caption" title="@GetToolingTooltip(agent)">@GetToolingDisplayText(agent)</MudText>
+                            <MudText Typo="Typo.caption" title="Knowledge Stores">@agent.KnowledgeStoreIds.Count stores</MudText>
+                        </div>
+                        <div class="app-table-actions agent-template-actions">
                             <MudTooltip Text="Edit template"><MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
                                 aria-label="Edit template" OnClick="@(() => StartEditingAgent(agent))" /></MudTooltip>
                             <MudTooltip Text="Delete template"><MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
                                 aria-label="Delete template" OnClick="@(() => ConfirmDeleteAgent(agent))" /></MudTooltip>
                         </div>
-                    </MudStack>
+                    </div>
                 </ItemContent>
             </AgentHierarchyList>
         }
