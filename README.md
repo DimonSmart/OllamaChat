@@ -89,7 +89,7 @@ Several independent mechanisms help manage longer-running work:
 - **Compaction Profiles** reduce the model's runtime context through configurable strategies such as tool-result compaction, summarization, history truncation, and sliding windows. A separate summarization model can be configured. Compaction does not remove messages from the visible transcript.
 - **Saved Chats** persist conversation transcripts locally and ordinarily checkpoint completed turns automatically. A compatible direct-agent chat restores its native Harness session; workflow restoration uses the recorded transcript and a currently valid workflow definition.
 - **File Memory** is an optional native Harness capability for retaining entries across turns **within the same agent session**. It is not cross-chat, durable user memory.
-- **User Memory MCP tools**, when enabled, can explicitly store user preferences and learned facts across conversations.
+- **User Profile**, when explicitly connected through MCP bindings, provides a persistent flat string dictionary of up to 50 entries and 4096 characters across keys and values. Agents may update it only on explicit user request. It is not conversation memory or a knowledge base.
 
 Conversation history, compressed model context, session memory, and durable user preferences serve different purposes.
 

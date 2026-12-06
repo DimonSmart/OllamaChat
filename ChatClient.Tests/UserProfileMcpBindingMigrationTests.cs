@@ -7,7 +7,8 @@ namespace ChatClient.Tests;
 public sealed class UserProfileMcpBindingMigrationTests
 {
     private static readonly Guid ProfileServerId = Guid.Parse("c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3");
-    private const string ProfileServerName = "Built-in User Memory MCP Server";
+    private const string ProfileServerName = "User Profile";
+    private const string LegacyServerName = "Built-in User Memory MCP Server";
 
     [Fact]
     public void SelectedReadTools_MigrateWithoutGrantingWriteAccess()
@@ -65,10 +66,29 @@ public sealed class UserProfileMcpBindingMigrationTests
         Assert.Equal("prefs_get", Assert.Single(binding.Clone().SelectedTools));
     }
 
+    [Fact]
+    public void LegacyNameOnlyBinding_ResolvesNewNameWithoutExpandingPermissions()
+    {
+        var binding = new McpServerSessionBinding
+        {
+            ServerName = LegacyServerName,
+            SelectAllTools = false,
+            SelectedTools = ["prefs_get"]
+        };
+
+        Assert.Equal("profile_get", Assert.Single(
+            McpBindingToolSelectionResolver.FilterAvailableTools([binding], AllTools())).ToolName);
+        var clone = binding.Clone();
+        Assert.Equal(ProfileServerId, clone.ServerId);
+        Assert.Equal(ProfileServerName, clone.ServerName);
+        Assert.False(clone.SelectAllTools);
+        Assert.Equal(["profile_get"], clone.SelectedTools);
+    }
+
     private static McpServerSessionBinding CreateProfileBinding(params string[] tools) => new()
     {
         ServerId = ProfileServerId,
-        ServerName = ProfileServerName,
+        ServerName = LegacyServerName,
         SelectAllTools = false,
         SelectedTools = [.. tools]
     };
