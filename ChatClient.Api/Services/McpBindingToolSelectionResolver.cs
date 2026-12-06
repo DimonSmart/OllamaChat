@@ -76,9 +76,9 @@ public static class McpBindingToolSelectionResolver
             return tool.BindingId == bindingId;
         }
 
-        if (!string.IsNullOrWhiteSpace(binding.ServerName))
+        if (!string.IsNullOrWhiteSpace(binding.GetCompatibleServerName()))
         {
-            return string.Equals(tool.BaseServerName, binding.ServerName.Trim(), StringComparison.OrdinalIgnoreCase);
+            return string.Equals(tool.BaseServerName, binding.GetCompatibleServerName()?.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         return false;

@@ -9,14 +9,17 @@ namespace ChatClient.Api.Services.BuiltIn;
 /// <summary>A single local string dictionary shared by the UI and the built-in MCP server.</summary>
 internal sealed class UserProfileStore
 {
-    private const string FilePathConfigurationKey = "UserProfilePrefs:FilePath";
+    public const int MaxEntries = 50;
+    public const int MaxCharacters = 4096;
+    private const string FilePathConfigurationKey = "UserProfile:FilePath";
+    private const string LegacyFilePathConfigurationKey = "UserProfilePrefs:FilePath";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
     };
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public static UserProfileStore OpenDefault() => new(ResolvePath());
+    public static UserProfileStore OpenDefault(IConfiguration configuration) => new(ResolvePath(configuration));
 
     public UserProfileStore(string filePath)
     {
@@ -46,6 +49,7 @@ internal sealed class UserProfileStore
     {
         ArgumentNullException.ThrowIfNull(values);
         var normalized = Normalize(values, rejectDuplicates: true);
+        ValidateLimits(normalized);
         return LockedAsync(async () =>
         {
             // A user editing an old file must not bypass its one-time backup.
@@ -72,7 +76,10 @@ internal sealed class UserProfileStore
             if (string.IsNullOrEmpty(normalizedValue))
             {
                 if (values.Remove(storedKey))
+                {
+                    ValidateLimits(values);
                     await WriteUnsafeAsync(values, cancellationToken);
+                }
                 return new ProfileSetResult(storedKey, null, true);
             }
 
@@ -80,6 +87,7 @@ internal sealed class UserProfileStore
                 !string.Equals(previous, normalizedValue, StringComparison.Ordinal))
             {
                 values[storedKey] = normalizedValue;
+                ValidateLimits(values);
                 await WriteUnsafeAsync(values, cancellationToken);
             }
 
@@ -166,6 +174,16 @@ internal sealed class UserProfileStore
         return normalized;
     }
 
+    private static void ValidateLimits(IReadOnlyDictionary<string, string> values)
+    {
+        if (values.Count > MaxEntries)
+            throw new InvalidOperationException($"User Profile allows at most {MaxEntries} entries; got {values.Count}.");
+
+        var characters = values.Sum(static pair => (long)pair.Key.Length + pair.Value.Length);
+        if (characters > MaxCharacters)
+            throw new InvalidOperationException($"User Profile allows at most {MaxCharacters} characters in keys and values; got {characters}.");
+    }
+
     private async Task WriteUnsafeAsync(
         IReadOnlyDictionary<string, string> values,
         CancellationToken cancellationToken)
@@ -242,17 +260,13 @@ internal sealed class UserProfileStore
         return normalized;
     }
 
-    private static string ResolvePath()
+    private static string ResolvePath(IConfiguration configuration)
     {
-        var configuration = new ConfigurationBuilder()
-            .SetBasePath(AppContext.BaseDirectory)
-            .AddJsonFile("appsettings.json", optional: true)
-            .Build();
-
+        // Preserve explicitly configured paths from existing installations.
         return StoragePathResolver.ResolveUserPath(
             configuration,
-            configuration[FilePathConfigurationKey],
-            FilePathConstants.DefaultUserProfilePrefsFile);
+            configuration[LegacyFilePathConfigurationKey] ?? configuration[FilePathConfigurationKey],
+            FilePathConstants.DefaultUserProfileFile);
     }
 }
 

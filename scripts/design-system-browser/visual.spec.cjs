@@ -220,11 +220,12 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await closeAllChats(p);
   });
 
-  // The baseline uses a data grid, the new revision a hierarchical list.
-  // Require the real Default Assistant entry in both versions before capturing.
-  screen('agent-templates', '/agent-templates', p => verify
-    ? p.locator('[data-agent-name="Default Assistant"]').first()
-    : p.getByRole('row').filter({ hasText: 'Default Assistant' }).first(), async (p, save) => {
+  // Both revisions may already use the hierarchical list. Detect the actual
+  // markup, not the before/after flag; older revisions can still use a grid.
+  // Require the real Default Assistant entry before capturing either revision.
+  screen('agent-templates', '/agent-templates', p => p.locator('[data-agent-name="Default Assistant"]')
+    .or(p.getByRole('row').filter({ has: p.getByText('Default Assistant', { exact: true }) }))
+    .first(), async (p, save) => {
     await p.getByRole('button', { name: 'Add Agent Template' }).click();
     await expect(dialog(p)).toBeVisible();
     await dialog(p).getByLabel('Agent Name').fill('Visual fixture agent with a long descriptive name');

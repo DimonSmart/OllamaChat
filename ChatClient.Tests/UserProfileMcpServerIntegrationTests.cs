@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace ChatClient.Tests;
 
-public sealed class UserProfilePrefsMcpServerIntegrationTests
+public sealed class UserProfileMcpServerIntegrationTests
 {
     [Fact]
     public async Task UserProfileServer_ExposesExactlyThreeTools_AndPersistsAfterRestart()
@@ -57,6 +57,24 @@ public sealed class UserProfilePrefsMcpServerIntegrationTests
         var raw = await File.ReadAllTextAsync(fixture.ProfilePath, TestContext.Current.CancellationToken);
         using var document = JsonDocument.Parse(raw);
         Assert.Equal(JsonValueKind.Object, document.RootElement.ValueKind);
+    }
+
+    [Fact]
+    public async Task ProfileSet_RejectsOversizedValueWithoutChangingProfile()
+    {
+        await using var fixture = new UserProfileMcpFixture();
+        var client = await fixture.CreateClientAsync();
+        var tools = (await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken))
+            .ToDictionary(static tool => tool.Name, StringComparer.OrdinalIgnoreCase);
+        await CallToolAsync(tools["profile_set"], new() { ["key"] = "name", ["value"] = "Alice" });
+        var before = await File.ReadAllTextAsync(fixture.ProfilePath);
+
+        var rejected = await CallToolAsync(tools["profile_set"],
+            new() { ["key"] = "name", ["value"] = new string('x', UserProfileStore.MaxCharacters) });
+
+        Assert.True(GetProperty(rejected, "isError").GetBoolean());
+        Assert.Contains("4096", rejected.ToString());
+        Assert.Equal(before, await File.ReadAllTextAsync(fixture.ProfilePath));
     }
 
     private static async Task<JsonElement> CallToolAsync(McpClientTool tool, Dictionary<string, object?> arguments)
@@ -112,7 +130,7 @@ public sealed class UserProfilePrefsMcpServerIntegrationTests
         {
             var binding = new McpServerSessionBinding
             {
-                ServerId = BuiltInUserMemoryMcpServerTools.Descriptor.Id
+                ServerId = BuiltInUserProfileMcpServerTools.Descriptor.Id
             };
 
             return await _host.ConnectAsync(binding);

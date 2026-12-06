@@ -4,6 +4,17 @@ namespace ChatClient.Domain.Models;
 
 public sealed class McpServerSessionBinding
 {
+    private static readonly Guid UserProfileServerId = Guid.Parse("c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3");
+    private const string LegacyUserProfileName = "Built-in User Memory MCP Server";
+    private const string UserProfileName = "User Profile";
+
+    private bool IsUserProfile => ServerId == UserProfileServerId ||
+        ((ServerId is null || ServerId == Guid.Empty) &&
+         (string.Equals(ServerName?.Trim(), LegacyUserProfileName, StringComparison.OrdinalIgnoreCase) ||
+          string.Equals(ServerName?.Trim(), UserProfileName, StringComparison.OrdinalIgnoreCase)));
+
+    public string? GetCompatibleServerName() => IsUserProfile ? UserProfileName : ServerName;
+
     public Guid? BindingId { get; set; }
 
     public Guid? ServerId { get; set; }
@@ -32,6 +43,9 @@ public sealed class McpServerSessionBinding
 
     public string GetIdentityKey()
     {
+        if (IsUserProfile)
+            return $"id:{UserProfileServerId:D}";
+
         if (ServerId is Guid serverId && serverId != Guid.Empty)
         {
             return $"id:{serverId:D}";
@@ -68,6 +82,9 @@ public sealed class McpServerSessionBinding
             return true;
         }
 
+        if (IsUserProfile)
+            return serverDescriptor.Id == UserProfileServerId;
+
         if (!string.IsNullOrWhiteSpace(ServerName))
         {
             var bindingServerName = ServerName.Trim();
@@ -97,8 +114,7 @@ public sealed class McpServerSessionBinding
     // to profile_set: that would grant broader write access than the user selected.
     public IReadOnlyList<string> GetCompatibleSelectedTools()
     {
-        if (ServerId != Guid.Parse("c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3") &&
-            !string.Equals(ServerName?.Trim(), "Built-in User Memory MCP Server", StringComparison.OrdinalIgnoreCase))
+        if (!IsUserProfile)
         {
             return SelectedTools;
         }
@@ -124,9 +140,10 @@ public sealed class McpServerSessionBinding
         return new McpServerSessionBinding
         {
             BindingId = BindingId,
-            ServerId = ServerId,
-            ServerName = ServerName,
-            DisplayName = DisplayName,
+            ServerId = IsUserProfile ? UserProfileServerId : ServerId,
+            ServerName = GetCompatibleServerName(),
+            DisplayName = IsUserProfile && string.Equals(DisplayName?.Trim(), LegacyUserProfileName, StringComparison.OrdinalIgnoreCase)
+                ? UserProfileName : DisplayName,
             Enabled = Enabled,
             SelectAllTools = SelectAllTools,
             SelectedTools = [.. GetCompatibleSelectedTools()],

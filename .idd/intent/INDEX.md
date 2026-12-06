@@ -24,7 +24,7 @@ Git history is the source for deleted or previous document versions.
 | IDD-0011 | Spec | Built-in MCP web | Web search and page retrieval | — |
 | IDD-0012 | Spec | Built-in MCP time | Current-time lookup | — |
 | IDD-0014 | Spec | Built-in MCP math | Arithmetic evaluation | — |
-| IDD-0015 | Spec | Built-in MCP user memory | Agent-accessible durable preferences and learned facts | — |
+| IDD-0015 | Spec | User Profile | Explicit opt-in user preferences | — |
 | IDD-0016 | Spec | Built-in workflow state | Workflow inputs, phase, and named outputs | — |
 | IDD-0019 | Spec | Built-in MCP markdown document | Structured Markdown book reading and editing | — |
 | IDD-0020 | ADR | Architecture | C#/.NET and Microsoft Agent Framework | — |

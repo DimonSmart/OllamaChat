@@ -4,7 +4,7 @@ public static class FilePathConstants
 {
     public const string DefaultLlmServersFile = "UserData/llm_servers.json";
     public const string DefaultMcpServersFile = "UserData/mcp_servers.json";
-    public const string DefaultUserProfilePrefsFile = "UserData/user_profile.json";
+    public const string DefaultUserProfileFile = "UserData/user_profile.json";
     public const string DefaultAgentTemplatesFile = "UserData/agent_templates.json";
     public const string DefaultTodoProviderProfilesFile = "UserData/todo_provider_profiles.json";
     public const string DefaultAgentModeProviderProfilesFile = "UserData/agent_mode_provider_profiles.json";

@@ -90,7 +90,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<MarkdownDocumentRepository>();
         services.AddSingleton<MarkdownDocumentEditor>();
         services.AddScoped<MarkdownDocumentSession>();
-        services.AddSingleton(_ => UserProfileStore.OpenDefault());
+        services.AddSingleton(provider => UserProfileStore.OpenDefault(provider.GetRequiredService<IConfiguration>()));
         services.AddSingleton<MarkdownDocumentIntakeService>();
         services.AddSingleton<IOllamaClientService, OllamaService>();
         services.AddSingleton<IOpenAIClientService, OpenAIClientService>();

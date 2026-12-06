@@ -7,16 +7,16 @@ namespace ChatClient.Tests;
 public class McpServerInternalEditorRegistryTests
 {
     [Fact]
-    public void TryGetEditor_UserProfilePrefsServer_ReturnsRegisteredEditor()
+    public void TryGetEditor_UserProfileServer_ReturnsRegisteredEditor()
     {
         var registry = new McpServerInternalEditorRegistry();
 
-        var found = registry.TryGetEditor(BuiltInUserMemoryMcpServerTools.Descriptor, out var registration);
+        var found = registry.TryGetEditor(BuiltInUserProfileMcpServerTools.Descriptor, out var registration);
 
         Assert.True(found);
         Assert.NotNull(registration);
-        Assert.Equal("User Memory Preferences", registration.Title);
-        Assert.Equal(typeof(UserProfilePrefsInternalEditor), registration.ComponentType);
+        Assert.Equal("User Profile", registration.Title);
+        Assert.Equal(typeof(UserProfileInternalEditor), registration.ComponentType);
     }
 
     [Fact]

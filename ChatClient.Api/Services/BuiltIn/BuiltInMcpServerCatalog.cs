@@ -6,7 +6,7 @@ public static class BuiltInMcpServerCatalog
         BuiltInWebMcpServerTools.Descriptor,
         BuiltInTimeServerTools.Descriptor,
         BuiltInMathServerTools.Descriptor,
-        BuiltInUserMemoryMcpServerTools.Descriptor,
+        BuiltInUserProfileMcpServerTools.Descriptor,
         BuiltInTaskSessionMcpServerTools.Descriptor,
         BuiltInMarkdownDocumentMcpServerTools.Descriptor,
         BuiltInChatManagementMcpServerTools.Descriptor,
