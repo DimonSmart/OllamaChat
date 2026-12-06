@@ -1,3 +1,4 @@
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.ComponentModel;
 using System.Text.Json;
@@ -44,7 +45,19 @@ public sealed class BuiltInUserProfileMcpServerTools
         UserProfileStore store,
         CancellationToken cancellationToken = default)
     {
-        var result = await store.SetAsync(key, value, cancellationToken);
-        return JsonSerializer.SerializeToElement(new { key = result.Key, value = result.Value, deleted = result.Deleted });
+        try
+        {
+            var result = await store.SetAsync(key, value, cancellationToken);
+            return JsonSerializer.SerializeToElement(new { key = result.Key, value = result.Value, deleted = result.Deleted });
+        }
+        catch (InvalidOperationException ex) when (ex.Message.StartsWith("User Profile allows at most ", StringComparison.Ordinal))
+        {
+            return new CallToolResult
+            {
+                IsError = true,
+                Content = [new TextContentBlock { Text = ex.Message }],
+                StructuredContent = JsonSerializer.SerializeToElement(new { code = "ProfileLimitExceeded", message = ex.Message })
+            };
+        }
     }
 }
