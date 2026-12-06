@@ -1,4 +1,5 @@
 using ChatClient.Api.Services;
+using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Domain.Models;
 using System.Text.Json;
 
@@ -78,6 +79,7 @@ public sealed class UserProfileMcpBindingMigrationTests
 
         Assert.Equal("profile_get", Assert.Single(
             McpBindingToolSelectionResolver.FilterAvailableTools([binding], AllTools())).ToolName);
+        Assert.True(binding.Matches(BuiltInUserProfileMcpServerTools.Descriptor));
         var clone = binding.Clone();
         Assert.Equal(ProfileServerId, clone.ServerId);
         Assert.Equal(ProfileServerName, clone.ServerName);

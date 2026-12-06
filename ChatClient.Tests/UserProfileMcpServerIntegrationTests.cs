@@ -59,6 +59,24 @@ public sealed class UserProfileMcpServerIntegrationTests
         Assert.Equal(JsonValueKind.Object, document.RootElement.ValueKind);
     }
 
+    [Fact]
+    public async Task ProfileSet_RejectsOversizedValueWithoutChangingProfile()
+    {
+        await using var fixture = new UserProfileMcpFixture();
+        var client = await fixture.CreateClientAsync();
+        var tools = (await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken))
+            .ToDictionary(static tool => tool.Name, StringComparer.OrdinalIgnoreCase);
+        await CallToolAsync(tools["profile_set"], new() { ["key"] = "name", ["value"] = "Alice" });
+        var before = await File.ReadAllTextAsync(fixture.ProfilePath);
+
+        var rejected = await CallToolAsync(tools["profile_set"],
+            new() { ["key"] = "name", ["value"] = new string('x', UserProfileStore.MaxCharacters) });
+
+        Assert.True(GetProperty(rejected, "isError").GetBoolean());
+        Assert.Contains("4096", rejected.ToString());
+        Assert.Equal(before, await File.ReadAllTextAsync(fixture.ProfilePath));
+    }
+
     private static async Task<JsonElement> CallToolAsync(McpClientTool tool, Dictionary<string, object?> arguments)
     {
         var result = await tool.CallAsync(arguments, null, null);

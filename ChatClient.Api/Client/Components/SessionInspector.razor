@@ -143,8 +143,8 @@
                                     <MudText Typo="Typo.subtitle2">MCP bindings</MudText>
                                     @foreach (var binding in McpBindings.Where(b => b.Enabled))
                                     {
-                                        <MudText Typo="Typo.body2">@(binding.DisplayName ?? binding.ServerName ?? binding.ServerId?.ToString())</MudText>
-                                        <MudText Typo="Typo.caption">@(binding.SelectAllTools ? "All tools permitted" : string.Join(", ", binding.SelectedTools))</MudText>
+                                        <MudText Typo="Typo.body2">@(binding.DisplayName ?? binding.GetCompatibleServerName() ?? binding.ServerId?.ToString())</MudText>
+                                        <MudText Typo="Typo.caption">@(binding.SelectAllTools ? "All tools permitted" : string.Join(", ", binding.GetCompatibleSelectedTools()))</MudText>
                                     }
                                 }
                                 @if (SessionState is not null)

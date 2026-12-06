@@ -1,5 +1,6 @@
 using ChatClient.Api.Services.BuiltIn;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 
 namespace ChatClient.Tests;
 
@@ -188,6 +189,20 @@ public sealed class UserProfileStoreTests
         Assert.Equal(original, await File.ReadAllTextAsync(profile.FilePath));
         await profile.SaveAsync([new("key0", "retained")]);
         Assert.Equal("retained", (await profile.GetAsync("KEY0")).Value);
+    }
+
+    [Fact]
+    public void OpenDefault_UsesSharedHostConfigurationAndPreservesLegacyOverride()
+    {
+        using var fixture = new ProfileFixture();
+        var expected = fixture.CreateStore().FilePath;
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["UserProfile:FilePath"] = expected }).Build();
+        Assert.Equal(expected, UserProfileStore.OpenDefault(configuration).FilePath);
+
+        configuration["UserProfilePrefs:FilePath"] = expected;
+        configuration["UserProfile:FilePath"] = expected + ".new";
+        Assert.Equal(expected, UserProfileStore.OpenDefault(configuration).FilePath);
     }
 
     private sealed class ProfileFixture : IDisposable
