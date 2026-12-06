@@ -12,6 +12,7 @@ public class McpServerConfig : IMcpServerDescriptor
 
     public string? Command { get; set; }
     public string[]? Arguments { get; set; }
+    public bool? PassSessionBindingArgument { get; set; }
 
     [JsonPropertyName("sse")]
     public string? Sse { get; set; }

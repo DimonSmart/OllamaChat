@@ -21,7 +21,7 @@ none
 lexical
 ```
 
-Use an existing absolute project directory. OllamaChat runs MCP child processes from its executable directory; do not rely on their current directory to select the project. Optionally add `--root` and a relative document directory to narrow access. For the initial lexical index, run the same command with `--reindex` separately, or invoke the server's reindex tool. Select only the required tools in the agent's MCP bindings.
+Leave **Pass OllamaChat session binding argument** off (the default for new servers). Configure access using the external server arguments or YAML, not per-binding Roots or overrides. Use an existing absolute project directory. OllamaChat runs MCP child processes from its executable directory; do not rely on their current directory to select the project. Optionally add `--root` and a relative document directory to narrow access. For the initial lexical index, run the same command with `--reindex` separately, or invoke the server's reindex tool. Select only the required tools in the agent's MCP bindings.
 
 ## Editing (explicit opt-in)
 

@@ -178,6 +178,10 @@
                             Immediate="true"
                             Placeholder="Enter command arguments, one per line" 
                             Lines="3" />
+                <MudCheckBox T="bool" Dense="true"
+                             Label="Pass OllamaChat session binding argument"
+                             Value="@(editingServer.PassSessionBindingArgument ?? true)"
+                             ValueChanged="@((bool value) => editingServer.PassSessionBindingArgument = value)" />
             }
             else
             {
@@ -347,6 +351,7 @@
             IsBuiltIn = false,
             BuiltInKey = null,
             Command = "",
+            PassSessionBindingArgument = false,
             OverrideDefinitions = []
         };
         
@@ -438,6 +443,7 @@
             BuiltInKey = null,
             Command = externalServer.Command,
             Arguments = externalServer.Arguments,
+            PassSessionBindingArgument = externalServer.PassSessionBindingArgument ?? true,
             Sse = externalServer.Sse,
             SamplingModel = externalServer.SamplingModel,
             OverrideDefinitions = externalServer.OverrideDefinitions

@@ -184,6 +184,11 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
 
     public static string? GetParameterError(McpServerSessionBinding binding, IMcpServerDescriptor server)
     {
+        if (server is McpServerConfig { PassSessionBindingArgument: false } config &&
+            !string.IsNullOrWhiteSpace(config.Command) &&
+            (binding.Roots.Count != 0 || binding.Parameters.Count != 0))
+            return "This server does not accept session binding arguments. Configure access in the external server.";
+
         foreach (var definition in server.OverrideDefinitions)
         {
             binding.Parameters.TryGetValue(definition.Key, out var value);

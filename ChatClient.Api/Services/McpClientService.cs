@@ -252,7 +252,7 @@ public class McpClientService(
                 {
                     Name = serverConfig.Name,
                     Command = serverConfig.Command,
-                    Arguments = McpSessionBindingTransport.AppendArguments(serverConfig.Arguments, binding),
+                    Arguments = McpSessionBindingTransport.AppendArguments(serverConfig.Arguments, binding, serverConfig.PassSessionBindingArgument != false),
                     WorkingDirectory = applicationDirectory // Use fixed application directory
                 },
                 loggerFactory),

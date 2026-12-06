@@ -39,6 +39,7 @@ public class McpServerConfigService(IMcpServerConfigRepository repository) : IMc
 
         ValidateExternalServerConfig(serverConfig);
 
+        serverConfig.PassSessionBindingArgument ??= false;
         serverConfig.Id ??= Guid.NewGuid();
         if (BuiltInMcpServerCatalog.IsBuiltInId(serverConfig.Id))
             throw new InvalidOperationException("Generated or provided ID conflicts with a built-in MCP server ID.");
@@ -75,6 +76,7 @@ public class McpServerConfigService(IMcpServerConfigRepository repository) : IMc
 
         serverConfig.IsBuiltIn = false;
         serverConfig.BuiltInKey = null;
+        serverConfig.PassSessionBindingArgument ??= existing.PassSessionBindingArgument ?? true;
         serverConfig.CreatedAt = existing.CreatedAt;
         serverConfig.UpdatedAt = DateTime.UtcNow;
         servers[index] = serverConfig;
