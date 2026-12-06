@@ -30,8 +30,32 @@ public class McpServerConfigServiceBuiltInTests
         Assert.DoesNotContain("built-in-document-intake", keys);
         Assert.DoesNotContain("built-in-knowledge-book", keys);
         Assert.Contains("built-in-time", keys);
-        Assert.Contains("built-in-markdown-document", keys);
+        Assert.DoesNotContain("built-in-markdown-document", keys);
+        Assert.Null(await service.GetByIdAsync(McpServerSessionBinding.RetiredMarkdownServerId));
         Assert.Contains("built-in-user-memory", keys);
+    }
+
+    [Fact]
+    public async Task GetAllAsync_LegacyMarkdownRegistration_RemovesOnlyRetiredRegistration()
+    {
+        await using var fixture = new TestFixture();
+        var service = fixture.CreateService();
+        var externalId = Guid.NewGuid();
+        await File.WriteAllTextAsync(fixture.StoragePath, System.Text.Json.JsonSerializer.Serialize(new[]
+        {
+            new McpServerConfig
+            {
+                Id = McpServerSessionBinding.RetiredMarkdownServerId,
+                Name = McpServerSessionBinding.RetiredMarkdownServerName,
+                IsBuiltIn = true,
+                BuiltInKey = McpServerSessionBinding.RetiredMarkdownServerKey
+            },
+            new McpServerConfig { Id = externalId, Name = "External", Command = "external-mcp" }
+        }));
+        var servers = await service.GetAllAsync();
+        Assert.DoesNotContain(servers, server => server.Id == McpServerSessionBinding.RetiredMarkdownServerId);
+        Assert.Contains(servers, server => server.Id == externalId);
+        Assert.Null(await service.GetByIdAsync(McpServerSessionBinding.RetiredMarkdownServerId));
     }
 
     [Fact]
@@ -94,6 +118,7 @@ public class McpServerConfigServiceBuiltInTests
         var savedServer = Assert.IsType<McpServerConfig>(await service.GetByIdAsync(serverId));
         var definition = Assert.Single(savedServer.OverrideDefinitions);
 
+        Assert.False(savedServer.PassSessionBindingArgument);
         Assert.Equal("connectionString", definition.Key);
         Assert.Equal("connectionString", definition.Label);
         Assert.Equal("main connection string", definition.Description);
@@ -128,6 +153,8 @@ public class McpServerConfigServiceBuiltInTests
     {
         private readonly string _tempFilePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
         private readonly ILoggerFactory _loggerFactory = LoggerFactory.Create(static _ => { });
+
+        public string StoragePath => _tempFilePath;
 
         public McpServerConfigService CreateService()
         {

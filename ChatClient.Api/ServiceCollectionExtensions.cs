@@ -87,11 +87,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMcpUserInteractionService, McpUserInteractionService>();
         services.AddScoped<UserProfileEditorService>();
         services.AddScoped<TaskSessionStore>();
-        services.AddSingleton<MarkdownDocumentRepository>();
-        services.AddSingleton<MarkdownDocumentEditor>();
-        services.AddScoped<MarkdownDocumentSession>();
         services.AddSingleton(provider => UserProfileStore.OpenDefault(provider.GetRequiredService<IConfiguration>()));
-        services.AddSingleton<MarkdownDocumentIntakeService>();
+        services.AddSingleton<WorkflowDocumentIntakeService>();
         services.AddSingleton<IOllamaClientService, OllamaService>();
         services.AddSingleton<IOpenAIClientService, OpenAIClientService>();
         services.AddSingleton<IModelCapabilityService, ModelCapabilityService>();

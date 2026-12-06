@@ -4,6 +4,16 @@ namespace ChatClient.Domain.Models;
 
 public sealed class McpServerSessionBinding
 {
+    public static readonly Guid RetiredMarkdownServerId = Guid.Parse("6d2ce2af-b2eb-4c52-b4ef-8df1bbcaf7c2");
+    public const string RetiredMarkdownServerKey = "built-in-markdown-document";
+    public const string RetiredMarkdownServerName = "Built-in Markdown Document MCP Server";
+
+    [JsonIgnore]
+    public bool IsRetiredMarkdownServer => ServerId == RetiredMarkdownServerId ||
+        ((ServerId is null || ServerId == Guid.Empty) &&
+         (string.Equals(ServerName?.Trim(), RetiredMarkdownServerName, StringComparison.OrdinalIgnoreCase) ||
+          string.Equals(ServerName?.Trim(), RetiredMarkdownServerKey, StringComparison.OrdinalIgnoreCase)));
+
     private static readonly Guid UserProfileServerId = Guid.Parse("c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3");
     private const string LegacyUserProfileName = "Built-in User Memory MCP Server";
     private const string UserProfileName = "User Profile";
@@ -73,6 +83,9 @@ public sealed class McpServerSessionBinding
     public bool Matches(IMcpServerDescriptor serverDescriptor)
     {
         ArgumentNullException.ThrowIfNull(serverDescriptor);
+
+        if (IsRetiredMarkdownServer)
+            return false;
 
         if (ServerId is Guid serverId &&
             serverId != Guid.Empty &&

@@ -48,7 +48,7 @@ public static class McpBindingToolSelectionResolver
     {
         ArgumentNullException.ThrowIfNull(bindings);
 
-        foreach (var binding in bindings.Where(static binding => binding.Enabled && binding.HasIdentity))
+        foreach (var binding in bindings.Where(static binding => binding.Enabled && binding.HasIdentity && !binding.IsRetiredMarkdownServer))
         {
             if (!ToolMatchesBinding(tool, binding))
             {

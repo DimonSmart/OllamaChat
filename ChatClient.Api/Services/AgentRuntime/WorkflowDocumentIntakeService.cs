@@ -1,14 +1,14 @@
 using System.Text.RegularExpressions;
 
-namespace ChatClient.Api.Services.BuiltIn;
+namespace ChatClient.Api.Services.AgentRuntime;
 
-public sealed class MarkdownDocumentIntakeService
+public sealed class WorkflowDocumentIntakeService
 {
     private static readonly Regex HeadingRegex = new(
         @"^\s{0,3}#{1,6}\s+(?<title>.+?)\s*$",
         RegexOptions.Compiled | RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
-    public async Task<MarkdownDocumentIntakeResult> ReadDocumentAsync(
+    public async Task<WorkflowDocumentIntakeResult> ReadDocumentAsync(
         string sourceFile,
         CancellationToken cancellationToken)
     {
@@ -33,7 +33,7 @@ public sealed class MarkdownDocumentIntakeService
         return PrepareMarkdown(markdown, Path.GetFileNameWithoutExtension(absolutePath), absolutePath);
     }
 
-    public MarkdownDocumentIntakeResult PrepareMarkdown(
+    public WorkflowDocumentIntakeResult PrepareMarkdown(
         string markdown,
         string? fallbackTitle = null,
         string? sourceFile = null)
@@ -48,7 +48,7 @@ public sealed class MarkdownDocumentIntakeService
         var lineCount = CountLines(normalizedMarkdown);
         var wordCount = CountWords(normalizedMarkdown);
 
-        return new MarkdownDocumentIntakeResult(
+        return new WorkflowDocumentIntakeResult(
             Format: "markdown",
             SourceFile: string.IsNullOrWhiteSpace(sourceFile) ? null : Path.GetFullPath(sourceFile),
             Title: title,
@@ -108,3 +108,12 @@ public sealed class MarkdownDocumentIntakeService
             .Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Length;
 }
+
+public sealed record WorkflowDocumentIntakeResult(
+    string Format,
+    string? SourceFile,
+    string Title,
+    string Markdown,
+    int LineCount,
+    int WordCount,
+    int CharacterCount);

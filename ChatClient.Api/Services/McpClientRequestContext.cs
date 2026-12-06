@@ -39,9 +39,10 @@ public sealed class McpClientRequestContext
         ArgumentNullException.ThrowIfNull(serverDescriptor);
 
         return Bindings
-            .Where(binding => StrictDiscovery && binding.ServerId is Guid id && id != Guid.Empty
-                ? serverDescriptor.Id == id
-                : binding.Matches(serverDescriptor))
+            .Where(binding => !binding.IsRetiredMarkdownServer &&
+                (StrictDiscovery && binding.ServerId is Guid id && id != Guid.Empty
+                    ? serverDescriptor.Id == id
+                    : binding.Matches(serverDescriptor)))
             .ToArray();
     }
 

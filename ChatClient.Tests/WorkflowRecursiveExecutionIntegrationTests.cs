@@ -519,7 +519,7 @@ public sealed class WorkflowExecutionPipelineIntegrationTests
                 new WorkflowSessionState(taskSessionStore),
                 new WorkflowSessionParticipantBinder(),
                 new WorkflowDefinitionValidator(),
-                new MarkdownDocumentIntakeService(),
+                new WorkflowDocumentIntakeService(),
                 participantInvoker);
             var eventStreamProcessor = new OrchestrationWorkflowEventStreamProcessor(
                 new AgenticChatEngineStreamingBridge(),

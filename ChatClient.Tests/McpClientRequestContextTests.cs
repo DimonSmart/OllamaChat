@@ -40,6 +40,24 @@ public class McpClientRequestContextTests
         Assert.Contains(bindings, binding => binding.DisplayName == "Two");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RemovedMarkdownBindingNeverMatchesAnExternalServer(bool hasId)
+    {
+        var binding = new McpServerSessionBinding
+        {
+            ServerId = hasId ? McpServerSessionBinding.RetiredMarkdownServerId : null,
+            ServerName = McpServerSessionBinding.RetiredMarkdownServerName,
+            SelectAllTools = true
+        };
+        var external = new McpServerConfig { Id = Guid.NewGuid(), Name = binding.ServerName };
+        Assert.False(binding.Matches(external));
+        Assert.Empty(new McpClientRequestContext([binding]).FindBindingsFor(external));
+        Assert.Empty(new McpClientRequestContext([binding], strictDiscovery: true).FindBindingsFor(external));
+        Assert.True(binding.Clone().IsRetiredMarkdownServer);
+    }
+
     [Fact]
     public void BuildFingerprint_DoesNotExposeRawRootsOrParameterValues()
     {

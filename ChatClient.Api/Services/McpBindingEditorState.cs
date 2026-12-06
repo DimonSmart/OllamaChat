@@ -71,6 +71,7 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
     }
 
     private IMcpServerDescriptor? Resolve(McpServerSessionBinding binding) =>
+        binding.IsRetiredMarkdownServer ? null :
         binding.ServerId is Guid id && id != Guid.Empty
             ? _servers.FirstOrDefault(server => server.Id == id)
             : _servers.FirstOrDefault(binding.Matches);
@@ -177,11 +178,17 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
     }
 
     public static string? ConfigurationError(Row row) =>
+        row.Binding.IsRetiredMarkdownServer ? "Built-in Markdown Document MCP Server was removed. Configure an external MCP server and select its tools explicitly." :
         row.Server is null ? "Server is no longer registered." :
             GetParameterError(row.Binding, row.Server);
 
     public static string? GetParameterError(McpServerSessionBinding binding, IMcpServerDescriptor server)
     {
+        if (server is McpServerConfig { PassSessionBindingArgument: false } config &&
+            !string.IsNullOrWhiteSpace(config.Command) &&
+            (binding.Roots.Count != 0 || binding.Parameters.Count != 0))
+            return "This server does not accept session binding arguments. Configure access in the external server.";
+
         foreach (var definition in server.OverrideDefinitions)
         {
             binding.Parameters.TryGetValue(definition.Key, out var value);
