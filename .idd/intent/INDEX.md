@@ -26,7 +26,6 @@ Git history is the source for deleted or previous document versions.
 | IDD-0014 | Spec | Built-in MCP math | Arithmetic evaluation | — |
 | IDD-0015 | Spec | User Profile | Explicit opt-in user preferences | — |
 | IDD-0016 | Spec | Built-in workflow state | Workflow inputs, phase, and named outputs | — |
-| IDD-0019 | Spec | Built-in MCP markdown document | Structured Markdown book reading and editing | — |
 | IDD-0020 | ADR | Architecture | C#/.NET and Microsoft Agent Framework | — |
 | IDD-0021 | Spec | Todo Provider profiles | Reusable Todo Provider configuration | — |
 | IDD-0022 | Spec | Agent Mode Provider profiles | Reusable agent operating-mode configuration | — |

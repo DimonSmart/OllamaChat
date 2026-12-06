@@ -63,7 +63,7 @@ public sealed class OrchestrationWorkflowSessionBootstrapperTests
             new WorkflowSessionState(store),
             new WorkflowSessionParticipantBinder(),
             new WorkflowDefinitionValidator(),
-            new MarkdownDocumentIntakeService(),
+            new WorkflowDocumentIntakeService(),
             Mock.Of<IWorkflowParticipantInvoker>());
 
         var result = await bootstrapper.BootstrapAsync(

@@ -61,7 +61,7 @@ Connect external **Model Context Protocol (MCP)** servers and choose which tools
 
 Use the **MCP Playground** to select a server, fill in tool arguments from its schema, invoke a tool, and inspect the result without first attaching it to an agent.
 
-Built-in MCP capabilities include web search and page retrieval, current time, arithmetic, user preferences and memory, and structured Markdown document reading and editing. A workflow-scoped state tool can expose specific workflow inputs and outputs when required. Built-in tools are opt-in and have their own scope and restrictions.
+Built-in MCP capabilities include web search and page retrieval, current time, arithmetic, and user profile preferences. A workflow-scoped state tool can expose specific workflow inputs and outputs when required. Built-in tools are opt-in and have their own scope and restrictions. For structural Markdown navigation, search and editing, connect [LocalVectorSearchMcp](docs/LocalVectorSearchMcp.md) as an optional external MCP server.
 
 ### Knowledge Stores and RAG
 

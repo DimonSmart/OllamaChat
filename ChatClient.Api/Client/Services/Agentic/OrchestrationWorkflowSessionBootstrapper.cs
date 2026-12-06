@@ -19,7 +19,7 @@ public sealed class OrchestrationWorkflowSessionBootstrapper(
     IWorkflowSessionState workflowSessionState,
     IWorkflowSessionParticipantBinder participantBinder,
     IWorkflowDefinitionValidator definitionValidator,
-    MarkdownDocumentIntakeService documentIntakeService,
+    WorkflowDocumentIntakeService documentIntakeService,
     IWorkflowParticipantInvoker participantInvoker)
 {
     private static readonly Lazy<MethodInfo?> GetDescriptiveIdMethod = new(static () =>
@@ -111,7 +111,7 @@ public sealed class OrchestrationWorkflowSessionBootstrapper(
         }
     }
 
-    private async Task<MarkdownDocumentIntakeResult?> PrepareDocumentAsync(
+    private async Task<WorkflowDocumentIntakeResult?> PrepareDocumentAsync(
         WorkflowStartInputDefinition definition,
         OrchestrationWorkflowStartInputValue input,
         CancellationToken cancellationToken)
