@@ -13,7 +13,7 @@ public sealed class ExternalMarkdownMcpIntegrationTests
     public static bool IsConfigured => !string.IsNullOrWhiteSpace(
         Environment.GetEnvironmentVariable("OLLAMACHAT_TEST_LOCAL_VECTOR_SEARCH_MCP"));
 
-    [Fact(SkipUnless = nameof(IsConfigured))]
+    [Fact(Skip = "Set OLLAMACHAT_TEST_LOCAL_VECTOR_SEARCH_MCP to the external MCP executable.", SkipUnless = nameof(IsConfigured))]
     public async Task StandardExternalServerSupportsMarkdownNavigationSearchAndEdit()
     {
         var token = TestContext.Current.CancellationToken;
