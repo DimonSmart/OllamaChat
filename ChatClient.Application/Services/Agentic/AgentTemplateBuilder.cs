@@ -22,7 +22,7 @@ public sealed class AgentTemplateBuilder
 
         return new AgentTemplateBuilder(new AgentTemplateDefinition
         {
-            AgentName = agentName.Trim(),
+            AgentName = AgentNameRules.Normalize(agentName),
             ShortName = string.IsNullOrWhiteSpace(shortName) ? null : shortName.Trim()
         });
     }
@@ -46,7 +46,7 @@ public sealed class AgentTemplateBuilder
             throw new ArgumentException("Agent name is required.", nameof(agentName));
         }
 
-        _template.AgentName = agentName.Trim();
+        _template.AgentName = AgentNameRules.Normalize(agentName);
         return this;
     }
 

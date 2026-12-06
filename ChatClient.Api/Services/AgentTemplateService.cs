@@ -22,6 +22,7 @@ public class AgentTemplateService(IAgentTemplateRepository repository) : IAgentT
     public async Task CreateAsync(AgentTemplateDefinition template)
     {
         var templates = await LoadTemplatesAsync();
+        template.AgentName = AgentNameRules.Normalize(template.AgentName);
         EnsureBindingIds(template);
         NormalizeBackgroundAgentIds(template);
         var usedIds = templates
@@ -44,6 +45,7 @@ public class AgentTemplateService(IAgentTemplateRepository repository) : IAgentT
     public async Task UpdateAsync(AgentTemplateDefinition template)
     {
         var templates = await LoadTemplatesAsync();
+        template.AgentName = AgentNameRules.Normalize(template.AgentName);
         EnsureBindingIds(template);
         NormalizeBackgroundAgentIds(template);
         var index = templates.FindIndex(item => item.Id == template.Id);

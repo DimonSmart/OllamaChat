@@ -15,6 +15,7 @@ const entries = page => panel(page).locator('.mcp-bindings-picker__entry');
 const dialog = page => page.locator('.mud-dialog:visible');
 
 async function openPicker(page) {
+  await expect(dialog(page)).toBeVisible();
   const picker = dialog(page).getByRole('button', { name: 'Configure MCP servers' });
   if (!(await picker.isVisible())) await dialog(page).getByText('Tools', { exact: true }).click();
   await picker.click();
@@ -112,8 +113,11 @@ test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive
   await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog(page)).not.toBeVisible();
   await page.getByRole('textbox', { name: 'Search agent templates...' }).fill('MCP picker smoke template');
-  const saved = page.getByRole('row').filter({ hasText: 'MCP picker smoke template' });
+  const saved = page.locator('[data-agent-name="MCP picker smoke template"]');
+  await expect(page.locator('.agent-hierarchy-list .agent-hierarchy-row')).toHaveCount(1);
+  await expect(saved).toBeVisible();
   await saved.getByRole('button', { name: 'Edit template' }).click();
+  await expect(dialog(page).getByLabel('Agent Name')).toHaveValue('MCP picker smoke template');
   await openPicker(page);
   await panel(page).getByRole('textbox', { name: 'Search servers and tools' }).fill('Demo MCP 03');
   await expect(status(row(page, 'Demo MCP 03'))).toHaveText('All tools');
@@ -121,6 +125,7 @@ test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive
   await expect(row(page, 'Demo MCP 03').getByLabel('Document *', { exact: true })).toHaveValue('demo.md');
   await panel(page).getByRole('button', { name: 'Done' }).click();
   await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog(page)).not.toBeVisible();
   await page.getByRole('button', { name: 'Toggle light and dark theme' }).click();
   await page.setViewportSize({ width: 420, height: 800 });
   await page.getByRole('button', { name: 'Add Agent Template' }).click();
@@ -138,4 +143,40 @@ test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive
   await page.keyboard.press('Escape');
   await expect(panel(page)).not.toBeVisible();
   expect(errors).toEqual([]);
+});
+
+
+test('hierarchical agent management and background selection', async ({ page }) => {
+  await page.goto(baseUrl + '/agent-templates');
+  const search = page.getByRole('textbox', { name: 'Search agent templates...' });
+  const worker = page.locator('[data-agent-name="Demos/Factory/Worker"]');
+  await expect(page.getByRole('button', { name: /Demos/ })).toBeVisible();
+  await expect(worker).toHaveCount(0);
+  await page.getByRole('button', { name: /^Demos/ }).click();
+  await page.getByRole('button', { name: /^Factory/ }).click();
+  await expect(worker).toBeVisible();
+  await search.fill('demos/factory/worker');
+  await expect(worker).toBeVisible();
+  await expect(page.locator('[data-agent-name="Default Assistant"]')).toHaveCount(0);
+  await search.fill('');
+  await page.getByRole('button', { name: 'Add Agent Template' }).click();
+  await dialog(page).getByLabel('Agent Name').fill('Browser Test / Nested / Test agent');
+  await dialog(page).getByLabel('Instructions').fill('Test agent.');
+  await dialog(page).getByLabel('Summary').fill('Unique hierarchical test summary');
+  await dialog(page).getByText('Background Agents', { exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Add Background Agent' }).click();
+  await dialog(page).getByLabel('Search agents').fill('Demos/Factory/Worker');
+  await dialog(page).locator('[data-agent-name="Demos/Factory/Worker"]').getByRole('button').click();
+  await expect(dialog(page).getByText('Demos/Factory/Worker', { exact: true })).toBeVisible();
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog(page)).not.toBeVisible();
+  await search.fill('unique hierarchical test summary');
+  const created = page.locator('[data-agent-name="Browser Test/Nested/Test agent"]');
+  await expect(created).toBeVisible();
+  await created.getByRole('button', { name: 'Edit template' }).click();
+  await dialog(page).getByLabel('Agent Name').fill('Other/Test agent');
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog(page)).not.toBeVisible();
+  await expect(created).toHaveCount(0);
+  await expect(page.locator('[data-agent-name="Other/Test agent"]')).toBeVisible();
 });

@@ -1,0 +1,9 @@
+.agent-picker-panel {
+    max-height: 20rem;
+    overflow: auto;
+    min-width: 0;
+}
+
+.agent-hierarchy-picker ::deep .agent-hierarchy-picker-button {
+    text-transform: none;
+}

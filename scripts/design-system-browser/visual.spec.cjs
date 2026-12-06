@@ -5,7 +5,8 @@ const path = require('node:path');
 const baseUrl = process.env.MCP_PICKER_BASE_URL || 'http://127.0.0.1:5080';
 const output = path.resolve(process.env.VISUAL_EVIDENCE_DIR || 'visual-evidence');
 const verify = process.env.VISUAL_REVISION !== 'before';
-const launchButtonName = verify ? 'Start empty session' : 'Start Chat';
+// Both compared revisions launch interactive agents from the composer.
+const launchButtonName = 'Start empty session';
 const sizes = [[1920,1080], [1280,800], [768,1024], [390,844]];
 const modelName = 'visual-model-with-a-long-technical-name-for-responsive-layout:latest';
 test.use({ actionTimeout: 15000, navigationTimeout: 20000, colorScheme: 'dark' });
@@ -208,7 +209,6 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     const start = p.getByRole('button', { name: launchButtonName, exact: true });
     await expect(start).toBeEnabled();
     await save('chat-launch-ready');
-    if (!verify) await start.click();
     const composer = p.locator('.chat-composer textarea');
     await expect(composer).toBeVisible({ timeout: 30000 });
     await composer.fill('Show the deterministic Markdown sample.');
@@ -220,7 +220,11 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     await closeAllChats(p);
   });
 
-  screen('agent-templates', '/agent-templates', p => p.getByRole('row').filter({ hasText: 'Default Assistant' }).first(), async (p, save) => {
+  // The baseline uses a data grid, the new revision a hierarchical list.
+  // Require the real Default Assistant entry in both versions before capturing.
+  screen('agent-templates', '/agent-templates', p => verify
+    ? p.locator('[data-agent-name="Default Assistant"]').first()
+    : p.getByRole('row').filter({ hasText: 'Default Assistant' }).first(), async (p, save) => {
     await p.getByRole('button', { name: 'Add Agent Template' }).click();
     await expect(dialog(p)).toBeVisible();
     await dialog(p).getByLabel('Agent Name').fill('Visual fixture agent with a long descriptive name');

@@ -58,12 +58,11 @@
                         }
                         else
                         {
-                            <MudSelect T="AgentDefinitionDescriptor" Label="Select Agent or Workflow" Value="selectedDefinition" ValueChanged="OnDefinitionChanged" Variant="Variant.Outlined" FullWidth="true" Dense="true" Margin="Margin.Dense">
-                                @foreach (var item in catalogItems)
-                                {
-                                    <MudSelectItem Value="@item">@item.Name (@GetKindLabel(item))</MudSelectItem>
-                                }
-                            </MudSelect>
+                            <AgentHierarchyPicker TItem="AgentDefinitionDescriptor" Items="catalogItems"
+                                                  Name="@(item => item.Name)" Description="@(item => item.Description)"
+                                                  Hierarchical="@(item => item.Reference.Kind == AgentDefinitionKind.SavedAgent)"
+                                                  Label="Select Agent or Workflow" SelectedLabel="@(selectedDefinition is null ? null : GetSelectedDefinitionLabel())"
+                                                  OnSelected="OnDefinitionChanged" />
                         }
 
                         @if (inputDefinitions.Count > 0)

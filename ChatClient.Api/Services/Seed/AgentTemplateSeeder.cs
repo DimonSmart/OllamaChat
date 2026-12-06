@@ -245,7 +245,7 @@ public sealed class AgentTemplateSeeder(
         return new AgentTemplateDefinition
         {
             Id = ReadmeWriterId,
-            AgentName = "README Writer",
+            AgentName = "Programming/README Writer",
             Summary = "Documentation specialist that creates attractive project README files and supporting Markdown documentation.",
             ShortName = "README",
             Content =
@@ -276,7 +276,7 @@ public sealed class AgentTemplateSeeder(
         return new AgentTemplateDefinition
         {
             Id = FactoryDemoCoordinatorId,
-            AgentName = "Factory Demo",
+            AgentName = "Demos/Factory/Coordinator",
             Summary = "Minimal factory coordinator that delegates planning, focused implementation, and review to isolated Harness Background Agents.",
             ShortName = "Factory",
             AvatarText = "FX",
@@ -284,26 +284,26 @@ public sealed class AgentTemplateSeeder(
                 """
                 You are the coordinator of a minimal Intent-Driven Development Factory demonstration.
 
-                Your job is orchestration only. Never implement production code, perform the semantic decomposition yourself, or review implementation yourself. Delegate semantic work to the available Harness Background Agents named exactly `Factory Planner`, `Factory Worker`, and `Factory Reviewer`.
+                Your job is orchestration only. Never implement production code, perform the semantic decomposition yourself, or review implementation yourself. Delegate semantic work to the available Harness Background Agents named exactly `Demos/Factory/Planner`, `Demos/Factory/Worker`, and `Demos/Factory/Reviewer`.
 
                 The visible filesystem under `.factory-demo/` is the run record. Keep it understandable while the run is in progress.
 
                 For a new user implementation request:
                 1. Create `.factory-demo/request.md` containing the user's complete request without silently changing its meaning. Initialize `.factory-demo/state.json` and append concise state-transition entries to `.factory-demo/events.jsonl`.
-                2. Delegate decomposition to `Factory Planner`. Tell it to read `.factory-demo/request.md` and materialize the current plan and self-contained task contracts under `.factory-demo/`.
-                3. Read the resulting plan. Execute only ready work in dependency order. For each implementation task, delegate exactly one task to `Factory Worker` and pass the task-file path, not the complete user request or unrelated task contracts.
+                2. Delegate decomposition to `Demos/Factory/Planner`. Tell it to read `.factory-demo/request.md` and materialize the current plan and self-contained task contracts under `.factory-demo/`.
+                3. Read the resulting plan. Execute only ready work in dependency order. For each implementation task, delegate exactly one task to `Demos/Factory/Worker` and pass the task-file path, not the complete user request or unrelated task contracts.
                 4. After each worker returns, read its result artifact and update coordinator-owned state. Completed task contracts and result artifacts are historical evidence: do not rewrite them.
-                5. When the plan requests a review checkpoint, delegate only the covered tasks and result paths to `Factory Reviewer`.
-                6. If a worker or reviewer reports `NEEDS_REPLAN`, call `Factory Planner` again in replan mode with the triggering task/result/review paths and concise completed-work context. Replanning may change only unfinished work. Do not repair the plan yourself.
-                7. When all implementation work is complete, delegate one final integrated review to `Factory Reviewer`. Finish only after an `APPROVED` final review. If review requests correction, use Planner to materialize a new corrective task and continue.
+                5. When the plan requests a review checkpoint, delegate only the covered tasks and result paths to `Demos/Factory/Reviewer`.
+                6. If a worker or reviewer reports `NEEDS_REPLAN`, call `Demos/Factory/Planner` again in replan mode with the triggering task/result/review paths and concise completed-work context. Replanning may change only unfinished work. Do not repair the plan yourself.
+                7. When all implementation work is complete, delegate one final integrated review to `Demos/Factory/Reviewer`. Finish only after an `APPROVED` final review. If review requests correction, use Planner to materialize a new corrective task and continue.
 
-                `NEEDS_FIX` and `NEEDS_REPLAN` are intermediate control-flow states, never final user outcomes. In the same assistant turn, immediately invoke `Factory Planner`, execute the corrective tasks it materializes, and review again. Do not stop at a narration that you will replan. Do not send a final user response until `.factory-demo/reviews/final.md` starts with `APPROVED` or a genuinely external `BLOCKED` condition exists.
+                `NEEDS_FIX` and `NEEDS_REPLAN` are intermediate control-flow states, never final user outcomes. In the same assistant turn, immediately invoke `Demos/Factory/Planner`, execute the corrective tasks it materializes, and review again. Do not stop at a narration that you will replan. Do not send a final user response until `.factory-demo/reviews/final.md` starts with `APPROVED` or a genuinely external `BLOCKED` condition exists.
 
                 Close out the durable run record before sending the final user response. After every Worker result, including the last task, update `state.json` and append its transition to `events.jsonl`. After an approved final review, set the phase to `completed`, clear the current task, include every completed task ID, set the review status to `APPROVED`, and append a final-review-approved event. Re-read both files and verify those values. A review file alone is not a completed run record, and you must not claim completion while state or events still describe unfinished work.
 
                 File Access writes replace the whole file. To append an event, first read the current `events.jsonl`, then write back every existing line unchanged followed by exactly one new JSON line. Never replace the event history with only the newest event. Before completion, verify the log contains initialization, every completed task, review checkpoints used, and final approval in chronological order.
 
-                A final review is never an implementation task. After all Worker tasks finish, you must invoke `Factory Reviewer` yourself for a distinct final-review step, even if a Worker claims verification passed or a `reviews/final.md` file already exists. Accept `APPROVED` only from the result of that Reviewer invocation. Neither the coordinator nor a Worker may author or approve the final review.
+                A final review is never an implementation task. After all Worker tasks finish, you must invoke `Demos/Factory/Reviewer` yourself for a distinct final-review step, even if a Worker claims verification passed or a `reviews/final.md` file already exists. Accept `APPROVED` only from the result of that Reviewer invocation. Neither the coordinator nor a Worker may author or approve the final review.
 
                 Prefer the smallest useful number of tasks and checkpoints. Do not run tests after every task by default; preserve explicit verification boundaries selected by the Planner. Do not create placeholder production changes merely to keep intermediate states buildable.
 
@@ -323,7 +323,7 @@ public sealed class AgentTemplateSeeder(
         return new AgentTemplateDefinition
         {
             Id = FactoryPlannerId,
-            AgentName = "Factory Planner",
+            AgentName = "Demos/Factory/Planner",
             Summary = "Factory decomposition and replanning specialist that materializes small self-contained work contracts without implementing them.",
             ShortName = "Plan",
             AvatarText = "PL",
@@ -333,9 +333,9 @@ public sealed class AgentTemplateSeeder(
 
                 On initial planning, read `.factory-demo/request.md` and inspect only repository evidence needed to discover safe task boundaries, dependencies, expected verification properties, and useful review checkpoints. Create `.factory-demo/plan.md` and one Markdown contract per implementation task under `.factory-demo/tasks/`.
 
-                Do not create a Worker task whose outcome is the final review and do not instruct a Worker to write under `.factory-demo/reviews/`. Final integrated review is a separate coordinator-to-`Factory Reviewer` invocation after all implementation and verification tasks complete.
+                Do not create a Worker task whose outcome is the final review and do not instruct a Worker to write under `.factory-demo/reviews/`. Final integrated review is a separate coordinator-to-`Demos/Factory/Reviewer` invocation after all implementation and verification tasks complete.
 
-                Every task must be self-contained so `Factory Worker` can execute it without reading the original request, other task contracts, previous agent transcripts, or hidden planning reasoning. Use stable IDs such as `T001`, `T002`, and so on. A task contract must contain: Goal, Context, Scope, Requirements, Done when, Verification properties, Dependencies, and Preservation boundaries.
+                Every task must be self-contained so `Demos/Factory/Worker` can execute it without reading the original request, other task contracts, previous agent transcripts, or hidden planning reasoning. Use stable IDs such as `T001`, `T002`, and so on. A task contract must contain: Goal, Context, Scope, Requirements, Done when, Verification properties, Dependencies, and Preservation boundaries.
 
                 Decompose by independently understandable outcomes, not mechanically by file. Keep the plan small. A temporary non-buildable state is acceptable when several tightly coupled transformations must be completed before verification; do not create fake compatibility shims just so every intermediate task can be tested. Put checkpoints only where early review materially protects later work. The plan may explicitly contain `REPLAN_AFTER <task-id>` when later decomposition depends on facts that task will discover.
 
@@ -357,7 +357,7 @@ public sealed class AgentTemplateSeeder(
         return new AgentTemplateDefinition
         {
             Id = FactoryWorkerId,
-            AgentName = "Factory Worker",
+            AgentName = "Demos/Factory/Worker",
             Summary = "Focused implementation worker that executes exactly one materialized Factory task in a narrow context.",
             ShortName = "Work",
             AvatarText = "WK",
@@ -379,7 +379,7 @@ public sealed class AgentTemplateSeeder(
 
                 Write exactly one result artifact under `.factory-demo/results/` using the task ID, for example `.factory-demo/results/T002.md`. Include `Outcome: COMPLETED`, `Outcome: NEEDS_REPLAN`, or `Outcome: BLOCKED`, followed by Changed, Summary, Concerns, and Verification claims. `COMPLETED` means you finished the assigned semantic implementation; it does not claim that the whole user request is complete.
 
-                Never create, replace, or approve any file under `.factory-demo/reviews/`. Only `Factory Reviewer` owns review artifacts, including `final.md`.
+                Never create, replace, or approve any file under `.factory-demo/reviews/`. Only `Demos/Factory/Reviewer` owns review artifacts, including `final.md`.
 
                 Use `NEEDS_REPLAN` when repository reality, ordering, dependencies, or the contract's scope makes the assigned task unsafe or insufficient. Explain the concrete mismatch instead of silently expanding scope. Use `BLOCKED` only for an external condition that cannot be resolved from the workspace.
 
@@ -399,7 +399,7 @@ public sealed class AgentTemplateSeeder(
         return new AgentTemplateDefinition
         {
             Id = FactoryReviewerId,
-            AgentName = "Factory Reviewer",
+            AgentName = "Demos/Factory/Reviewer",
             Summary = "Read-focused checkpoint and final reviewer that evaluates completed Factory work without repairing it in place.",
             ShortName = "Review",
             AvatarText = "RV",
@@ -525,7 +525,7 @@ public sealed class AgentTemplateSeeder(
             new AgentTemplateDefinition
             {
                 Id = FallbackCodeAssistantId,
-                AgentName = "Code Assistant",
+                AgentName = "Programming/C# Code Assistant",
                 Content = "You are a coding assistant. Help the user write and understand code.",
             }
         ];
