@@ -144,11 +144,18 @@ public sealed class DockerSandboxProvider(
 
     public async Task<SandboxProviderAvailability> CheckAvailabilityAsync(CancellationToken cancellationToken = default)
     {
+        var dockerBinaryPath = ResolveDockerBinaryPath(Environment.GetEnvironmentVariable("PATH"));
+        if (dockerBinaryPath is null)
+        {
+            return new SandboxProviderAvailability(false,
+                "Docker is not available. Install and start Docker before using this sandbox profile.");
+        }
+
         try
         {
             var psi = new System.Diagnostics.ProcessStartInfo
             {
-                FileName = "docker",
+                FileName = dockerBinaryPath,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -212,9 +219,28 @@ public sealed class DockerSandboxProvider(
             docker.PidsLimit,
             containerName);
 
-        var executor = new DockerShellExecutor(BuildExecutorOptions(docker, context, user, containerName));
+        var dockerBinaryPath = ResolveDockerBinaryPath(Environment.GetEnvironmentVariable("PATH"))
+            ?? throw new InvalidOperationException("Docker executable was not found on PATH.");
+        var executor = new DockerShellExecutor(dockerBinaryPath, BuildExecutorOptions(docker, context, user, containerName));
 
         return Task.FromResult<ISandbox>(new DockerSandbox(context.WorkspacePath, executor));
+    }
+
+    internal static string? ResolveDockerBinaryPath(string? path)
+    {
+        var executableName = OperatingSystem.IsWindows() ? "docker.exe" : "docker";
+        foreach (var entry in (path ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var directory = OperatingSystem.IsWindows() ? entry.Trim('"') : entry;
+            if (!Path.IsPathFullyQualified(directory))
+                continue;
+
+            var candidate = Path.Combine(directory, executableName);
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        return null;
     }
 
     internal static DockerShellExecutorOptions BuildExecutorOptions(
@@ -241,7 +267,8 @@ public sealed class DockerSandboxProvider(
             ReadOnlyRoot = definition.ReadOnlyRoot,
             Timeout = TimeSpan.FromSeconds(definition.CommandTimeoutSeconds),
             MaxOutputBytes = definition.MaxOutputKb * 1024,
-            ExtraRunArgs =
+            // Only fixed switches with validated CPU and prefixed label values are passed here.
+            UnsafeExtraRunArgs =
             [
                 "--cpus",
                 definition.CpuLimit.ToString(CultureInfo.InvariantCulture),

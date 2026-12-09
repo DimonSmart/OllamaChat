@@ -18,6 +18,27 @@ public sealed class DockerSandboxProviderTests
         Assert.Equal("bridge", definition.Network);
     }
 
+    [Fact]
+    public void ResolveDockerBinaryPath_IgnoresEmptyAndRelativePathEntries()
+    {
+        Assert.Null(DockerSandboxProvider.ResolveDockerBinaryPath(null));
+        Assert.Null(DockerSandboxProvider.ResolveDockerBinaryPath(
+            string.Join(Path.PathSeparator, "", ".", "relative-directory")));
+
+        var directory = Directory.CreateTempSubdirectory("ollamachat-docker-path-");
+        try
+        {
+            var executable = Path.Combine(directory.FullName, OperatingSystem.IsWindows() ? "docker.exe" : "docker");
+            File.WriteAllText(executable, string.Empty);
+            var path = string.Join(Path.PathSeparator, "", ".", "relative-directory", directory.FullName);
+            Assert.Equal(executable, DockerSandboxProvider.ResolveDockerBinaryPath(path));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(1, "1")]
     [InlineData(0.5, "0.5")]
@@ -66,6 +87,6 @@ public sealed class DockerSandboxProviderTests
                 "--label",
                 "ollamachat.profile-id=11111111-1111-1111-1111-111111111111"
             ],
-            options.ExtraRunArgs);
+            options.UnsafeExtraRunArgs);
     }
 }
