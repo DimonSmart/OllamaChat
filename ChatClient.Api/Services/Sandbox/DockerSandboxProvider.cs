@@ -144,7 +144,7 @@ public sealed class DockerSandboxProvider(
 
     public async Task<SandboxProviderAvailability> CheckAvailabilityAsync(CancellationToken cancellationToken = default)
     {
-        var dockerBinaryPath = ResolveDockerBinaryPath();
+        var dockerBinaryPath = ResolveDockerBinaryPath(Environment.GetEnvironmentVariable("PATH"));
         if (dockerBinaryPath is null)
         {
             return new SandboxProviderAvailability(false,
@@ -219,18 +219,17 @@ public sealed class DockerSandboxProvider(
             docker.PidsLimit,
             containerName);
 
-        var dockerBinaryPath = ResolveDockerBinaryPath()
+        var dockerBinaryPath = ResolveDockerBinaryPath(Environment.GetEnvironmentVariable("PATH"))
             ?? throw new InvalidOperationException("Docker executable was not found on PATH.");
         var executor = new DockerShellExecutor(dockerBinaryPath, BuildExecutorOptions(docker, context, user, containerName));
 
         return Task.FromResult<ISandbox>(new DockerSandbox(context.WorkspacePath, executor));
     }
 
-    private static string? ResolveDockerBinaryPath()
+    internal static string? ResolveDockerBinaryPath(string? path)
     {
         var executableName = OperatingSystem.IsWindows() ? "docker.exe" : "docker";
-        var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        foreach (var entry in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var entry in (path ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var directory = OperatingSystem.IsWindows() ? entry.Trim('"') : entry;
             if (!Path.IsPathFullyQualified(directory))
@@ -268,7 +267,8 @@ public sealed class DockerSandboxProvider(
             ReadOnlyRoot = definition.ReadOnlyRoot,
             Timeout = TimeSpan.FromSeconds(definition.CommandTimeoutSeconds),
             MaxOutputBytes = definition.MaxOutputKb * 1024,
-            ExtraRunArgs =
+            // Only fixed switches with validated CPU and prefixed label values are passed here.
+            UnsafeExtraRunArgs =
             [
                 "--cpus",
                 definition.CpuLimit.ToString(CultureInfo.InvariantCulture),
