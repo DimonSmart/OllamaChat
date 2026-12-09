@@ -60,8 +60,9 @@ public sealed class ExternalMarkdownMcpIntegrationTests
             var found = false;
             for (var attempt = 0; attempt < 60 && !found; attempt++)
             {
-                var search = await Call("kb_search", new { query = "Orchardtoken", mode = "lexical" });
-                found = search.GetProperty("results").EnumerateArray().Any(result =>
+                var search = await Call("kb_search", new { query = "Orchardtoken", mode = "lexical" }, allowIndexNotReady: true);
+                found = search.ValueKind != JsonValueKind.Undefined &&
+                    search.GetProperty("results").EnumerateArray().Any(result =>
                     result.GetRawText().Contains("sample.md", StringComparison.Ordinal));
                 if (!found)
                     await Task.Delay(TimeSpan.FromMilliseconds(500), token);
@@ -83,17 +84,40 @@ public sealed class ExternalMarkdownMcpIntegrationTests
             Assert.Contains("Keep this paragraph.", updated);
             Assert.DoesNotContain("Orchardtoken", updated);
 
-            async Task<JsonElement> Call(string name, object request)
+            async Task<JsonElement> Call(string name, object request, bool allowIndexNotReady = false)
             {
                 var result = await client.CallToolAsync(name, new Dictionary<string, object?> { ["request"] = request },
                     cancellationToken: token);
                 var text = string.Join("\n", result.Content.OfType<TextContentBlock>().Select(block => block.Text));
+                // The external index is built asynchronously; only its explicit
+                // not-ready response is transient during the bounded search poll.
+                if (allowIndexNotReady && result.IsError is true)
+                {
+                    if (result.StructuredContent is { } error && IsIndexNotReady(error))
+                        return default;
+                    try
+                    {
+                        using var errorDocument = JsonDocument.Parse(text);
+                        if (IsIndexNotReady(errorDocument.RootElement))
+                            return default;
+                    }
+                    catch (JsonException)
+                    {
+                        // Preserve the original assertion for unexpected error responses.
+                    }
+                }
                 Assert.False(result.IsError is true, text);
                 if (result.StructuredContent is { } structured)
                     return structured.Clone();
                 using var json = JsonDocument.Parse(text);
                 return json.RootElement.Clone();
             }
+
+            static bool IsIndexNotReady(JsonElement error) =>
+                error.ValueKind == JsonValueKind.Object &&
+                error.TryGetProperty("code", out var code) &&
+                code.ValueKind == JsonValueKind.String &&
+                code.GetString() == "INDEX_NOT_READY";
         }
         finally
         {
