@@ -2,20 +2,23 @@
 
 ## Built-in Knowledge Store search
 
-OllamaChat uses DimonSmart.LocalVectorSearch 0.1.7 directly, without starting an MCP server. Each Knowledge Store indexes only its retained canonical Markdown. Existing sources and store metadata are retained; the legacy derived vector database is not used or migrated. Rebuild any old store with the new backend.
+OllamaChat uses DimonSmart.LocalVectorSearch 0.1.8 directly, without starting an MCP server. Each Knowledge Store indexes only its retained canonical Markdown. Existing sources and store metadata are retained; the legacy derived vector database is not used or migrated. Rebuild any old store with the new backend.
 
-New stores default to built-in E5-small on CPU; select Ollama with an explicit embedding model if desired. Set the default for new stores under Application Settings → Retrieval. E5 uses the package’s pinned multilingual-e5-small model; Ollama model names can be selected from discovery or entered manually. For multilingual documents, start with [bge-m3:latest](https://ollama.com/library/bge-m3); [qwen3-embedding:0.6b](https://ollama.com/library/qwen3-embedding) and [nomic-embed-text:latest](https://ollama.com/library/nomic-embed-text) are alternatives. Install the model on the chosen Ollama server before indexing. Default similarity thresholds are 0.78 for E5 and 0.70 for Ollama; configure them under Retrieval or override them with a RAG Provider Profile. E5 model assets are downloaded lazily and reused across stores. For an offline installation, configure the application:
+New stores default to built-in E5-small on CPU; select the heavier BGE-M3 model or Ollama with an explicit embedding model if desired. Set the default for new stores under Application Settings → Retrieval. Embedded models are selected from the package’s pinned catalog (multilingual-e5-small and bge-m3); Ollama model names can be selected from discovery or entered manually. For multilingual documents, start with [bge-m3:latest](https://ollama.com/library/bge-m3); [qwen3-embedding:0.6b](https://ollama.com/library/qwen3-embedding) and [nomic-embed-text:latest](https://ollama.com/library/nomic-embed-text) are alternatives. Install the model on the chosen Ollama server before indexing. Default similarity thresholds are 0.78 for E5, 0.60 for embedded BGE-M3 and 0.70 for Ollama; configure them under Retrieval or override them with a RAG Provider Profile. Only the selected model assets are downloaded lazily and reused across stores. For an offline installation, configure the application:
 
 ```json
 {
   "KnowledgeEmbeddings": {
     "AllowModelDownload": false,
-    "ModelDirectory": "D:/Models/e5"
+    "ModelDirectories": {
+      "multilingual-e5-small": "D:/Models/e5",
+      "bge-m3": "D:/Models/bge"
+    }
   }
 }
 ```
 
-The directory must contain the pinned model_quantized.onnx and sentencepiece.bpe.model described in the [library documentation](https://github.com/DimonSmart/LocalVectorSearchMcp/blob/main/docs/configuration.md#embedded-semantic-search-without-ollama). This does not affect chat model selection.
+Each directory must contain the model-specific pinned ONNX file and sentencepiece.bpe.model described in the [library documentation](https://github.com/DimonSmart/LocalVectorSearchMcp/blob/main/docs/configuration.md#embedded-semantic-search-without-ollama). This does not affect chat model selection.
 
 ## Optional Markdown MCP server
 

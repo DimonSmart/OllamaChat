@@ -13,14 +13,14 @@ public interface IKnowledgeEmbeddingProviderResolver
 public sealed class EmbeddingGeneratorResolver(
     ILlmServerConfigService servers,
     IOllamaClientService ollama,
-    EmbeddedEmbeddingProvider embedded) : IKnowledgeEmbeddingProviderResolver
+    EmbeddedEmbeddingProviderPool embedded) : IKnowledgeEmbeddingProviderResolver
 {
     public async Task<IEmbeddingProvider> ResolveAsync(
         KnowledgeStoreIndexConfiguration configuration,
         CancellationToken cancellationToken = default)
     {
         if (configuration.Provider == KnowledgeEmbeddingProvider.Embedded)
-            return embedded;
+            return embedded.Get(configuration.EmbeddedModel);
         if (configuration.Provider != KnowledgeEmbeddingProvider.Ollama)
             throw new NotSupportedException("Unsupported embedding provider.");
         if (configuration.ServerId == Guid.Empty || string.IsNullOrWhiteSpace(configuration.Model))

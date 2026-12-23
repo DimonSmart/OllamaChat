@@ -35,7 +35,7 @@ public sealed class LocalKnowledgeIndex(
             var provider = await embeddings.ResolveAsync(indexed, cancellationToken);
             // The library requires the dimension before creating a vector table.
             if (indexed.Provider == KnowledgeEmbeddingProvider.Embedded)
-                indexed.Dimensions = EmbeddedEmbeddingProvider.Profile.Dimensions;
+                indexed.Dimensions = EmbeddedEmbeddingProvider.ProfileFor(indexed.EmbeddedModel).Dimensions;
             else if (force || indexed.Dimensions <= 0)
                 indexed.Dimensions = (await provider.EmbedBatchAsync(["embedding dimension"], cancellationToken)).Single().Values.Length;
             if (indexed.Dimensions <= 0)
@@ -188,7 +188,7 @@ public sealed class LocalKnowledgeIndex(
         {
             Include = store.Documents.Select(x => $"documents/{x.Id:N}/content.md").ToArray(),
             Embedding = indexed.Provider == KnowledgeEmbeddingProvider.Embedded
-                ? EmbeddedEmbeddingProvider.Profile
+                ? EmbeddedEmbeddingProvider.ProfileFor(indexed.EmbeddedModel)
                 : new EmbeddingProfile($"ollama:{indexed.ServerId:N}:{indexed.Model}:unit-v1", indexed.Dimensions),
             Chunking = new ChunkingConfig { MaxChunkBytes = indexed.MaxChunkBytes, MaxElements = indexed.MaxChunkElements }
         };

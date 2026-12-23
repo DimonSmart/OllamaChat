@@ -29,6 +29,7 @@ public sealed class KnowledgeStoreService(
             Configuration = new KnowledgeStoreIndexConfiguration
             {
                 Provider = app.Embedding.Provider,
+                EmbeddedModel = app.Embedding.EmbeddedModel,
                 ServerId = app.Embedding.Model.ServerId ?? Guid.Empty,
                 Model = app.Embedding.Model.ModelName ?? string.Empty
             }

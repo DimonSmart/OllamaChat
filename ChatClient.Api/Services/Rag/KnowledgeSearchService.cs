@@ -42,7 +42,7 @@ public sealed class KnowledgeSearchService(
             var profile = group.First().Index.IndexedConfiguration!;
             var threshold = defaults is null
                 ? request.MinVectorRelevanceScore
-                : defaults.GetDefaultMinRelevanceScore(profile.Provider);
+                : defaults.GetDefaultMinRelevanceScore(profile.Provider, profile.EmbeddedModel);
             var provider = await embeddings.ResolveAsync(profile, cancellationToken);
             var embedding = await provider.EmbedQueryAsync(query, cancellationToken);
             foreach (var store in group)
@@ -91,7 +91,7 @@ public sealed class KnowledgeSearchService(
 
     private static (KnowledgeEmbeddingProvider Provider, Guid ServerId, string Model) ProviderKey(KnowledgeStoreIndexConfiguration config)
         => config.Provider == KnowledgeEmbeddingProvider.Embedded
-            ? (config.Provider, Guid.Empty, "")
+            ? (config.Provider, Guid.Empty, config.EmbeddedModel.ToLowerInvariant())
             : (config.Provider, config.ServerId, config.Model);
 
     private static List<RagSearchResult> ApplyBudget(IEnumerable<RagSearchResult> ordered, int? budget)

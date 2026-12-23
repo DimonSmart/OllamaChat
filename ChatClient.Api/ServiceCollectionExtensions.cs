@@ -8,7 +8,6 @@ using ChatClient.Api.Services;
 using ChatClient.Api.Services.AgentRuntime;
 using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Api.Services.Rag;
-using DimonSmart.LocalVectorSearch.Embeddings;
 using ChatClient.Api.Services.Sandbox;
 using ChatClient.Api.Services.Scheduling;
 using ChatClient.Api.Services.Seed;
@@ -173,13 +172,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddOptions<KnowledgeIngestionOptions>()
             .BindConfiguration(KnowledgeIngestionOptions.SectionName);
-        services.AddSingleton(sp =>
-        {
-            var config = sp.GetRequiredService<IConfiguration>();
-            return new EmbeddedEmbeddingProvider(
-                cacheDirectory: config["KnowledgeEmbeddings:ModelDirectory"],
-                allowDownload: config.GetValue("KnowledgeEmbeddings:AllowModelDownload", true));
-        });
+        services.AddSingleton<EmbeddedEmbeddingProviderPool>();
         services.AddSingleton<IKnowledgeEmbeddingProviderResolver, EmbeddingGeneratorResolver>();
         services.AddSingleton<IKnowledgeIndex, LocalKnowledgeIndex>();
         services.AddSingleton<IDocumentMarkdownConverter, MarkItDownMarkdownConverter>();

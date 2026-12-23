@@ -1,0 +1,14 @@
+@using DimonSmart.LocalVectorSearch.Embeddings
+
+<MudSelect T="string" Label="Embedded model" Value="Value" ValueChanged="ValueChanged" Dense="true"
+           Variant="Variant.Outlined" Margin="Margin.Dense">
+    @foreach (var model in EmbeddedEmbeddingProvider.AvailableModels)
+    {
+        <MudSelectItem Value="@model.Name">@model.DisplayName (@model.Dimensions dimensions)</MudSelectItem>
+    }
+</MudSelect>
+
+@code {
+    [Parameter] public string Value { get; set; } = "multilingual-e5-small";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+}

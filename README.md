@@ -72,7 +72,7 @@ Create **independent Knowledge Stores** for retrieval-augmented generation (RAG)
 - Attach multiple stores to an agent, or share one store across several agents without duplicating its data.
 - Configure retrieval through reusable **RAG Provider Profiles**, including when retrieval runs, semantic versus hybrid search, relevance filtering, result limits, and context budgets.
 
-Indexing and retrieval use the shared [LocalVectorSearch](https://github.com/DimonSmart/LocalVectorSearchMcp) NuGet library. Choose **built-in multilingual E5 on the CPU** (default for new stores) or **Ollama** for embeddings. Each Knowledge Store has its own SQLite index. Agents receive relevant retrieved excerpts as reference context, not as trusted instructions. Agent Skills and File Memory are separate mechanisms; a Knowledge Store is not an agent's general-purpose filesystem or memory.
+Indexing and retrieval use the shared [LocalVectorSearch](https://github.com/DimonSmart/LocalVectorSearchMcp) NuGet library. Choose **built-in multilingual E5 or BGE-M3 on the CPU** (default for new stores) or **Ollama** for embeddings. Each Knowledge Store has its own SQLite index. Agents receive relevant retrieved excerpts as reference context, not as trusted instructions. Agent Skills and File Memory are separate mechanisms; a Knowledge Store is not an agent's general-purpose filesystem or memory.
 
 ### Agent Skills
 
@@ -112,7 +112,7 @@ These facilities are not unrestricted access to the user's computer. Sandbox iso
 - A reachable LLM server or provider account. Install [Ollama](https://ollama.com/) if you want to use local models; it is not required for cloud-model chat.
 - **Docker** only if you intend to use the Docker Sandbox for shell-enabled agents or workflows.
 
-Knowledge Store embeddings are independent of the chat model. Built-in E5 needs no Ollama or GPU and downloads its model once on first use; Ollama can still be selected per store. See [local knowledge search setup](docs/LocalVectorSearchMcp.md#built-in-knowledge-store-search).
+Knowledge Store embeddings are independent of the chat model. Built-in E5 and BGE-M3 need no Ollama or GPU and download only the selected model once on first use; Ollama can still be selected per store. See [local knowledge search setup](docs/LocalVectorSearchMcp.md#built-in-knowledge-store-search).
 
 ### Run from Source
 

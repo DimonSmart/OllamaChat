@@ -83,7 +83,7 @@
                     <MudGrid Spacing="1">
                         <MudItem xs="12" md="4">
                             <MudSelect T="KnowledgeEmbeddingProvider" Label="Embedding provider" @bind-Value="selected.Configuration.Provider" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
-                                <MudSelectItem Value="@KnowledgeEmbeddingProvider.Embedded">Built-in E5 (CPU)</MudSelectItem>
+                                <MudSelectItem Value="@KnowledgeEmbeddingProvider.Embedded">Built-in model (CPU)</MudSelectItem>
                                 <MudSelectItem Value="@KnowledgeEmbeddingProvider.Ollama">Ollama</MudSelectItem>
                             </MudSelect>
                         </MudItem>
@@ -104,7 +104,8 @@
                         else
                         {
                             <MudItem xs="12" md="8">
-                                <EmbeddingModelHint Provider="selected.Configuration.Provider" />
+                                <EmbeddedModelPicker @bind-Value="selected.Configuration.EmbeddedModel" />
+                                <EmbeddingModelHint Provider="selected.Configuration.Provider" ModelName="@selected.Configuration.EmbeddedModel" />
                             </MudItem>
                         }
                         <MudItem xs="6" md="4">

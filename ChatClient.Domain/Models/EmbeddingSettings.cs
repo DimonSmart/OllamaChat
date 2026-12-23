@@ -10,6 +10,9 @@ public class EmbeddingSettings
     [JsonPropertyName("provider")]
     public KnowledgeEmbeddingProvider Provider { get; set; } = KnowledgeEmbeddingProvider.Embedded;
 
+    [JsonPropertyName("embeddedModel")]
+    public string EmbeddedModel { get; set; } = "multilingual-e5-small";
+
     [JsonPropertyName("model")]
     public ServerModelSelection Model { get; set; } = new(null, null);
 
@@ -19,8 +22,12 @@ public class EmbeddingSettings
     [JsonPropertyName("embeddedRagMinRelevanceScore")]
     public double EmbeddedRagMinRelevanceScore { get; set; } = DefaultEmbeddedMinRelevanceScore;
 
-    public double GetDefaultMinRelevanceScore(KnowledgeEmbeddingProvider provider) => provider switch
+    [JsonPropertyName("bgeM3RagMinRelevanceScore")]
+    public double BgeM3RagMinRelevanceScore { get; set; } = 0.60;
+
+    public double GetDefaultMinRelevanceScore(KnowledgeEmbeddingProvider provider, string? embeddedModel = null) => provider switch
     {
+        KnowledgeEmbeddingProvider.Embedded when string.Equals(embeddedModel, "bge-m3", StringComparison.OrdinalIgnoreCase) => BgeM3RagMinRelevanceScore,
         KnowledgeEmbeddingProvider.Embedded => EmbeddedRagMinRelevanceScore,
         KnowledgeEmbeddingProvider.Ollama => RagMinRelevanceScore,
         _ => throw new ArgumentOutOfRangeException(nameof(provider))

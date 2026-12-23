@@ -19,6 +19,7 @@ public sealed class KnowledgeStoreIndexConfiguration : IEquatable<KnowledgeStore
 {
     public const string CurrentIngestionVersion = "local-vector-search-v1";
     public KnowledgeEmbeddingProvider Provider { get; set; }
+    public string EmbeddedModel { get; set; } = "multilingual-e5-small";
     public Guid ServerId { get; set; }
     public string Model { get; set; } = string.Empty;
     public int Dimensions { get; set; }
@@ -27,11 +28,11 @@ public sealed class KnowledgeStoreIndexConfiguration : IEquatable<KnowledgeStore
     public string IngestionVersion { get; set; } = CurrentIngestionVersion;
 
     public bool Equals(KnowledgeStoreIndexConfiguration? other) => other is not null &&
-        Provider == other.Provider && ServerId == other.ServerId && Model == other.Model && Dimensions == other.Dimensions &&
+        Provider == other.Provider && EmbeddedModel == other.EmbeddedModel && ServerId == other.ServerId && Model == other.Model && Dimensions == other.Dimensions &&
         MaxChunkBytes == other.MaxChunkBytes && MaxChunkElements == other.MaxChunkElements &&
         IngestionVersion == other.IngestionVersion;
     public override bool Equals(object? obj) => Equals(obj as KnowledgeStoreIndexConfiguration);
-    public override int GetHashCode() => HashCode.Combine(Provider, ServerId, Model, Dimensions, MaxChunkBytes, MaxChunkElements, IngestionVersion);
+    public override int GetHashCode() => HashCode.Combine(Provider, EmbeddedModel, ServerId, Model, Dimensions, MaxChunkBytes, MaxChunkElements, IngestionVersion);
     public KnowledgeStoreIndexConfiguration Clone() => (KnowledgeStoreIndexConfiguration)MemberwiseClone();
 }
 

@@ -41,9 +41,18 @@ public sealed class LocalKnowledgeIndexTests
         var ollama = new Mock<IOllamaClientService>(MockBehavior.Strict);
         ollama.Setup(x => x.GenerateEmbeddingAsync("query", It.Is<ServerModel>(m => m.ServerId == serverId && m.ModelName == "bge-m3:latest"), It.IsAny<CancellationToken>())).ReturnsAsync([3f, 4f]);
         ollama.Setup(x => x.GenerateEmbeddingAsync("document", It.Is<ServerModel>(m => m.ServerId == serverId && m.ModelName == "bge-m3:latest"), It.IsAny<CancellationToken>())).ReturnsAsync([4f, 3f]);
-        using var embedded = new EmbeddedEmbeddingProvider(allowDownload: false);
+        using var embedded = new EmbeddedEmbeddingProviderPool(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["KnowledgeEmbeddings:AllowModelDownload"] = "false"
+        }).Build());
         var resolver = new EmbeddingGeneratorResolver(servers.Object, ollama.Object, embedded);
-        Assert.Same(embedded, await resolver.ResolveAsync(new KnowledgeStoreIndexConfiguration { Provider = KnowledgeEmbeddingProvider.Embedded }, Ct));
+        var e5 = Assert.IsType<EmbeddedEmbeddingProvider>(await resolver.ResolveAsync(new KnowledgeStoreIndexConfiguration { Provider = KnowledgeEmbeddingProvider.Embedded }, Ct));
+        var bge = Assert.IsType<EmbeddedEmbeddingProvider>(await resolver.ResolveAsync(new KnowledgeStoreIndexConfiguration { Provider = KnowledgeEmbeddingProvider.Embedded, EmbeddedModel = "bge-m3" }, Ct));
+        Assert.Same(embedded.Get("multilingual-e5-small"), e5);
+        Assert.Same(embedded.Get("bge-m3"), bge);
+        Assert.NotSame(e5, bge);
+        Assert.Equal(384, e5.ModelProfile.Dimensions);
+        Assert.Equal(1024, bge.ModelProfile.Dimensions);
         var external = await resolver.ResolveAsync(new KnowledgeStoreIndexConfiguration { Provider = KnowledgeEmbeddingProvider.Ollama, ServerId = serverId, Model = "bge-m3:latest" }, Ct);
         var vector = await external.EmbedQueryAsync("query", Ct);
         Assert.Equal(new[] { .6f, .8f }, vector.Values);
@@ -58,7 +67,10 @@ public sealed class LocalKnowledgeIndexTests
         var serverId = Guid.NewGuid();
         var servers = new Mock<ILlmServerConfigService>();
         servers.Setup(x => x.GetByIdAsync(serverId)).ReturnsAsync(new LlmServerConfig { Id = serverId, ServerType = ServerType.ChatGpt });
-        using var embedded = new EmbeddedEmbeddingProvider(allowDownload: false);
+        using var embedded = new EmbeddedEmbeddingProviderPool(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["KnowledgeEmbeddings:AllowModelDownload"] = "false"
+        }).Build());
         var resolver = new EmbeddingGeneratorResolver(servers.Object, Mock.Of<IOllamaClientService>(), embedded);
         await Assert.ThrowsAsync<NotSupportedException>(() => resolver.ResolveAsync(new KnowledgeStoreIndexConfiguration { ServerId = serverId, Model = "chat" }, Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => resolver.ResolveAsync(new KnowledgeStoreIndexConfiguration(), Ct));
@@ -183,9 +195,12 @@ public sealed class LocalKnowledgeIndexTests
         await using var fixture = new Fixture();
         var e5 = await fixture.CreateStoreAsync("E5");
         e5.Configuration.Provider = KnowledgeEmbeddingProvider.Embedded;
+        var bge = await fixture.CreateStoreAsync("BGE");
+        bge.Configuration.Provider = KnowledgeEmbeddingProvider.Embedded;
+        bge.Configuration.EmbeddedModel = "bge-m3";
         var ollama = await fixture.CreateStoreAsync("Ollama");
 
-        foreach (var store in new[] { e5, ollama })
+        foreach (var store in new[] { e5, bge, ollama })
         {
             store.Documents.Add(new KnowledgeDocument { FileName = "notes.md" });
             store.Index.IndexedConfiguration = store.Configuration.Clone();
@@ -193,7 +208,7 @@ public sealed class LocalKnowledgeIndexTests
         }
 
         var stores = new Mock<IKnowledgeStoreService>();
-        stores.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([e5, ollama]);
+        stores.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([e5, bge, ollama]);
         var settings = new Mock<IUserSettingsService>(MockBehavior.Strict);
         settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings());
         var thresholds = new Dictionary<Guid, double?>();
@@ -204,14 +219,16 @@ public sealed class LocalKnowledgeIndexTests
         var service = new KnowledgeSearchService(stores.Object, settings.Object, fixture.Resolver, index.Object);
         var request = new KnowledgeSearchRequest
         {
-            KnowledgeStoreIds = [e5.Id, ollama.Id],
+            KnowledgeStoreIds = [e5.Id, bge.Id, ollama.Id],
             Query = "question",
             Strategy = RagRetrievalStrategy.Vector,
             UseApplicationDefaultThreshold = true
         };
         await service.SearchAsync(request, Ct);
         Assert.Equal(.78, thresholds[e5.Id]);
+        Assert.Equal(.60, thresholds[bge.Id]);
         Assert.Equal(.70, thresholds[ollama.Id]);
+        Assert.Equal(3, fixture.Provider.QueryCount);
 
         await service.SearchAsync(request with { UseApplicationDefaultThreshold = false, MinVectorRelevanceScore = .85 }, Ct);
         Assert.All(thresholds.Values, threshold => Assert.Equal(.85, threshold));
@@ -254,6 +271,40 @@ public sealed class LocalKnowledgeIndexTests
         var matches = await fixture.SearchAsync(store, query.Values, "backup", null);
         Assert.Equal("backup.md", matches.OrderByDescending(x => x.Result.Score).First().Result.FileName);
         Assert.Equal(384, store.Configuration.Dimensions);
+
+        var stores = new Mock<IKnowledgeStoreService>();
+        stores.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([store]);
+        var settings = new Mock<IUserSettingsService>();
+        settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings());
+        var search = new KnowledgeSearchService(stores.Object, settings.Object, fixture.Resolver, fixture.Index);
+        var filtered = await search.SearchAsync(new KnowledgeSearchRequest
+        {
+            KnowledgeStoreIds = [store.Id],
+            Query = "Как настроить резервное копирование базы данных?",
+            Strategy = RagRetrievalStrategy.Vector,
+            UseApplicationDefaultThreshold = true
+        }, Ct);
+        Assert.Equal("backup.md", Assert.Single(filtered.Results).FileName);
+    }
+
+    public static bool BgeCached => Environment.GetEnvironmentVariable("OLLAMA_TEST_BGE_MODEL_CACHE") is { Length: > 0 };
+
+    [Fact(Skip = "Requires an explicitly prepared BGE-M3 model.", SkipUnless = nameof(BgeCached))]
+    public async Task RealBgeModelIndexesAndFiltersMultilingualDocuments()
+    {
+        using var provider = EmbeddedEmbeddingProvider.Create("bge-m3",
+            Environment.GetEnvironmentVariable("OLLAMA_TEST_BGE_MODEL_CACHE"), allowDownload: false);
+        await using var fixture = new Fixture(provider);
+        var store = await fixture.CreateStoreAsync("BGE");
+        store.Configuration.Provider = KnowledgeEmbeddingProvider.Embedded;
+        store.Configuration.EmbeddedModel = "bge-m3";
+        await fixture.AddAsync(store, "backup.md", "# Database backup\nSchedule automatic backups of the database to external storage.");
+        await fixture.AddAsync(store, "cat.md", "# Cats\nThe cat sleeps beside a sunny window.");
+        await fixture.IndexAsync(store);
+        var query = await provider.EmbedQueryAsync("Как настроить резервное копирование базы данных?", Ct);
+        var matches = await fixture.SearchAsync(store, query.Values, "backup", null);
+        Assert.Equal("backup.md", matches.OrderByDescending(x => x.Result.Score).First().Result.FileName);
+        Assert.Equal(1024, store.Configuration.Dimensions);
 
         var stores = new Mock<IKnowledgeStoreService>();
         stores.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([store]);

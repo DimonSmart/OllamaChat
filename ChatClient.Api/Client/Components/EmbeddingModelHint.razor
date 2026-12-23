@@ -1,9 +1,17 @@
 @using ChatClient.Domain.Models
+@using DimonSmart.LocalVectorSearch.Embeddings
 
 <MudText Typo="Typo.caption" Class="mud-text-secondary">
     @if (Provider == KnowledgeEmbeddingProvider.Embedded)
     {
-        <span><code>multilingual-e5-small</code> (384 dimensions, CPU). The NuGet package pins this model; no Ollama required.</span>
+        @if (EmbeddedEmbeddingProvider.AvailableModels.FirstOrDefault(x => x.Name == ModelName) is { } model)
+        {
+            <span><code>@model.Name</code> (@model.Dimensions dimensions, @((model.DownloadBytes / 1_000_000d).ToString("0")) MB). @(model.Name == "bge-m3" ? "Higher-quality multilingual option." : "Lightweight multilingual default.") Runs locally on CPU; downloaded once if allowed.</span>
+        }
+        else
+        {
+            <span>Select a supported embedded model.</span>
+        }
     }
     else
     {
@@ -13,4 +21,5 @@
 
 @code {
     [Parameter] public KnowledgeEmbeddingProvider Provider { get; set; }
+    [Parameter] public string ModelName { get; set; } = "multilingual-e5-small";
 }
