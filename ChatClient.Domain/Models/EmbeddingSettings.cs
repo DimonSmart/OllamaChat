@@ -23,7 +23,7 @@ public class EmbeddingSettings
     public double EmbeddedRagMinRelevanceScore { get; set; } = DefaultEmbeddedMinRelevanceScore;
 
     [JsonPropertyName("bgeM3RagMinRelevanceScore")]
-    public double BgeM3RagMinRelevanceScore { get; set; } = 0.60;
+    public double BgeM3RagMinRelevanceScore { get; set; } = 0.50;
 
     public double GetDefaultMinRelevanceScore(KnowledgeEmbeddingProvider provider, string? embeddedModel = null) => provider switch
     {

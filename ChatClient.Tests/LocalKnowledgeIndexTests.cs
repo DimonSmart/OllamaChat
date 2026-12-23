@@ -226,7 +226,7 @@ public sealed class LocalKnowledgeIndexTests
         };
         await service.SearchAsync(request, Ct);
         Assert.Equal(.78, thresholds[e5.Id]);
-        Assert.Equal(.60, thresholds[bge.Id]);
+        Assert.Equal(.50, thresholds[bge.Id]);
         Assert.Equal(.70, thresholds[ollama.Id]);
         Assert.Equal(3, fixture.Provider.QueryCount);
 
@@ -318,6 +318,8 @@ public sealed class LocalKnowledgeIndexTests
             Strategy = RagRetrievalStrategy.Vector,
             UseApplicationDefaultThreshold = true
         }, Ct);
+        Assert.True(filtered.Results.Count == 1, "Expected one relevant result. Raw scores: " +
+            string.Join(", ", matches.Select(candidate => $"{candidate.Result.FileName}={candidate.Result.Score:F4}")));
         Assert.Equal("backup.md", Assert.Single(filtered.Results).FileName);
     }
 
