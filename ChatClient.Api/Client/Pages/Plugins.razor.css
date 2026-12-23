@@ -1,0 +1,4 @@
+/* Plugin folders can be longer than a dialog, and have no natural line breaks. */
+.plugin-source-path {
+    overflow-wrap: anywhere;
+}

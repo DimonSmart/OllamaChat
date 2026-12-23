@@ -1,14 +1,31 @@
 @page "/agent-skills-profiles"
-@using ChatClient.Application.Services
-@using ChatClient.Domain.Models
 @inject IAgentSkillsProfileService Service
-@inject ISnackbar Snackbar
 @inject ILocalMarkdownPluginService PluginService
-<AppPage Title="Skills Provider Profiles">
-    <AppCrudToolbar AddText="Add Skills Profile" OnAdd="Create" />
+@inject IAgentTemplateService AgentService
+@inject ISnackbar Snackbar
+
+<AppPage Title="Skills profiles">
+    <AppCrudToolbar AddText="Add profile" OnAdd="Create" AddDisabled="loading"
+                    @bind-SearchText="search" SearchPlaceholder="Search profiles...">
+        <Actions>
+            <MudButton Href="/plugins" Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small">Plugins</MudButton>
+        </Actions>
+    </AppCrudToolbar>
+    @if (FocusedPlugin is { } focus)
+    {
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+            <MudText Typo="Typo.body2">Add <strong>@PluginName(focus)</strong> to a profile, then assign that profile to an agent.</MudText>
+            <MudSpacer />
+            <MudButton Href="/agent-skills-profiles" Variant="Variant.Text" Size="Size.Small">All profiles</MudButton>
+        </MudStack>
+    }
+    else if (RequestedPluginId.HasValue && !loading && loadError is null)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">This plugin is unavailable. <MudLink Href="/plugins">Manage plugins</MudLink>.</MudAlert>
+    }
     @if (loading)
     {
-        <AppLoadingState Message="Loading skills provider profiles..." />
+        <AppLoadingState Message="Loading skills profiles..." />
     }
     else if (loadError is not null)
     {
@@ -16,32 +33,358 @@
     }
     else
     {
-        <MudDataGrid T="AgentSkillsProfile" Items="profiles" Dense="true" Hover="true" Bordered="true" Class="app-management-table">
+        <MudDataGrid T="AgentSkillsProfile" Items="FilteredProfiles" Dense="true" Hover="true" Bordered="true" Class="app-management-table">
             <Columns>
                 <PropertyColumn Property="x => x.Name" Title="Name" />
-                <TemplateColumn Title="Claude"><CellTemplate>@(context.Item.IncludeClaudeSkills ? "Included" : "No")</CellTemplate></TemplateColumn>
-                <TemplateColumn Title="Sources"><CellTemplate>@context.Item.FileSources.Count</CellTemplate></TemplateColumn>
-                <TemplateColumn Title="Plugins"><CellTemplate>@(context.Item.PluginIds?.Count ?? 0)</CellTemplate></TemplateColumn>
-                <TemplateColumn Title="Actions"><CellTemplate><div class="app-table-actions"><MudTooltip Text="Edit skills profile"><MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit skills profile" OnClick="@(() => Edit(context.Item))" /></MudTooltip><MudTooltip Text="Delete skills profile"><MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" aria-label="Delete skills profile" OnClick="@(() => Delete(context.Item.Id))" /></MudTooltip></div></CellTemplate></TemplateColumn>
-        </Columns>
-        <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">No skills provider profiles yet.</MudText></NoRecordsContent>
-        <PagerContent><MudDataGridPager T="AgentSkillsProfile" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
-</MudDataGrid>
+                <TemplateColumn Title="Plugins">
+                    <CellTemplate>
+                        <MudTooltip Text="@string.Join(", ", PluginLabels(context.Item))" Disabled="@((context.Item.PluginIds?.Count ?? 0) <= 2)">
+                            <MudText Typo="Typo.body2">@PluginSummary(context.Item)</MudText>
+                        </MudTooltip>
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="Other skill sources">
+                    <CellTemplate>@SourceSummary(context.Item)</CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="Agents">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2">@AgentSummary(context.Item.Id)</MudText>
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="Actions">
+                    <CellTemplate>
+                        <div class="app-table-actions">
+                            @if (FocusedPlugin is { } requested && !(context.Item.PluginIds ?? []).Contains(requested.Id))
+                            {
+                                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                                           OnClick="@(() => IncludeFocusedPlugin(context.Item))">Include plugin</MudButton>
+                            }
+                            else
+                            {
+                                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                                           OnClick="@(() => OpenAssignments(context.Item))">Assign agents</MudButton>
+                            }
+                            <MudTooltip Text="Edit skills profile">
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit skills profile"
+                                               OnClick="@(() => Edit(context.Item))" />
+                            </MudTooltip>
+                            <MudTooltip Text="Delete skills profile">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
+                                               aria-label="Delete skills profile" OnClick="@(() => ConfirmDelete(context.Item))" />
+                            </MudTooltip>
+                        </div>
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(profiles.Count > 0 ? "No matching profiles." : "No skills profiles yet.")</MudText>
+            </NoRecordsContent>
+            <PagerContent><MudDataGridPager T="AgentSkillsProfile" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
+        </MudDataGrid>
     }
 </AppPage>
-<AppEditDialog @bind-Visible="editing" Options="new DialogOptions { CloseButton = true, CloseOnEscapeKey = true, FullWidth = true, MaxWidth = MaxWidth.Medium }" Title="Skills Provider Profile" OnSave="Save">
-    <MudStack Spacing="2"><MudTextField @bind-Value="model.Name" Label="Name" Required="true" Margin="Margin.Dense" /><MudCheckBox @bind-Value="model.IncludeClaudeSkills" Label="Include Claude skills from .claude/skills" />@for (var i=0;i<model.FileSources.Count;i++) { var index=i; <MudPaper Outlined="true" Class="pa-2"><MudStack Spacing="1"><MudTextField @bind-Value="model.FileSources[index].Directory" Label="Directory" Margin="Margin.Dense" /><MudTextField @bind-Value="patterns[index]" Label="Patterns (one per line)" Lines="3" Margin="Margin.Dense" /><MudButton Color="Color.Error" Variant="Variant.Text" Size="Size.Small" OnClick="@(() => Remove(index))">Remove</MudButton></MudStack></MudPaper> } <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddSource">Add file source</MudButton>
-        <MudText Typo="Typo.subtitle2">Plugins</MudText>
-        @foreach (var plugin in availablePlugins)
+
+<AppEditDialog @bind-Visible="editing" Options="dialogOptions" Title="@(model.Id == Guid.Empty ? "Create skills profile" : "Edit skills profile")"
+               OnSave="Save" SaveDisabled="@(saving || string.IsNullOrWhiteSpace(model.Name))">
+    <MudStack Spacing="1">
+        <MudTextField @bind-Value="model.Name" Immediate="true" Label="Name" Required="true" Variant="Variant.Outlined"
+                      Margin="Margin.Dense" Disabled="saving" />
+
+        <AppSection Title="Plugins">
+            @if (availablePlugins.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">No plugins installed. Add plugins on the Plugins page.</MudText>
+            }
+            @foreach (var plugin in availablePlugins.OrderBy(p => p.Id == RequestedPluginId ? 0 : 1))
+            {
+                <MudCheckBox T="bool" Dense="true" Color="Color.Primary" Disabled="saving" Value="@model.PluginIds.Contains(plugin.Id)"
+                             ValueChanged="@((bool value) => SelectPlugin(plugin.Id, value))" Label="@PluginLabel(plugin)" />
+            }
+            @foreach (var id in model.PluginIds.Where(id => availablePlugins.All(plugin => plugin.Id != id)).ToArray())
+            {
+                <MudCheckBox T="bool" Dense="true" Color="Color.Warning" Disabled="saving" Value="true"
+                             ValueChanged="@((bool value) => SelectPlugin(id, value))" Label="@UnavailablePluginLabel(id)" />
+            }
+        </AppSection>
+
+        <AppSection Title="Other skill sources">
+            <MudCheckBox @bind-Value="model.IncludeClaudeSkills" Dense="true" Color="Color.Primary" Disabled="saving"
+                         Label="Include workspace Claude skills (.claude/skills)" />
+            @for (var index = 0; index < model.FileSources.Count; index++)
+            {
+                var i = index;
+                <MudPaper Outlined="true" Elevation="0" Class="pa-2 mb-2">
+                    <MudStack Spacing="1">
+                        <MudStack Row="true" AlignItems="AlignItems.Center">
+                            <MudText Typo="Typo.subtitle2">File source @(i + 1)</MudText>
+                            <MudSpacer />
+                            <MudTooltip Text="Move source up">
+                                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" aria-label="Move source up"
+                                               Disabled="@(saving || i == 0)" OnClick="@(() => MoveSource(i, -1))" />
+                            </MudTooltip>
+                            <MudTooltip Text="Move source down">
+                                <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" aria-label="Move source down"
+                                               Disabled="@(saving || i == model.FileSources.Count - 1)" OnClick="@(() => MoveSource(i, 1))" />
+                            </MudTooltip>
+                            <MudTooltip Text="Remove file source">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" aria-label="Remove file source"
+                                               Disabled="saving" OnClick="@(() => Remove(i))" />
+                            </MudTooltip>
+                        </MudStack>
+                        <MudTextField @bind-Value="model.FileSources[i].Directory" Immediate="true" Label="Directory"
+                                      HelperText="Relative to the workspace, or an absolute installed directory."
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="saving" />
+                        <MudTextField @bind-Value="patterns[i]" Immediate="true" Label="Patterns (one per line)" Lines="3"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="saving" />
+                    </MudStack>
+                </MudPaper>
+            }
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" Disabled="saving" OnClick="AddSource">Add file source</MudButton>
+        </AppSection>
+        @if (editError is not null)
         {
-            <MudCheckBox T="bool" Value="@model.PluginIds.Contains(plugin.Id)"
-                         ValueChanged="@((bool value) => SelectPlugin(plugin.Id, value))"
-                         Label="@($"{plugin.DisplayName ?? plugin.Name} {plugin.Version}{(plugin.Enabled ? "" : " (disabled)")}")" />
+            <MudAlert Severity="Severity.Error">@editError</MudAlert>
         }
-        </MudStack>
+    </MudStack>
 </AppEditDialog>
+
+<MudDialog @bind-Visible="assigning" Options="dialogOptions">
+    <TitleContent><MudText Typo="Typo.h6">Assign @(assignmentProfile?.Name ?? "skills profile")</MudText></TitleContent>
+    <DialogContent>
+        @if (assignmentProfile is { } profile)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">Choose an agent to edit its skills profile. Save the agent to apply changes to new sessions.</MudText>
+            @if (agentsUnavailable)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Warning">Agent assignments could not be loaded. <MudLink Href="/agent-templates">Open agent templates</MudLink>.</MudText>
+            }
+            else if (agents.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">No saved agents yet. <MudLink Href="/agent-templates">Create an agent</MudLink>.</MudText>
+            }
+            else
+            {
+                <MudStack Spacing="1">
+                    @foreach (var agent in agents.OrderBy(a => a.SkillsProviderProfileId == profile.Id ? 0 : 1).ThenBy(a => a.AgentName, StringComparer.OrdinalIgnoreCase))
+                    {
+                        var assigned = agent.SkillsProviderProfileId == profile.Id;
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                <MudStack Spacing="0" Class="flex-grow-1">
+                                    <MudText Typo="Typo.body2">@agent.AgentName</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@CurrentProfileName(agent)</MudText>
+                                </MudStack>
+                                <MudButton Href="@AgentEditUrl(agent, profile.Id)" Size="Size.Small" Variant="Variant.Text" Color="Color.Primary">
+                                    @(assigned ? "Edit agent" : agent.SkillsProviderProfileId.HasValue ? "Replace profile" : "Assign profile")
+                                </MudButton>
+                            </MudStack>
+                    }
+                </MudStack>
+            }
+        }
+    </DialogContent>
+    <DialogActions><MudButton Size="Size.Small" OnClick="CloseAssignments">Close</MudButton></DialogActions>
+</MudDialog>
+
+<AppDeleteDialog @bind-Visible="deleting" Title="Delete skills profile" OnConfirm="DeleteConfirmed"
+                 Message="@DeleteMessage" />
+
 @code {
+    [SupplyParameterFromQuery(Name = "plugin")] public Guid? RequestedPluginId { get; set; }
+    private readonly DialogOptions dialogOptions = new()
+    {
+        CloseButton = true, CloseOnEscapeKey = true, FullWidth = true, MaxWidth = MaxWidth.Medium
+    };
     private bool loading = true;
-    private string? loadError; List<AgentSkillsProfile> profiles=[]; List<LocalMarkdownPluginInspection> availablePlugins=[]; AgentSkillsProfile model=new(); List<string> patterns=[]; bool editing; protected override async Task OnInitializedAsync() => await Load();
-    async Task Load() { loading = true; loadError = null; try { profiles=(await Service.GetAllAsync()).OrderBy(x=>x.Name).ToList(); availablePlugins=(await PluginService.GetAllAsync()).Select(PluginService.Inspect).OrderBy(x=>x.Name).ToList(); } catch (Exception ex) { loadError = $"Failed to load skills provider profiles: {ex.Message}"; } finally { loading = false; } }
-     void Create(){model=new(){Id=Guid.Empty};patterns=[];editing=true;} void Edit(AgentSkillsProfile value){model=new(){Id=value.Id,Name=value.Name,IncludeClaudeSkills=value.IncludeClaudeSkills,CreatedAt=value.CreatedAt,UpdatedAt=value.UpdatedAt,FileSources=value.FileSources.Select(x=>new SkillFileSource{Directory=x.Directory,Patterns=x.Patterns.ToList()}).ToList(),PluginIds=(value.PluginIds??[]).ToList()};patterns=model.FileSources.Select(x=>string.Join(Environment.NewLine,x.Patterns)).ToList();editing=true;} void SelectPlugin(Guid id,bool enabled){if(enabled){if(!model.PluginIds.Contains(id))model.PluginIds.Add(id);}else model.PluginIds.Remove(id);} void AddSource(){model.FileSources.Add(new SkillFileSource{Patterns=["**/SKILL.md"]});patterns.Add("**/SKILL.md");} void Remove(int i){model.FileSources.RemoveAt(i);patterns.RemoveAt(i);} async Task Save(){try{for(var i=0;i<model.FileSources.Count;i++)model.FileSources[i].Patterns=patterns[i].Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).ToList();if(model.Id==Guid.Empty)await Service.CreateAsync(model);else await Service.UpdateAsync(model);editing=false;await Load();}catch(Exception ex){Snackbar.Add(ex.Message,Severity.Error);}} async Task Delete(Guid id){try{await Service.DeleteAsync(id);await Load();}catch(Exception ex){Snackbar.Add(ex.Message,Severity.Error);}} }
+    private string? loadError;
+    private string search = string.Empty;
+    private bool agentsUnavailable;
+    private List<AgentSkillsProfile> profiles = [];
+    private List<LocalMarkdownPluginInspection> availablePlugins = [];
+    private List<AgentTemplateDefinition> agents = [];
+    private AgentSkillsProfile model = new();
+    private List<string> patterns = [];
+    private bool editing;
+    private bool saving;
+    private string? editError;
+    private bool assigning;
+    private AgentSkillsProfile? assignmentProfile;
+    private bool deleting;
+    private AgentSkillsProfile? deleteTarget;
+
+    private LocalMarkdownPluginInspection? FocusedPlugin => availablePlugins.FirstOrDefault(plugin => plugin.Id == RequestedPluginId);
+    private IEnumerable<AgentSkillsProfile> FilteredProfiles => string.IsNullOrWhiteSpace(search)
+        ? profiles
+        : profiles.Where(profile => profile.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || PluginLabels(profile).Any(label => label.Contains(search, StringComparison.OrdinalIgnoreCase)));
+    private string DeleteMessage => deleteTarget is null ? string.Empty
+        : $"Delete \"{deleteTarget.Name}\"?" + (agentsUnavailable || agents.Any(agent => agent.SkillsProviderProfileId == deleteTarget.Id)
+            ? " Agents using it will have an unavailable skills profile until reconfigured." : "");
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        loading = true;
+        loadError = null;
+        try
+        {
+            profiles = (await Service.GetAllAsync()).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            availablePlugins = (await PluginService.GetAllAsync()).Select(PluginService.Inspect)
+                .OrderBy(PluginName, StringComparer.OrdinalIgnoreCase).ToList();
+            try
+            {
+                agents = (await AgentService.GetAllAsync()).OrderBy(x => x.AgentName, StringComparer.OrdinalIgnoreCase).ToList();
+                agentsUnavailable = false;
+            }
+            catch
+            {
+                agents = [];
+                agentsUnavailable = true;
+            }
+        }
+        catch (Exception ex) { loadError = $"Failed to load skills profiles: {ex.Message}"; }
+        finally { loading = false; }
+    }
+
+    private static string PluginName(LocalMarkdownPluginInspection plugin) =>
+        string.IsNullOrWhiteSpace(plugin.DisplayName)
+            ? string.IsNullOrWhiteSpace(plugin.Name) ? "Unavailable plugin" : plugin.Name
+            : plugin.DisplayName;
+
+    private static string PluginLabel(LocalMarkdownPluginInspection plugin) =>
+        $"{PluginName(plugin)}{(string.IsNullOrWhiteSpace(plugin.Version) ? "" : $" {plugin.Version}")}"
+        + (plugin.Diagnostics.Count > 0 ? " (unavailable)" : !plugin.Enabled ? " (disabled)" : "");
+
+    private static string UnavailablePluginLabel(Guid id) => $"Unavailable plugin ({id.ToString("N")[..8]})";
+
+    private IEnumerable<string> PluginLabels(AgentSkillsProfile profile) =>
+        (profile.PluginIds ?? []).Select(id => availablePlugins.FirstOrDefault(plugin => plugin.Id == id) is { } plugin
+            ? PluginLabel(plugin) : UnavailablePluginLabel(id));
+
+    private string PluginSummary(AgentSkillsProfile profile)
+    {
+        var labels = PluginLabels(profile).ToArray();
+        return labels.Length == 0 ? "None" : string.Join(", ", labels.Take(2)) + (labels.Length > 2 ? $" +{labels.Length - 2}" : "");
+    }
+
+    private static string SourceSummary(AgentSkillsProfile profile)
+    {
+        var sources = profile.FileSources.Count;
+        return profile.IncludeClaudeSkills
+            ? sources == 0 ? "Claude" : $"Claude + {sources} file {(sources == 1 ? "source" : "sources")}"
+            : sources == 0 ? "None" : $"{sources} file {(sources == 1 ? "source" : "sources")}";
+    }
+
+    private string AgentSummary(Guid profileId)
+    {
+        if (agentsUnavailable) return "Unavailable";
+        var count = agents.Count(agent => agent.SkillsProviderProfileId == profileId);
+        return count == 0 ? "Not assigned" : count == 1 ? "1 agent" : $"{count} agents";
+    }
+
+    private string CurrentProfileName(AgentTemplateDefinition agent) => agent.SkillsProviderProfileId is Guid id
+        ? profiles.FirstOrDefault(profile => profile.Id == id)?.Name ?? "Unavailable skills profile"
+        : "No skills profile";
+
+    private static string AgentEditUrl(AgentTemplateDefinition agent, Guid profileId) =>
+        agent.SkillsProviderProfileId == profileId ? $"/agent-templates?edit={agent.Id:D}"
+            : $"/agent-templates?edit={agent.Id:D}&skillsProfile={profileId:D}";
+
+    private void Create()
+    {
+        model = new() { Id = Guid.Empty };
+        if (FocusedPlugin is { } plugin) model.PluginIds.Add(plugin.Id);
+        patterns = [];
+        editError = null;
+        editing = true;
+    }
+
+    private void Edit(AgentSkillsProfile value)
+    {
+        model = new()
+        {
+            Id = value.Id, Name = value.Name, IncludeClaudeSkills = value.IncludeClaudeSkills,
+            CreatedAt = value.CreatedAt, UpdatedAt = value.UpdatedAt,
+            FileSources = value.FileSources.Select(x => new SkillFileSource
+            {
+                Directory = x.Directory, Patterns = x.Patterns.ToList()
+            }).ToList(),
+            PluginIds = (value.PluginIds ?? []).ToList()
+        };
+        patterns = model.FileSources.Select(x => string.Join(Environment.NewLine, x.Patterns)).ToList();
+        editError = null;
+        editing = true;
+    }
+
+    private void IncludeFocusedPlugin(AgentSkillsProfile profile)
+    {
+        if (FocusedPlugin is not { } plugin) return;
+        Edit(profile);
+        SelectPlugin(plugin.Id, true);
+    }
+
+    private void SelectPlugin(Guid id, bool enabled)
+    {
+        if (enabled)
+        {
+            if (!model.PluginIds.Contains(id)) model.PluginIds.Add(id);
+        }
+        else model.PluginIds.Remove(id);
+    }
+
+    private void AddSource()
+    {
+        model.FileSources.Add(new SkillFileSource { Patterns = ["**/SKILL.md"] });
+        patterns.Add("**/SKILL.md");
+    }
+
+    private void MoveSource(int i, int offset)
+    {
+        var target = i + offset;
+        if (target < 0 || target >= model.FileSources.Count) return;
+        (model.FileSources[i], model.FileSources[target]) = (model.FileSources[target], model.FileSources[i]);
+        (patterns[i], patterns[target]) = (patterns[target], patterns[i]);
+    }
+
+    private void Remove(int i)
+    {
+        model.FileSources.RemoveAt(i);
+        patterns.RemoveAt(i);
+    }
+
+    private async Task Save()
+    {
+        if (saving || string.IsNullOrWhiteSpace(model.Name)) return;
+        saving = true;
+        editError = null;
+        try
+        {
+            for (var i = 0; i < model.FileSources.Count; i++)
+                model.FileSources[i].Patterns = patterns[i].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).ToList();
+            if (model.Id == Guid.Empty) await Service.CreateAsync(model);
+            else await Service.UpdateAsync(model);
+            editing = false;
+            await Load();
+        }
+        catch (Exception ex) { editError = ex.Message; }
+        finally { saving = false; }
+    }
+
+    private void OpenAssignments(AgentSkillsProfile profile) { assignmentProfile = profile; assigning = true; }
+    private void CloseAssignments() => assigning = false;
+
+    private void ConfirmDelete(AgentSkillsProfile profile) { deleteTarget = profile; deleting = true; }
+
+    private async Task DeleteConfirmed()
+    {
+        if (deleteTarget is null) return;
+        try
+        {
+            await Service.DeleteAsync(deleteTarget.Id);
+            deleting = false;
+            deleteTarget = null;
+            await Load();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}
