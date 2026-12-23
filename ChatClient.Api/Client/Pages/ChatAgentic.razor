@@ -253,6 +253,9 @@
         }
         <AgenticChatSession @key="session.Id" @ref="chatSessionView"
                             Title="@session.Title"
+                            ParentChatId="session.ParentChatId"
+                            ParentChatTitle="@(session.ParentChatId is Guid parentId ? ChatManager.GetSession(parentId)?.Title ?? "Parent chat" : null)"
+                            OnOpenRelatedChat="OpenRelatedChat"
                             AgentName="@(session.Runtime.Agents.FirstOrDefault()?.AgentName ?? "Active session")"
                             ModelLabel="@GetRuntimeModelLabel(activeSession?.Model)"
                             McpBindings="activeSession?.Overrides.McpServerBindings"
@@ -402,6 +405,14 @@
     protected override async Task LoadUserSettingsAsync()
     {
         userSettings = await UserSettingsService.GetSettingsAsync();
+    }
+
+    private void OpenRelatedChat(Guid id)
+    {
+        if (ChatManager.GetSession(id) is { IsClosing: false } existing)
+            ChatSelection.Select(existing);
+        else
+            NavigationManager.NavigateTo($"/chats?open={id:D}");
     }
 
     private Task BeginNewChat(Guid? parentChatId)

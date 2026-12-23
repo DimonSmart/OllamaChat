@@ -41,6 +41,10 @@
                 @(Call.Status == ToolInvocationStatus.Canceled ? "Canceled" : Call.Error)
             </MudAlert>
         }
+        @if (ToolCallPresentation.GetRelatedChatId(Call) is Guid relatedChatId && OnOpenChat.HasDelegate)
+        {
+            <button type="button" class="chat-related-link" @onclick="() => OnOpenChat.InvokeAsync(relatedChatId)">Open chat</button>
+        }
         <button type="button" class="mcp-call-technical" aria-expanded="@(technicalExpanded ? "true" : "false")" @onclick="() => technicalExpanded = !technicalExpanded">Technical details</button>
         @if (technicalExpanded)
         {
@@ -55,6 +59,7 @@
 
 @code {
     [Parameter, EditorRequired] public ToolInvocationViewState Call { get; set; } = null!;
+    [Parameter] public EventCallback<Guid> OnOpenChat { get; set; }
     private ToolCallPresentation Presentation { get; set; } = null!;
     private ToolInvocationViewState? renderedCall;
     private bool expanded;

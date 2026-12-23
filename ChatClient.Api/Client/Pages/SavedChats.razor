@@ -47,13 +47,18 @@
     else
     {
         <MudList T="string" Dense="true">
-            @foreach (var chat in FilteredChats)
+            @foreach (var row in OpenChatTree.Build(FilteredChats, chat => chat.Id, chat => chat.ParentChatId, new HashSet<Guid>()))
             {
+                var chat = row.Item;
                 <MudListItem T="string" OnClick="@(() => OpenAsync(chat.Id))" Disabled="@IsOpeningChat">
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="w-100">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="w-100" Style="@($"padding-inline-start: {row.Depth * 14}px")">
                         <MudStack Spacing="0">
                             <MudText>@chat.Title</MudText>
                             <MudText Typo="Typo.caption">Agent · @chat.AgentName</MudText>
+                            @if (chat.ParentChatId is Guid parentId && row.Depth == 0)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Child of @(_chats.FirstOrDefault(item => item.Id == parentId)?.Title ?? "a chat not in this list")</MudText>
+                            }
                             @if (_openingChatId == chat.Id)
                             {
                                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
@@ -88,6 +93,8 @@
 <AppDeleteDialog @bind-Visible="_deleting" Title="Delete saved chat" Message="@($"Delete \"{_chatToDelete?.Title}\"?")" OnConfirm="DeleteAsync" />
 
 @code {
+    [SupplyParameterFromQuery(Name = "open")] public Guid? RequestedChatId { get; set; }
+    private Guid? _lastRequestedChatId;
     private List<SavedChatSummary> _chats = [];
     private string _search = string.Empty;
     private bool _loading = true;
@@ -109,6 +116,17 @@
     protected override async Task OnInitializedAsync()
     {
         await ReloadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (RequestedChatId is Guid id && id != _lastRequestedChatId)
+        {
+            _lastRequestedChatId = id;
+            await OpenAsync(id);
+        }
+        else if (RequestedChatId is null)
+            _lastRequestedChatId = null;
     }
 
     private async Task ReloadAsync()
@@ -169,7 +187,7 @@
                 }
             }
 
-            var chat = await SavedChatService.GetAsync(id) ?? throw new InvalidOperationException("Saved chat file is invalid.");
+            var chat = await SavedChatService.GetAsync(id) ?? throw new InvalidOperationException("This chat is not available in saved history.");
             Logger.LogInformation("Saved chat loaded. ChatId={ChatId}, ElapsedMs={ElapsedMs}", id, Stopwatch.GetElapsedTime(openStartedAt).TotalMilliseconds);
             // Show the persisted conversation without waiting for the runtime, but
             // do not select/register the session until all restore checks succeed.

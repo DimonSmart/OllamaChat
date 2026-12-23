@@ -15,6 +15,7 @@
 @inject ILogger<AgenticChatSession> Logger
 
 <SessionInspector Title="@Title" AgentName="@AgentName" ModelLabel="@ModelLabel"
+                  ParentChatTitle="@ParentChatTitle" OnOpenParent="@(() => ParentChatId is Guid id ? OnOpenRelatedChat.InvokeAsync(id) : Task.CompletedTask)"
                   SessionState="SessionState" HasHarnessTrace="HasHarnessTrace"
                   TraceSession="TraceSession" CaptureStore="CaptureStore" McpBindings="McpBindings"
                   RecentInputUsage="@(Messages.LastOrDefault(message => !message.IsStreaming && message.Usage?.InputTokens is not null)?.Usage?.InputTokens?.ToString("N0"))"
@@ -101,9 +102,14 @@
                 <MudXChatBubble Class="@(message.Role == AppChatRole.User ? "chat-user-bubble" : null)">
                     @if (ShouldShowSpeakerLabel(message))
                     {
-                        <MudText Typo="Typo.caption" Class="chat-speaker-label">
-                            @GetSpeakerLabel(message)
-                        </MudText>
+                        @if (GetSourceChatId(message) is Guid originId)
+                        {
+                            <button type="button" class="chat-speaker-label chat-related-link" @onclick="() => OnOpenRelatedChat.InvokeAsync(originId)">@GetSpeakerLabel(message)</button>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption" Class="chat-speaker-label">@GetSpeakerLabel(message)</MudText>
+                        }
                     }
 
                     @if (message.Files.Any())
@@ -176,14 +182,14 @@
                                             <summary>Chat delegation · @group.Length actions · @(group.Count(item => item.Status == ToolInvocationStatus.Succeeded)) completed</summary>
                                             @foreach (var action in group)
                                             {
-                                                <ToolCallDisplay @key="action.CallId" Call="@action" />
+                                                <ToolCallDisplay @key="action.CallId" Call="@action" OnOpenChat="OnOpenRelatedChat" />
                                             }
                                         </details>
                                         index += group.Length;
                                         continue;
                                     }
                                 }
-                                <ToolCallDisplay @key="call.CallId" Call="@call" />
+                                <ToolCallDisplay @key="call.CallId" Call="@call" OnOpenChat="OnOpenRelatedChat" />
                                 index++;
                             }
                         </div>
@@ -333,6 +339,9 @@
 
     private ElementReference messagesContainer;
     [Parameter] public string Title { get; set; } = "Chat";
+    [Parameter] public Guid? ParentChatId { get; set; }
+    [Parameter] public string? ParentChatTitle { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpenRelatedChat { get; set; }
     [Parameter] public string AgentName { get; set; } = "Active session";
     [Parameter] public string ModelLabel { get; set; } = string.Empty;
     [Parameter] public IReadOnlyList<McpServerSessionBinding>? McpBindings { get; set; }
@@ -531,6 +540,10 @@
         message.Role == AppChatRole.User && GetSourceChatLabel(message) is { } source
             ? $"From {source}"
             : GetAssistantLabel(message);
+
+    private static Guid? GetSourceChatId(AppChatMessageViewModel message) =>
+        message.Role == AppChatRole.User && message.AgentId?.StartsWith("chat:", StringComparison.OrdinalIgnoreCase) == true &&
+        Guid.TryParse(message.AgentId[5..], out var id) ? id : null;
 
     private static string? GetSourceChatLabel(AppChatMessageViewModel message) =>
         message.Role == AppChatRole.User &&

@@ -273,3 +273,16 @@ button.mcp-call-summary, button.mcp-call-technical {
 }
 button.mcp-call-summary { width: 100%; }
 button.mcp-call-technical { text-decoration: underline; }
+
+/* Navigation between related chats, used by transcript, tool details and header. */
+button.chat-related-link {
+    display: inline-block;
+    border: 0;
+    background: transparent;
+    color: var(--mud-palette-primary);
+    font-size: 0.75rem;
+    cursor: pointer;
+    text-align: left;
+    text-decoration: underline;
+    padding: 0 0.25rem 0 0;
+}

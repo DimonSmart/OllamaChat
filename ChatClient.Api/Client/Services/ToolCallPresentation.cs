@@ -68,6 +68,14 @@ public sealed record ToolCallPresentation(string Title, string? Summary, string 
         return new(title, Abbreviate(summary, 94), request, response, isChat);
     }
 
+    public static Guid? GetRelatedChatId(ToolInvocationViewState call)
+    {
+        if (!IsChatManagement(call))
+            return null;
+        var id = Read(ExtractPayload(Parse(call.Result)), "chatId") ?? Read(Parse(call.Arguments), "chatId");
+        return Guid.TryParse(id, out var chatId) ? chatId : null;
+    }
+
     public static bool IsChatManagement(ToolInvocationViewState call) =>
         call.ServerName.Contains("Chat Management", StringComparison.OrdinalIgnoreCase);
 

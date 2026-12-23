@@ -11,6 +11,10 @@
         <div class="session-inspector-identity">
             <MudText Typo="Typo.subtitle2">@Title</MudText>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">@AgentName · @ModelLabel @(SessionState?.Mode is { } currentMode ? $"· {currentMode}" : "")</MudText>
+            @if (ParentChatTitle is not null)
+            {
+                <button type="button" class="chat-related-link" @onclick="OnOpenParent">↳ @ParentChatTitle</button>
+            }
         </div>
         <MudIconButton Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" aria-label="Session Inspector"
                        title="Session Inspector" aria-expanded="@open"
@@ -257,6 +261,8 @@
 @code {
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public string Title { get; set; } = "Chat";
+    [Parameter] public string? ParentChatTitle { get; set; }
+    [Parameter] public EventCallback OnOpenParent { get; set; }
     [Parameter] public string AgentName { get; set; } = "Active session";
     [Parameter] public string ModelLabel { get; set; } = string.Empty;
     [Parameter] public AgentSessionStateViewModel? SessionState { get; set; }
