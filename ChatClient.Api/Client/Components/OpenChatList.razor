@@ -4,6 +4,7 @@
 @implements IAsyncDisposable
 @inject ChatManager Manager
 @inject ISavedChatService SavedChats
+@inject ChatClient.Api.Services.Scheduling.ScheduledTaskRuntimeState Scheduling
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
@@ -62,6 +63,10 @@
                         disabled="@(Launching || entry.Status == OpenChatStatus.Closing)" @onclick="() => OnOpenChat.InvokeAsync(entry.Id)">
                     <span class="open-chat-title">@entry.Title</span>
                 </button>
+                @if (Scheduling.NextWakeupForChat(entry.Id) is { } wakeup)
+                {
+                    <MudTooltip Text="@($"Next wakeup: {wakeup.ToLocalTime():g}")"><MudIcon Icon="@Icons.Material.Filled.Schedule" Size="Size.Small" Color="Color.Secondary" aria-label="Scheduled wakeup" /></MudTooltip>
+                }
                 @if (row.Hidden.Waiting + row.Hidden.Errors + row.Hidden.Running > 0)
                 {
                     <span class="open-chat-descendants">

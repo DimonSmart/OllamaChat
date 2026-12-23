@@ -99,7 +99,7 @@
 
     private void OnTimerFired(TimerFiredEvent notification)
     {
-        if (_disposed) return;
+        if (_disposed || notification.ChatDelivery) return;
         _ = ShowTimerNotificationSafeAsync(notification);
     }
 

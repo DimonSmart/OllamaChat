@@ -46,7 +46,7 @@ test('theme switch moved into settings and reserved title fields are hidden', as
 test('scheduled tasks use consistent task terminology and compact list', async ({ page }) => {
   const name = `UX verification task ${Date.now()}`;
   await page.goto(base + '/scheduled-tasks');
-  await expect(page.getByText('Scheduled times trigger notifications. An attached agent runs only when you choose Run Now.')).toBeVisible();
+  await expect(page.getByText('Scheduled times trigger notifications or deliver a message to a saved chat. An attached standalone agent runs only when you choose Run Now.')).toBeVisible();
   const add = page.getByRole('button', { name: 'Add Task', exact: true });
   await expect(add).toBeEnabled({ timeout: 30000 });
   await add.click();

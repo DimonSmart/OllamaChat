@@ -14,6 +14,8 @@
 @inject IAgentTemplateService AgentService
 @inject ISnackbar Snackbar
 @inject ITimerEventPublisher TimerEvents
+@inject ChatWakeupDispatcher ChatWakeups
+@inject ScheduledTaskRuntimeState TimerState
 @inject ILogger<ScheduledTasks> TimerLogger
 
 <AppPage Title="Scheduled Tasks">
@@ -25,7 +27,7 @@
         </Actions>
     </AppCrudToolbar>
     <MudText Typo="Typo.caption" Class="mud-text-secondary">
-        Scheduled times trigger notifications. An attached agent runs only when you choose Run Now.
+        Scheduled times trigger notifications or deliver a message to a saved chat. An attached standalone agent runs only when you choose Run Now.
     </MudText>
 
     @if (!string.IsNullOrWhiteSpace(storageError))
@@ -68,6 +70,10 @@
                         {
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Item.Definition.Description</MudText>
                         }
+                        @if (context.Item.Definition.ChatDelivery is { } destination)
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Chat: @(destination.ChatTitle ?? destination.ChatId.ToString("N")[..8])</MudText>
+                        }
                         @if (context.Item.Definition.AgentExecution is { } execution)
                         {
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Agent: @AgentLabel(execution.AgentId)</MudText>
@@ -89,6 +95,18 @@
                         {
                             <MudTooltip Text="@error"><MudIcon Icon="@Icons.Material.Filled.Info" Size="Size.Small" Color="Color.Error" /></MudTooltip>
                             <MudText Typo="Typo.caption" Color="Color.Error">@error</MudText>
+                        }
+                        @if (context.Item.Definition.ChatDelivery is not null)
+                        {
+                            @if (ChatWakeups.IsPending(context.Item.Definition.Id))
+                            {
+                                <MudText Typo="Typo.caption">Chat delivery pending/running</MudText>
+                            }
+                            else if (context.Item.Definition.ChatRunHistory?.LastOrDefault() is { } last)
+                            {
+                                <MudText Typo="Typo.caption" Color="@(last.Status == "Failed" ? Color.Error : Color.Default)">@last.Status</MudText>
+                                @if (last.Message is not null) { <MudText Typo="Typo.caption" Color="Color.Error">@last.Message</MudText> }
+                            }
                         }
                         @if (ManualRuns.ForTimer(context.Item.Definition.Id) is { } manual)
                         {
@@ -120,9 +138,19 @@
                 <TemplateColumn Title="Actions">
                     <CellTemplate>
                         <div class="app-table-actions">
-                            <MudButton Size="Size.Small" Variant="Variant.Outlined"
-                                       Disabled="@(busy || storageError is not null || ManualRuns.Current is not null || !CanRun(context.Item.Definition))"
-                                       OnClick="@(() => RunNowAsync(context.Item))">Run Now</MudButton>
+                            @if (context.Item.Definition.ChatDelivery is not null)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                                           Disabled="@(busy || !context.Item.Definition.Enabled || ChatWakeups.IsPending(context.Item.Definition.Id))"
+                                           OnClick="@(() => RunChatNow(context.Item))">Run Now</MudButton>
+                                <MudButton Size="Size.Small" OnClick="@(() => ShowChatHistory(context.Item))">History</MudButton>
+                            }
+                            else
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                                           Disabled="@(busy || storageError is not null || ManualRuns.Current is not null || !CanRun(context.Item.Definition))"
+                                           OnClick="@(() => RunNowAsync(context.Item))">Run Now</MudButton>
+                            }
                             @if (ManualRuns.ForTimer(context.Item.Definition.Id) is not null)
                             {
                                 <MudButton Size="Size.Small" OnClick="@(() => OpenRun(context.Item.Definition.Id))">Result</MudButton>
@@ -186,6 +214,13 @@
                         </MudSelect>
                     </MudItem>
                 }
+                else if (editing.Schedule.Type == ScheduleType.Once)
+                {
+                    <MudItem xs="12" sm="9">
+                        <MudTextField T="string" Value="@OnceText" ValueChanged="OnOnceChangedAsync"
+                                      Label="Run at (UTC, ISO 8601)" Margin="Margin.Dense" />
+                    </MudItem>
+                }
                 else if (editing.Schedule.Type != ScheduleType.Cron)
                 {
                     <MudItem xs="6" sm="2">
@@ -244,6 +279,14 @@
                 </MudGrid>
             }
 
+            @if (editing.ChatDelivery is { } target)
+            {
+                <MudText Typo="Typo.subtitle2">Deliver to chat: @(target.ChatTitle ?? target.ChatId.ToString("N")[..8])</MudText>
+                <MudTextField T="string" Value="@target.Prompt" ValueChanged="@((string text) => { editing.ChatDelivery = target with { Prompt = text }; })"
+                              Label="Wakeup message" Margin="Margin.Dense" Lines="3" />
+            }
+            else
+            {
             <MudText Typo="Typo.subtitle2" Class="mt-2">Agent for manual runs (optional)</MudText>
             <AgentHierarchyPicker TItem="AgentTemplateDefinition" Items="agents"
                                    Name="@(agent => agent.AgentName)" Description="@(agent => agent.Summary)"
@@ -278,6 +321,7 @@
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true">The saved workspace directory is unavailable. Repair it in the workspace picker before running.</MudAlert>
                 }
+            }
             }
             <MudText Typo="Typo.subtitle2" Class="mt-2">Next Occurrences</MudText>
             @if (previewBusy)
@@ -346,6 +390,19 @@
     </DialogActions>
 </MudDialog>
 
+<MudDialog @bind-Visible="showChatHistory" Options="editOptions">
+    <TitleContent><MudText Typo="Typo.h6">Chat wakeup history</MudText></TitleContent>
+    <DialogContent>
+        @if (history.Count == 0) { <MudText Typo="Typo.body2">No completed wakeups yet.</MudText> }
+        @foreach (var entry in history.AsEnumerable().Reverse())
+        {
+            <MudText Typo="Typo.body2">@entry.FiredAtUtc.ToLocalTime().ToString("g") · @entry.Status</MudText>
+            @if (entry.Message is not null) { <MudText Typo="Typo.caption">@entry.Message</MudText> }
+        }
+    </DialogContent>
+    <DialogActions><MudButton OnClick="@(() => showChatHistory = false)">Close</MudButton></DialogActions>
+</MudDialog>
+
 <AppDeleteDialog @bind-Visible="showDelete" Title="Delete Task"
                  Message="@($"Delete task \"{deleting?.Definition.Name}\"?")"
                  OnConfirm="DeleteAsync" Options="deleteOptions" />
@@ -358,6 +415,28 @@
     private string agentPrompt = "";
     private Guid? activeRunId;
     private bool showRunDialog;
+    private bool showChatHistory;
+    private List<ScheduledChatRun> history = [];
+    private string OnceText => editing.Schedule.OnceAtUtc?.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss'Z'") ?? "";
+    private Task OnOnceChangedAsync(string value)
+    {
+        editing.Schedule.OnceAtUtc = DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var time) ? time.ToUniversalTime() : null;
+        return RefreshPreviewAsync();
+    }
+    private void ShowChatHistory(ScheduledTaskView timer)
+    {
+        history = timer.Definition.ChatRunHistory ?? [];
+        showChatHistory = true;
+    }
+    private void RunChatNow(ScheduledTaskView timer)
+    {
+        if (TimerState.Get(timer.Definition.Id) is not { } current ||
+            !ChatWakeups.Enqueue(timer.Definition.Id, current.Generation, DateTimeOffset.UtcNow))
+            Snackbar.Add("Chat wakeup is unavailable or already pending.", Severity.Warning);
+    }
+    private void OnChatWakeupChanged() { if (!_disposed) _ = RefreshOnEventSafeAsync(); }
+
 
     private static bool CanRun(ScheduledTaskDefinition definition)
     {
@@ -495,6 +574,7 @@
         if (!firstRender || _disposed) return;
         TimerEvents.TimerFired += OnTimerFired;
         ManualRuns.StateChanged += OnManualStateChanged;
+        ChatWakeups.Changed += OnChatWakeupChanged;
         // Close the window between prerender/initial read and interactive subscription.
         await LoadAsync();
     }
@@ -764,6 +844,7 @@
         ScheduleType.Weekly => $"{string.Join(", ", s.DaysOfWeek.Select(x => x.ToString()[..3]))} at {s.Hour:00}:{s.Minute:00}",
         ScheduleType.Monthly => $"Days {string.Join(", ", s.DaysOfMonth)} at {s.Hour:00}:{s.Minute:00}",
         ScheduleType.Cron => s.CronExpression,
+        ScheduleType.Once => s.OnceAtUtc is { } at ? $"Once at {at.ToLocalTime():g}" : "Once",
         _ => "Invalid schedule"
     };
 
@@ -783,6 +864,7 @@
         _disposed = true;
         TimerEvents.TimerFired -= OnTimerFired;
         ManualRuns.StateChanged -= OnManualStateChanged;
+        ChatWakeups.Changed -= OnChatWakeupChanged;
         ++previewSequence;
         return ValueTask.CompletedTask;
     }

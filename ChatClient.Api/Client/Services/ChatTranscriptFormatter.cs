@@ -168,6 +168,9 @@ public static class ChatTranscriptFormatter
         if (message.Role == AppChatRole.Assistant)
             return message.AgentName ?? message.AgentId ?? "Assistant";
 
+        if (message.AgentId?.StartsWith("timer:", StringComparison.OrdinalIgnoreCase) == true)
+            return "Scheduler";
+
         if (message.Steering is { } steering)
         {
             var status = steering.Status == SteeringDeliveryStatus.NotDelivered

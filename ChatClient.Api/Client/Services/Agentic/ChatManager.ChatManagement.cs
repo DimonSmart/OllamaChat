@@ -209,7 +209,7 @@ public sealed partial class ChatManager
                 message.Role.ToString(),
                 Truncate(message.Content),
                 message.Role == AppChatRole.User &&
-                message.AgentId?.StartsWith("chat:", StringComparison.OrdinalIgnoreCase) == true
+                (message.AgentId?.StartsWith("chat:", StringComparison.OrdinalIgnoreCase) == true || message.AgentId?.StartsWith("timer:", StringComparison.OrdinalIgnoreCase) == true)
                     ? message.AgentName
                     : message.Role == AppChatRole.Assistant
                         ? message.AgentName
