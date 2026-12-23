@@ -1,15 +1,62 @@
 @page "/plugins"
 @using ChatClient.Application.Services
 @using ChatClient.Domain.Models
+@using ChatClient.Api.Services
+@implements IDisposable
+@inject GitHubPluginInstaller Installer
 @inject ILocalMarkdownPluginService PluginService
 @inject ISnackbar Snackbar
 
 <AppPage Title="Plugins">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
-        <MudTextField @bind-Value="directory" Label="Local plugin directory" Placeholder="/path/to/idd-intent" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-grow-1" />
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Register">Connect plugin</MudButton>
+    <MudStack Spacing="1" Class="mb-3">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudTextField @bind-Value="repository" Immediate="true" Label="GitHub repository or package URL" Placeholder="owner/repository or https://github.com/..." Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-grow-1" Disabled="busy" />
+            <MudTextField @bind-Value="gitRef" Immediate="true" Label="Git ref (optional)" Placeholder="Default branch" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Discover" Disabled="@(busy || string.IsNullOrWhiteSpace(repository))">Find plugins</MudButton>
+        </MudStack>
+        <MudText Typo="Typo.caption">Install Agent Plugins 1.0/1.1 skills from public GitHub repositories. No hooks or MCP servers are executed.</MudText>
+        @if (busy)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        @if (catalog is not null)
+        {
+            <MudPaper Outlined="true" Class="pa-2">
+                <MudStack Row="true" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.subtitle2">@catalog.Repository (@catalog.Ref)</MudText>
+                    <MudSpacer />
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Close plugin search" OnClick="CloseCatalog" Disabled="busy" />
+                </MudStack>
+                @if (catalog.Candidates.Count == 0)
+                {
+                    <MudText>No valid Agent Plugins skills packages found. Verify the Git ref or use a package tree URL.</MudText>
+                }
+                @foreach (var diagnostic in catalog.Diagnostics)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Warning">@diagnostic</MudText>
+                }
+                @foreach (var candidate in catalog.Candidates)
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="py-1">
+                        <MudStack Spacing="0" Class="flex-grow-1">
+                            <MudText Typo="Typo.body2">@(candidate.Plugin.DisplayName ?? candidate.Plugin.Name) @candidate.Plugin.Version</MudText>
+                            <MudText Typo="Typo.caption">@candidate.PackagePath · @candidate.Plugin.Skills.Count skills · @candidate.Plugin.Description</MudText>
+                            @foreach (var warning in candidate.Plugin.Warnings ?? [])
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Warning">@warning</MudText>
+                            }
+                        </MudStack>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="busy" OnClick="@(() => Install(candidate.PackagePath))">Install</MudButton>
+                    </MudStack>
+                }
+            </MudPaper>
+        }
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudTextField @bind-Value="directory" Immediate="true" Label="Existing local plugin folder" Placeholder="/path/to/plugin" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-grow-1" Disabled="busy" />
+            <MudButton Variant="Variant.Outlined" OnClick="Register" Disabled="@(busy || string.IsNullOrWhiteSpace(directory))">Connect folder</MudButton>
+        </MudStack>
+        <MudText Typo="Typo.caption">Connect an existing local folder without copying. Assign enabled plugins in <MudLink Href="/agent-skills-profiles">Skills Provider Profiles</MudLink>. Changes apply to new sessions.</MudText>
     </MudStack>
-    <MudText Typo="Typo.caption" Class="mb-3">Plugins are loaded from their original directories. Removing a registration never deletes plugin files.</MudText>
     @if (loading)
     {
         <AppLoadingState Message="Loading plugins..." />
@@ -24,7 +71,11 @@
         <Columns>
             <TemplateColumn Title="Plugin">
                 <CellTemplate>
-                    <MudText Typo="Typo.body2">@context.Item.Name</MudText>
+                    <MudText Typo="Typo.body2">@(context.Item.DisplayName ?? context.Item.Name)</MudText>
+                    @if (context.Item.Source is { } source)
+                    {
+                        <MudText Typo="Typo.caption">@source.Repository / @source.Ref</MudText>
+                    }
                     <MudText Typo="Typo.caption">@context.Item.Description</MudText>
                     <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Item.Directory</MudText>
                 </CellTemplate>
@@ -38,6 +89,10 @@
             </TemplateColumn>
             <TemplateColumn Title="Diagnostics">
                 <CellTemplate>
+                    @foreach (var message in context.Item.Warnings ?? [])
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning">@message</MudText>
+                    }
                     @foreach (var message in context.Item.Diagnostics)
                     {
                         <MudText Typo="Typo.caption" Color="Color.Error">@message</MudText>
@@ -47,9 +102,15 @@
             <TemplateColumn Title="Actions">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                        <MudSwitch T="bool" Value="@context.Item.Enabled" ValueChanged="@((bool value) => Toggle(context.Item.Id, value))" Label="Enabled" Color="Color.Primary" />
-                        <MudTooltip Text="Remove registration (keep source files)">
-                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" OnClick="@(() => Remove(context.Item.Id))" />
+                        <MudSwitch T="bool" Disabled="busy" Value="@context.Item.Enabled" ValueChanged="@((bool value) => Toggle(context.Item.Id, value))" Label="Enabled" Color="Color.Primary" />
+                        @if (context.Item.Source is not null)
+                        {
+                            <MudTooltip Text="Update from GitHub">
+                                <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" aria-label="Update plugin" Disabled="busy" OnClick="@(() => Update(context.Item.Id))" />
+                            </MudTooltip>
+                        }
+                        <MudTooltip Text="Remove registration (keep files for existing sessions)">
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" Disabled="busy" OnClick="@(() => Remove(context.Item.Id))" />
                         </MudTooltip>
                     </MudStack>
                 </CellTemplate>
@@ -65,6 +126,62 @@
     private bool loading = true;
     private string? loadError;
     private string directory = string.Empty;
+    private string repository = string.Empty;
+    private string gitRef = string.Empty;
+    private GitHubPluginInstaller.Catalog? catalog;
+    private readonly CancellationTokenSource lifetime = new();
+    private bool busy;
+    private bool disposed;
+
+    private async Task Discover()
+    {
+        busy = true;
+        try
+        {
+            CloseCatalog();
+            var downloaded = await Installer.DiscoverAsync(repository, gitRef, lifetime.Token);
+            if (disposed) { downloaded.Dispose(); return; }
+            catalog = downloaded;
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    private async Task Install(string path)
+    {
+        if (catalog is null) return;
+        busy = true;
+        try
+        {
+            var installed = await Installer.InstallAsync(catalog, path, lifetime.Token);
+            Snackbar.Add($"Installed {PluginService.Inspect(installed).Name}. Assign it in Skills Provider Profiles.", Severity.Success);
+            await Load();
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    private async Task Update(Guid id)
+    {
+        busy = true;
+        try { await Installer.UpdateAsync(id, lifetime.Token); await Load(); Snackbar.Add("Plugin is up to date.", Severity.Success); }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    private void CloseCatalog() { catalog?.Dispose(); catalog = null; }
+    public void Dispose()
+    {
+        disposed = true;
+        lifetime.Cancel();
+        // Install copies synchronously before persisting, so no outstanding archive reader remains.
+        CloseCatalog();
+        lifetime.Dispose();
+    }
+
     private List<LocalMarkdownPluginInspection> plugins = [];
 
     protected override async Task OnInitializedAsync() => await Load();

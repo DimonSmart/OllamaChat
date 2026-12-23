@@ -59,6 +59,7 @@ internal static class AgentSkillsDiscovery
                         continue;
                     var plugin = markdownPlugins.Inspect(registration);
                     diagnostics.AddRange(plugin.Diagnostics.Select(x => $"Plugin '{registration.Directory}': {x}"));
+                    diagnostics.AddRange((plugin.Warnings ?? []).Select(x => $"Plugin '{plugin.Name}': {x}"));
                     if (plugin.SkillsDirectory is null || plugin.Diagnostics.Count > 0)
                         continue;
                     if (pluginNames.TryGetValue(plugin.Name, out var previous))
@@ -70,7 +71,7 @@ internal static class AgentSkillsDiscovery
                     sources.Add((new SkillFileSource
                     {
                         Directory = plugin.SkillsDirectory,
-                        Patterns = ["**/SKILL.md"]
+                        Patterns = plugin.Portable ? ["*/SKILL.md"] : ["**/SKILL.md"]
                     }, AgentSkillSourceKind.Plugin, plugin.Id, plugin.Name));
                 }
             }
@@ -110,7 +111,13 @@ internal static class AgentSkillsDiscovery
         foreach (var directory in directories)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var source = new CachingAgentSkillsSource(new AgentFileSkillsSource(directory.Path));
+            // Plugin packages may contain deeply nested template assets. The framework default
+            // depth of two excludes these resources even though installation preserves them.
+            // Keep the native resource reader and do not enable package script execution.
+            var options = directory.Kind == AgentSkillSourceKind.Plugin
+                ? new AgentFileSkillsSourceOptions { SearchDepth = 16, ScriptFilter = _ => false }
+                : null;
+            var source = new CachingAgentSkillsSource(new AgentFileSkillsSource(directory.Path, options: options));
             try
             {
                 // The native source is loaded once here and its framework cache is retained for the session.

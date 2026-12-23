@@ -80,7 +80,7 @@ Attach reusable, file-based **Agent Skills** to saved Harness agents using confi
 
 Microsoft Agent Framework provides progressive, on-demand access to skill instructions and accompanying resources such as `references`, `assets`, and `scripts`. Skills are discovered when a direct-agent session starts, not continuously reloaded. OllamaChat does **not** supply a separate script runner: script execution remains subject to Framework support and existing execution and approval restrictions.
 
-See [Agent Skills](docs/AgentSkills.md) for discovery and source-order details.
+See [Agent Skills](docs/AgentSkills.md) for discovery and source-order details. Install portable Agent Plugins packages from GitHub in the Plugins screen; see [plugin installation](docs/LocalMarkdownPlugins.md).
 
 ### Context, Chats, and Memory
 

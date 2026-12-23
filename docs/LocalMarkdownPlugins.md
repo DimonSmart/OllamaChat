@@ -1,9 +1,40 @@
-# Local Codex Markdown plugins
+# Agent Plugins and local Markdown plugins
 
-OllamaChat registers existing local Codex plugin directories without installing,
-copying, or modifying them. Only Markdown Agent Skills and passive resources are
-supported. Marketplaces, hooks, scripts, IDD routing, and subagent delegation
-are not installed.
+OllamaChat installs portable [Agent Plugins 1.0.0/1.1.0](https://agent-plugins.org/)
+Skills packages from public GitHub repositories. It also connects existing local
+portable or Codex plugin directories without copying them. Only Skills and
+passive resources are supported; hooks and bundled MCP connections are not
+activated, and package scripts are not executed by the installer.
+
+## Install from GitHub
+
+1. Open **Plugins**. Enter a repository (`owner/name` or its HTTPS GitHub URL)
+   and optionally a Git ref, or paste a direct GitHub package tree link.
+2. Select **Find plugins**. The app downloads and validates the repository archive,
+   lists portable packages (root `plugin.json`, schema 1.0.0 or 1.1.0) and their Skills.
+3. Choose **Install** for the package you want, then select it in a Skills Provider
+   Profile and assign that profile to a Saved Agent.
+4. Start a new session. The installed package is loaded by the native Agent
+   Framework Skills provider, not copied into the system prompt. Its resource scan
+   supports nested text templates up to 16 directory levels; package script calls
+   are not exposed.
+
+Example: `https://github.com/DimonSmart/Intent-Driven-Development/tree/marketplace/plugins/agent-plugins/idd-intent`.
+Use the branch `marketplace` if entering the repository root instead. Factory
+can also be installed, but installing its Skills does not add native nested
+agent orchestration, nor enforce IDD-specific invocation/exposure metadata.
+
+The registry stores the source repository, Git ref, package path, and content
+hash. Update a managed plugin explicitly using its refresh action; updates
+retain its ID and current enabled state. Older snapshots remain available to
+active sessions; the installer does not clean them automatically. Removing a
+registration disables it for new sessions without deleting its files. Managed
+packages are stored under `UserData/plugin-packages` (configurable via
+`LocalMarkdownPlugins:PackagesDirectory`). Downloaded files are not executed.
+
+## Connect an existing folder
+
+The legacy Codex Markdown plugin format remains supported:
 
 Expected tree:
 
@@ -19,7 +50,7 @@ The skills directory must remain inside the registered plugin root.
 The extra idd-plugin.json file is ignored. Native Agent Framework Skill
 sources resolve passive references on demand without copying files.
 
-## Setup
+## Setup for a local Codex package
 
 1. In the Intent-Driven-Development checkout, generate the Codex package:
 

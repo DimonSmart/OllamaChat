@@ -129,6 +129,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IFileAccessProviderProfileService, FileAccessProviderProfileService>();
         services.AddSingleton<IAgentSkillsProfileService, AgentSkillsProfileService>();
         services.AddSingleton<ILocalMarkdownPluginService, LocalMarkdownPluginService>();
+        services.AddSingleton<GitHubPluginInstaller>();
         services.AddSingleton<ISandboxProfileService, SandboxProfileService>();
         services.AddSingleton<ICompactionProfileService, CompactionProfileService>();
         services.AddSingleton<IRagProviderProfileService, RagProviderProfileService>();

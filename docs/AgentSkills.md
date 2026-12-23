@@ -24,11 +24,10 @@ Configured workspace sources have precedence in profile order, followed by `.cla
 
 The discovered native source is cached for the lifetime of the conversation/session, so filesystem changes do not alter an active session's skill set. Invalid and duplicate candidates are shown as session diagnostics. OllamaChat does not install a custom skill script runner. Scripts remain native file-backed skill scripts and are not executed outside the existing sandbox and approval model.
 
-## Local Codex Markdown plugins
+## Installed and local plugins
 
-Profiles can also store selected local plugin IDs. Plugins are registered in the
-Plugins screen by pointing at an existing directory with a Codex plugin.json
-manifest. The plugin is inspected at the start of a new session; only enabled
+Profiles can also store selected plugin IDs. Install portable Agent Plugins
+packages from GitHub or connect a local folder using the Plugins screen. The plugin is inspected at the start of a new session; only enabled
 selected registrations contribute Skills. Selected plugin skills are appended
 after existing direct file sources, use the same native AgentFileSkillsSource
 and CachingAgentSkillsSource, and retain passive references unchanged.

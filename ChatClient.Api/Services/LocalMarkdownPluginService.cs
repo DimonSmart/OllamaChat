@@ -7,7 +7,7 @@ using ChatClient.Infrastructure.Repositories;
 
 namespace ChatClient.Api.Services;
 
-/// <summary>Persistent references to local Codex Markdown plugins, not a plugin installer.</summary>
+/// <summary>Persistent registry of local and managed Agent Skills plugins.</summary>
 public sealed class LocalMarkdownPluginService : ILocalMarkdownPluginService
 {
     private readonly JsonFileRepository<List<LocalMarkdownPlugin>> repository;
@@ -48,6 +48,40 @@ public sealed class LocalMarkdownPluginService : ILocalMarkdownPluginService
         finally { writeGate.Release(); }
     }
 
+    public async Task<LocalMarkdownPlugin> RegisterManagedAsync(string directory, ManagedPluginSource source)
+    {
+        var candidate = new LocalMarkdownPlugin { Directory = Path.GetFullPath(directory), Source = source };
+        var inspected = Inspect(candidate);
+        if (!inspected.Portable || inspected.Diagnostics.Count > 0 || inspected.Name != source.Name)
+            throw new InvalidDataException("Managed installation is not a valid matching portable plugin: " +
+                string.Join(" ", inspected.Diagnostics));
+
+        await writeGate.WaitAsync();
+        try
+        {
+            var all = (await repository.ReadAsync() ?? []).ToList();
+            var existing = all.FirstOrDefault(x => x.Source is { } remote &&
+                StringComparer.OrdinalIgnoreCase.Equals(remote.Repository, source.Repository) &&
+                remote.Ref == source.Ref && remote.PackagePath == source.PackagePath);
+            if (existing is not null)
+            {
+                if (existing.Source!.Name != source.Name)
+                    throw new InvalidDataException("Package identity changed. Remove the old registration before installing a different plugin.");
+                if (existing.Source.ContentHash == source.ContentHash && Directory.Exists(existing.Directory))
+                    return existing;
+                // Keep old package files so sessions that already loaded them retain their resources.
+                existing.Directory = candidate.Directory;
+                existing.Source = source;
+                await repository.WriteAsync(all);
+                return existing;
+            }
+            all.Add(candidate);
+            await repository.WriteAsync(all);
+            return candidate;
+        }
+        finally { writeGate.Release(); }
+    }
+
     public async Task SetEnabledAsync(Guid id, bool enabled)
     {
         await writeGate.WaitAsync();
@@ -78,6 +112,9 @@ public sealed class LocalMarkdownPluginService : ILocalMarkdownPluginService
     public LocalMarkdownPluginInspection Inspect(LocalMarkdownPlugin plugin)
     {
         var errors = new List<string>();
+        var warnings = new List<string>();
+        bool portable = false;
+        string? displayName = null;
         var name = string.Empty;
         var version = string.Empty;
         var description = string.Empty;
@@ -89,18 +126,35 @@ public sealed class LocalMarkdownPluginService : ILocalMarkdownPluginService
             var root = Path.GetFullPath(plugin.Directory);
             if (!Directory.Exists(root))
                 throw new DirectoryNotFoundException($"Plugin directory does not exist: {root}");
-            var manifestPath = Path.Combine(root, ".codex-plugin", "plugin.json");
+            portable = File.Exists(Path.Combine(root, "plugin.json"));
+            var manifestPath = portable ? Path.Combine(root, "plugin.json")
+                : Path.Combine(root, ".codex-plugin", "plugin.json");
             if (!File.Exists(manifestPath))
                 throw new FileNotFoundException($"Plugin manifest is missing: {manifestPath}");
 
-            using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
-            var manifest = document.RootElement;
-            if (manifest.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("Plugin manifest must be a JSON object.");
-            name = RequiredString(manifest, "name");
-            version = RequiredString(manifest, "version");
-            description = RequiredString(manifest, "description");
-            var skillsPath = RequiredString(manifest, "skills");
+            string skillsPath;
+            if (portable)
+            {
+                // Refuse links in package content; native skill resource reads must stay within the package.
+                PluginPackageFiles.CheckNoLinks(root);
+                (name, version, description, displayName) = PortablePluginManifest.Read(manifestPath, warnings);
+                skillsPath = "skills";
+                if (File.Exists(Path.Combine(root, "mcp.json")))
+                    warnings.Add("MCP servers in this package are not installed.");
+                if (File.Exists(Path.Combine(root, "hooks.json")))
+                    warnings.Add("Hooks in this package are not executed.");
+            }
+            else
+            {
+                using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
+                var manifest = document.RootElement;
+                if (manifest.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("Plugin manifest must be a JSON object.");
+                name = RequiredString(manifest, "name");
+                version = RequiredString(manifest, "version");
+                description = RequiredString(manifest, "description");
+                skillsPath = RequiredString(manifest, "skills");
+            }
 
             if (Path.IsPathRooted(skillsPath))
                 throw new InvalidDataException("Plugin skills path must be relative to the plugin directory.");
@@ -112,8 +166,12 @@ public sealed class LocalMarkdownPluginService : ILocalMarkdownPluginService
                 throw new DirectoryNotFoundException($"Plugin skills directory does not exist: {resolved}");
 
             skillsDirectory = resolved;
-            skills = Directory.EnumerateFiles(resolved, "SKILL.md", SearchOption.AllDirectories)
-                .Select(path => Path.GetFileName(Path.GetDirectoryName(path))!)
+            skills = (portable
+                    ? Directory.EnumerateDirectories(resolved).Where(d => File.Exists(Path.Combine(d, "SKILL.md")))
+                        .Select(Path.GetFileName)
+                    : Directory.EnumerateFiles(resolved, "SKILL.md", SearchOption.AllDirectories)
+                        .Select(path => Path.GetFileName(Path.GetDirectoryName(path))))
+                .Select(x => x!)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -129,7 +187,7 @@ public sealed class LocalMarkdownPluginService : ILocalMarkdownPluginService
 
         return new LocalMarkdownPluginInspection(
             plugin.Id, plugin.Directory, plugin.Enabled, name, version, description,
-            skillsDirectory, skills, errors);
+            skillsDirectory, skills, errors, portable, displayName, warnings, plugin.Source);
     }
 
     private static string RequiredString(JsonElement element, string property)
