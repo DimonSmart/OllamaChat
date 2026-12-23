@@ -42,7 +42,9 @@ def seed(root):
     (data / "user_settings.json").write_text(json.dumps({
         "defaultModel": {"ServerId": server_id, "ModelName": MODEL},
         "userName": "Developer", "agentName": "Assistant",
-        "voiceInput": {"IsEnabled": False}
+        "voiceInput": {"IsEnabled": False},
+        "savedChats": {"autoSaveEnabled": True, "storageRoot": str(Path(root).resolve() / "Chats")},
+        "workspacesRoot": str(Path(root).resolve() / "Workspaces")
     }), encoding="utf-8")
     # Match the persisted domain contract (nested record fields are PascalCase).
     # Streaming exercises deliberately take longer than the MCP-only fixture timeout.

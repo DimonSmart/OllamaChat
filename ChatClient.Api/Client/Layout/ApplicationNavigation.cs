@@ -23,5 +23,5 @@ internal static class ApplicationNavigation
     }
 
     internal static bool HasLocalNavigation(ActivitySection section) =>
-        section is ActivitySection.Agents or ActivitySection.Knowledge or ActivitySection.Settings;
+        section is ActivitySection.Agents or ActivitySection.Settings;
 }

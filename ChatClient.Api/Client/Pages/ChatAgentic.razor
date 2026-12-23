@@ -51,7 +51,7 @@
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mx-4">
                     @restoreError
                     <MudButton Size="Size.Small" OnClick="@(() => OpenRelatedChat(previewChat!.Id))">Retry resume</MudButton>
-                    <MudButton Size="Size.Small" OnClick="ClearPreview">Back</MudButton>
+                    <MudButton Size="Size.Small" OnClick="BackFromPreviewAsync">Back</MudButton>
                 </MudAlert>
             }
             <div class="saved-chat-restore-transcript chat-messages-container" role="region" aria-label="Saved conversation (read only)" tabindex="0">
@@ -396,7 +396,7 @@
     protected override async Task LoadAgentsAsync()
     {
         llmServers = await LlmServerConfigService.GetAllAsync();
-        if (SelectedSession?.Runtime.HasActiveSession == true)
+        if (SelectedSession?.Runtime.HasActiveSession == true || RequestedChatId is not null)
             return;
 
         await LoadLaunchCatalogAsync();
@@ -515,7 +515,12 @@
         }
         catch (Exception ex)
         {
-            if (previewChat?.Id != id) { ClearPreview(); Snackbar.Add(ex.Message, Severity.Error); }
+            if (previewChat?.Id != id)
+            {
+                ClearPreview();
+                Snackbar.Add(ex.Message, Severity.Error);
+                if (SelectedSession is null && catalogItems.Count == 0) await LoadLaunchCatalogAsync();
+            }
             else restoreError = $"Unable to resume: {ex.Message}";
         }
         finally { openingChatId = null; openStatus = null; }
@@ -528,10 +533,16 @@
         restoreError = null;
     }
 
-    private void OnSavedChatDeleted(Guid id)
-    { if (previewChat?.Id == id) ClearPreview(); }
+    private async Task BackFromPreviewAsync()
+    {
+        ClearPreview();
+        if (SelectedSession is null && catalogItems.Count == 0) await LoadLaunchCatalogAsync();
+    }
 
-    private Task BeginNewChat(Guid? parentChatId)
+    private Task OnSavedChatDeleted(Guid id) =>
+        previewChat?.Id == id ? BackFromPreviewAsync() : Task.CompletedTask;
+
+    private async Task BeginNewChat(Guid? parentChatId)
     {
         ClearPreview();
         launchDraft = new ChatDraft();
@@ -540,7 +551,7 @@
         childModelExplicitlySelected = false;
         UpdateChildModelDefault();
         ChatSelection.Select(null);
-        return Task.CompletedTask;
+        if (SelectedSession is null && catalogItems.Count == 0) await LoadLaunchCatalogAsync();
     }
 
     private Task StartWithMessageAsync((string text, IReadOnlyList<AppChatMessageFile> files) message) => StartChat(message);

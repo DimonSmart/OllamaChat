@@ -7,6 +7,15 @@ const output = path.resolve(process.env.VISUAL_EVIDENCE_DIR || 'visual-evidence'
 const verify = process.env.VISUAL_REVISION !== 'before';
 // Both compared revisions launch interactive agents from the composer.
 const launchButtonName = 'Start empty session';
+const launchControl = page => verify
+  ? page.getByRole('button', { name: 'More launch actions', exact: true })
+  : page.getByRole('button', { name: launchButtonName, exact: true });
+async function startEmpty(page) {
+  const button = launchControl(page);
+  await expect(button).toBeEnabled({ timeout: 30000 });
+  await button.click();
+  if (verify) await page.getByRole('menuitem', { name: launchButtonName, exact: true }).click();
+}
 const sizes = [[1920,1080], [1280,800], [768,1024], [390,844]];
 const modelName = 'visual-model-with-a-long-technical-name-for-responsive-layout:latest';
 test.use({ actionTimeout: 15000, navigationTimeout: 20000, colorScheme: 'dark' });
@@ -31,7 +40,7 @@ async function dismissMobileChats(page) {
 }
 async function closeAllChats(page) {
   await showOpenChats(page);
-  const rows = page.locator('.open-chat-list .open-chat-row');
+  const rows = page.locator(verify ? '.open-chat-list .open-chat-live' : '.open-chat-list .open-chat-row');
   const confirmClose = async dialog => {
     if (dialog.type() === 'confirm' && dialog.message().startsWith('Close this chat and stop its current work?')) {
       await dialog.accept();
@@ -160,7 +169,7 @@ async function checkPicker(page, theme, w, h, save) {
   await first.getByRole('button', { name: 'Tools for Demo MCP 01' }).click();
   await expect(first.locator('.mcp-tool-row')).toHaveCount(50);
   await first.locator('.mcp-tool-row .mud-checkbox').first().click();
-  await expect(first.locator('.mcp-bindings-picker__state')).toHaveText('49 selected');
+  await expect(first.locator('.mcp-bindings-picker__state')).toHaveText(verify ? '49 selected' : '49/50 explicit');
   await save('mcp-expanded');
   const search = panel(page).getByRole('textbox', { name: 'Search servers and tools' });
   await search.fill('A very long MCP');
@@ -200,13 +209,13 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
     if (verify) expect.soft(errors).toEqual([]);
   });
 
-  screen('chat-launch', '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), async (p, save) => {
+  screen('chat-launch', '/chat', p => launchControl(p), async (p, save) => {
     const picker = p.getByRole('button', { name: 'Select server and model' });
     await picker.click();
     await expect(p.locator('.server-model-picker__compact-popover:visible')).toBeVisible();
     await save('model-picker');
     await selectFixtureModel(p);
-    const start = p.getByRole('button', { name: launchButtonName, exact: true });
+    const start = launchControl(p);
     await expect(start).toBeEnabled();
     await save('chat-launch-ready');
     const composer = p.locator('.chat-composer textarea');
@@ -292,8 +301,8 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
   screen('application-settings', '/app-settings', p => p.getByRole('button', { name: 'Save application settings' }));
   screen('vector-search', '/vector-search', p => p.getByRole('button', { name: 'Search', exact: true }));
   screen('todo-profiles', '/todo-provider-profiles', p => p.getByRole('button', { name: 'Add Todo Profile' }));
-  screen('skills-profiles', '/agent-skills-profiles', p => p.getByRole('button', { name: 'Add Skills Profile' }));
-  screen('saved-chats', '/chats', p => p.getByPlaceholder('Search chats'));
+  screen('skills-profiles', '/agent-skills-profiles', p => p.getByRole('button', { name: verify ? 'Add profile' : 'Add Skills Profile' }));
+  screen('saved-chats', '/chats', p => verify ? p.locator('.multi-chat-layout[data-layout-ready="true"]') : p.getByPlaceholder('Search chats'), async (p, save) => { if (verify) { await showOpenChats(p); await save('unified-saved-chats'); } });
 
 }
 
@@ -346,10 +355,10 @@ if (verify) {
   }
 
   async function startWorkspace(page) {
-    const start = page.getByRole('button', { name: launchButtonName, exact: true });
+    const start = launchControl(page);
     await selectFixtureModel(page);
     await expect(start).toBeEnabled({ timeout: 30000 });
-    await start.click();
+    await startEmpty(page);
     await expect(page.locator('.chat-workspace .chat-composer textarea')).toBeVisible({ timeout: 30000 });
   }
 
@@ -363,7 +372,7 @@ if (verify) {
       test.setTimeout(120000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), theme, width, height);
+      await open(page, '/chat', p => launchControl(p), theme, width, height);
       await startWorkspace(page);
       try {
       const scroll = page.locator('.chat-messages-container');
@@ -461,13 +470,13 @@ if (verify) {
       // The first launch already selected the fixture model. Wait for the
       // new launch's validation and use the persisted default, without
       // reopening the picker while the launch form is being mounted.
-      const nextStart = page.getByRole('button', { name: launchButtonName, exact: true });
+      const nextStart = launchControl(page);
       await expect(nextStart).toBeEnabled({ timeout: 30000 });
-      await nextStart.click();
+      await startEmpty(page);
       await expect(composer).toBeVisible({ timeout: 30000 });
       await expect(composer).toHaveValue('');
       await showOpenChats(page);
-      await page.locator('.open-chat-select[aria-current="false"]').first().click();
+      await page.locator('.open-chat-live .open-chat-select[aria-current="false"]').first().click();
       await dismissMobileChats(page);
       await expect(composer).toHaveValue('Draft belonging to first session');
       await assertWorkspace(page);
@@ -496,11 +505,11 @@ async function showLocal(page) {
 }
 for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
   test('navigation evidence ' + theme + ' ' + width + 'x' + height, async ({ page }) => {
-    await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), theme, width, height);
+    await open(page, '/chat', p => launchControl(p), theme, width, height);
     await assertSection(page, 'Chats');
     expect((await activity(page).boundingBox()).width).toBe(48);
-    await expect(activity(page).getByRole('link')).toHaveCount(7);
-    for (const label of ['Chats', 'History', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings'])
+    await expect(activity(page).getByRole('link')).toHaveCount(verify ? 6 : 7);
+    for (const label of (verify ? ['Chats', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings'] : ['Chats', 'History', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings']))
       await expect(activityLink(page, label)).toHaveAttribute('title', label);
     await expect(page.locator('#local-navigation')).toHaveCount(0);
     await capture(page, theme, width, height, 'navigation-default');
@@ -519,8 +528,8 @@ for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
 if (verify) {
   test('activity routes, keyboard, history and local navigation', async ({ page }) => {
     test.setTimeout(180000);
-    await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), 'dark', 1280, 800);
-    for (const [label, route] of [['History','/chats'], ['Workflows','/workflow-definitions'], ['Scheduled Tasks','/scheduled-tasks'],
+    await open(page, '/chat', p => launchControl(p), 'dark', 1280, 800);
+    for (const [label, route] of [['Workflows','/workflow-definitions'], ['Scheduled Tasks','/scheduled-tasks'],
       ['Agents','/agent-templates'], ['Knowledge','/knowledge-stores'], ['Settings','/app-settings']]) {
       await activityLink(page, label).focus();
       await page.keyboard.press('Enter');
@@ -529,11 +538,8 @@ if (verify) {
       await expect(page.getByText('Page not found', { exact: true })).toHaveCount(0);
     }
     for (const [label, routes] of Object.entries({
-      Agents: ['/agent-templates', '/plugins'],
-      Knowledge: ['/knowledge-stores', '/vector-search'],
-      Settings: ['/app-settings', '/llm-servers', '/models', '/mcp-servers', '/mcp-playground', '/todo-provider-profiles',
-        '/agent-mode-provider-profiles', '/file-access-provider-profiles', '/agent-skills-profiles', '/rag-provider-profiles',
-        '/sandbox-profiles', '/compaction-profiles', '/appearance']
+      Agents: ['/agent-templates', '/plugins', '/agent-skills-profiles'],
+      Settings: ['/llm-servers', '/models', '/mcp-servers', '/mcp-playground', '/agent-capabilities', '/app-settings']
     })) {
       await activityLink(page, label).click();
       for (const route of routes) {
@@ -549,18 +555,18 @@ if (verify) {
     await expect.poll(() => surface(page)).not.toBe(beforeTheme);
     await page.goBack();
     await assertSection(page, 'Settings');
-    await expect(localLink(page, '/compaction-profiles')).toHaveAttribute('aria-current', 'page');
+    await expect(localLink(page, '/agent-capabilities')).toHaveAttribute('aria-current', 'page');
     await page.goForward();
-    await expect(localLink(page, '/appearance')).toHaveAttribute('aria-current', 'page');
+    await expect(localLink(page, '/app-settings')).toHaveAttribute('aria-current', 'page');
     for (const route of ['/', '/chat', '/chat-agentic', '/chats']) {
       await page.goto(baseUrl + route);
-      await assertSection(page, route === '/chats' ? 'History' : 'Chats');
+      await assertSection(page, 'Chats');
       await expect(page.locator('#local-navigation')).toHaveCount(0);
     }
   });
 
   test('chat sidebar pointer resize, keyboard resize, persistence and responsive overlay', async ({ page }) => {
-    await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), 'dark', 1280, 800);
+    await open(page, '/chat', p => launchControl(p), 'dark', 1280, 800);
     const sidebar = page.locator('.chat-navigation-panel');
     const toggle = page.getByRole('button', { name: 'Toggle open chats' });
     const handle = page.getByRole('separator', { name: 'Resize open chats' });
@@ -598,14 +604,14 @@ if (verify) {
 
   test('navigation keeps active chat session and draft when switching pages', async ({ page }) => {
     test.setTimeout(120000);
-    await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), 'dark', 1280, 800);
+    await open(page, '/chat', p => launchControl(p), 'dark', 1280, 800);
     await selectFixtureModel(page);
-    await page.getByRole('button', { name: launchButtonName, exact: true }).click();
+    await startEmpty(page);
     const composer = page.locator('.chat-workspace .chat-composer textarea');
     await expect(composer).toBeVisible({ timeout: 30000 });
     try {
       await composer.fill('Draft retained across navigation');
-      const count = await page.locator('.open-chat-row').count();
+      const count = await page.locator('.open-chat-live').count();
       await page.getByRole('button', { name: 'Toggle open chats' }).click();
       await expect(composer).toHaveValue('Draft retained across navigation');
       await activityLink(page, 'Settings').click();
@@ -614,12 +620,12 @@ if (verify) {
       await expect(composer).toBeVisible({ timeout: 30000 });
       await expect(composer).toHaveValue('Draft retained across navigation');
       await showOpenChats(page);
-      await expect(page.locator('.open-chat-row')).toHaveCount(count);
+      await expect(page.locator('.open-chat-live')).toHaveCount(count);
       await composer.fill('workspace streaming fixture');
       await page.getByRole('button', { name: 'Send message', exact: true }).click();
       await expect(page.locator('.chat-messages-container').getByText('Workspace stream part 01', { exact: true })).toBeVisible({ timeout: 30000 });
-      await activityLink(page, 'History').click();
-      await assertSection(page, 'History');
+      await activityLink(page, 'Workflows').click();
+      await assertSection(page, 'Workflows');
       await activityLink(page, 'Chats').click();
       await expect(page.locator('.chat-messages-container').getByText('Workspace stream part 08', { exact: true })).toBeVisible({ timeout: 30000 });
     } finally {
@@ -634,18 +640,18 @@ if (verify) {
     test('compact chat tree context actions ' + theme, async ({ page }) => {
       test.setTimeout(180000);
       const width = 1280, height = 800;
-      await open(page, '/chat', p => p.getByRole('button', { name: launchButtonName, exact: true }), theme, width, height);
+      await open(page, '/chat', p => launchControl(p), theme, width, height);
       const sidebar = page.locator('.open-chat-list');
-      const rows = sidebar.locator('.open-chat-row');
+      const rows = sidebar.locator('.open-chat-live');
       const menu = page.locator('.open-chat-context-menu:visible');
       const findRow = title => rows.filter({ has: page.getByText(title, { exact: true }) });
       const action = (r, name) => r.getByRole('button', { name: 'Actions for ' + name });
       const select = r => r.locator('.open-chat-select');
       const selectedRow = () => rows.filter({ has: page.locator('.open-chat-select[aria-current="true"]') });
       const launch = async () => {
-        const start = page.getByRole('button', { name: launchButtonName, exact: true });
+        const start = launchControl(page);
         await expect(start).toBeEnabled({ timeout: 30000 });
-        await start.click();
+        await startEmpty(page);
         await expect(page.locator('.chat-workspace .chat-composer textarea')).toBeVisible({ timeout: 30000 });
       };
       const rename = async (r, title) => {
