@@ -39,13 +39,16 @@ public sealed class LocalKnowledgeIndexTests
         var servers = new Mock<ILlmServerConfigService>(MockBehavior.Strict);
         servers.Setup(x => x.GetByIdAsync(serverId)).ReturnsAsync(new LlmServerConfig { Id = serverId, ServerType = ServerType.Ollama });
         var ollama = new Mock<IOllamaClientService>(MockBehavior.Strict);
-        ollama.Setup(x => x.GenerateEmbeddingAsync("query", It.IsAny<ServerModel>(), It.IsAny<CancellationToken>())).ReturnsAsync([3f, 4f]);
+        ollama.Setup(x => x.GenerateEmbeddingAsync("query", It.Is<ServerModel>(m => m.ServerId == serverId && m.ModelName == "bge-m3:latest"), It.IsAny<CancellationToken>())).ReturnsAsync([3f, 4f]);
+        ollama.Setup(x => x.GenerateEmbeddingAsync("document", It.Is<ServerModel>(m => m.ServerId == serverId && m.ModelName == "bge-m3:latest"), It.IsAny<CancellationToken>())).ReturnsAsync([4f, 3f]);
         using var embedded = new EmbeddedEmbeddingProvider(allowDownload: false);
         var resolver = new EmbeddingGeneratorResolver(servers.Object, ollama.Object, embedded);
         Assert.Same(embedded, await resolver.ResolveAsync(new KnowledgeStoreIndexConfiguration { Provider = KnowledgeEmbeddingProvider.Embedded }, Ct));
-        var external = await resolver.ResolveAsync(new KnowledgeStoreIndexConfiguration { Provider = KnowledgeEmbeddingProvider.Ollama, ServerId = serverId, Model = "embedding" }, Ct);
+        var external = await resolver.ResolveAsync(new KnowledgeStoreIndexConfiguration { Provider = KnowledgeEmbeddingProvider.Ollama, ServerId = serverId, Model = "bge-m3:latest" }, Ct);
         var vector = await external.EmbedQueryAsync("query", Ct);
         Assert.Equal(new[] { .6f, .8f }, vector.Values);
+        var document = Assert.Single(await external.EmbedBatchAsync(["document"], Ct));
+        Assert.Equal(new[] { .8f, .6f }, document.Values);
         servers.Verify(x => x.GetByIdAsync(serverId), Times.Once);
     }
 
@@ -174,6 +177,67 @@ public sealed class LocalKnowledgeIndexTests
         Assert.True(vector.Results[0].IsTruncated);
     }
 
+    [Fact]
+    public async Task DefaultThresholdIsSelectedPerStoreProviderAndExplicitProfilesOverrideIt()
+    {
+        await using var fixture = new Fixture();
+        var e5 = await fixture.CreateStoreAsync("E5");
+        e5.Configuration.Provider = KnowledgeEmbeddingProvider.Embedded;
+        var ollama = await fixture.CreateStoreAsync("Ollama");
+
+        foreach (var store in new[] { e5, ollama })
+        {
+            store.Documents.Add(new KnowledgeDocument { FileName = "notes.md" });
+            store.Index.IndexedConfiguration = store.Configuration.Clone();
+            store.Index.State = KnowledgeStoreIndexState.Ready;
+        }
+
+        var stores = new Mock<IKnowledgeStoreService>();
+        stores.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([e5, ollama]);
+        var settings = new Mock<IUserSettingsService>(MockBehavior.Strict);
+        settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings());
+        var thresholds = new Dictionary<Guid, double?>();
+        var index = new Mock<IKnowledgeIndex>();
+        index.Setup(x => x.SearchAsync(It.IsAny<KnowledgeVectorSearchRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<KnowledgeVectorSearchRequest, CancellationToken>((request, _) => thresholds[request.Store.Id] = request.MinRelevanceScore)
+            .ReturnsAsync([]);
+        var service = new KnowledgeSearchService(stores.Object, settings.Object, fixture.Resolver, index.Object);
+        var request = new KnowledgeSearchRequest
+        {
+            KnowledgeStoreIds = [e5.Id, ollama.Id],
+            Query = "question",
+            Strategy = RagRetrievalStrategy.Vector,
+            UseApplicationDefaultThreshold = true
+        };
+        await service.SearchAsync(request, Ct);
+        Assert.Equal(.78, thresholds[e5.Id]);
+        Assert.Equal(.70, thresholds[ollama.Id]);
+
+        await service.SearchAsync(request with { UseApplicationDefaultThreshold = false, MinVectorRelevanceScore = .85 }, Ct);
+        Assert.All(thresholds.Values, threshold => Assert.Equal(.85, threshold));
+        await service.SearchAsync(request with { UseApplicationDefaultThreshold = false, MinVectorRelevanceScore = null }, Ct);
+        Assert.All(thresholds.Values, Assert.Null);
+        settings.Verify(x => x.GetSettingsAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AModelChangeWithTheSameDimensionCannotReadTheOldIndex()
+    {
+        await using var fixture = new Fixture();
+        var store = await fixture.CreateStoreAsync("Storage");
+        await fixture.AddAsync(store, "notes.md", "# Backup\nBackup daily.");
+        await fixture.IndexAsync(store);
+        var path = fixture.IndexPath(store);
+        var before = await File.ReadAllBytesAsync(path, Ct);
+        store.Configuration.Model = "another-model";
+        store.Index.IndexedConfiguration = store.Configuration.Clone();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.SearchAsync(store, [1f, 0f], "backup", null));
+        Assert.Equal(before, await File.ReadAllBytesAsync(path, Ct));
+
+        await fixture.IndexAsync(store, force: true);
+        Assert.Single(await fixture.SearchAsync(store, [1f, 0f], "backup", null));
+    }
+
     public static bool ModelCached => Environment.GetEnvironmentVariable("OLLAMA_TEST_EMBEDDED_MODEL_CACHE") is { Length: > 0 };
 
     [Fact(Skip = "Requires an explicitly prepared E5 model.", SkipUnless = nameof(ModelCached))]
@@ -190,6 +254,20 @@ public sealed class LocalKnowledgeIndexTests
         var matches = await fixture.SearchAsync(store, query.Values, "backup", null);
         Assert.Equal("backup.md", matches.OrderByDescending(x => x.Result.Score).First().Result.FileName);
         Assert.Equal(384, store.Configuration.Dimensions);
+
+        var stores = new Mock<IKnowledgeStoreService>();
+        stores.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([store]);
+        var settings = new Mock<IUserSettingsService>();
+        settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings());
+        var search = new KnowledgeSearchService(stores.Object, settings.Object, fixture.Resolver, fixture.Index);
+        var filtered = await search.SearchAsync(new KnowledgeSearchRequest
+        {
+            KnowledgeStoreIds = [store.Id],
+            Query = "Как настроить резервное копирование базы данных?",
+            Strategy = RagRetrievalStrategy.Vector,
+            UseApplicationDefaultThreshold = true
+        }, Ct);
+        Assert.Equal("backup.md", Assert.Single(filtered.Results).FileName);
     }
 
     private sealed class Fixture : IAsyncDisposable

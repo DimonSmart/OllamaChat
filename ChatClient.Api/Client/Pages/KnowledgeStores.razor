@@ -93,10 +93,18 @@
                                 <ServerModelPicker Value="GetEmbeddingSelection()"
                                                    ValueChanged="OnEmbeddingSelectionChanged"
                                                    ShowClearButton="false"
+                                                   ServerTypeFilter="ServerType.Ollama" AllowManualModelName="true"
                                                    UseDefaultsWhenUnset="false" DeferModelDiscovery="true"
                                                    SelectVariant="Variant.Outlined"
                                                    SelectMargin="Margin.Dense"
                                                    FillAvailableWidth="true" />
+                                <EmbeddingModelHint Provider="selected.Configuration.Provider" />
+                            </MudItem>
+                        }
+                        else
+                        {
+                            <MudItem xs="12" md="8">
+                                <EmbeddingModelHint Provider="selected.Configuration.Provider" />
                             </MudItem>
                         }
                         <MudItem xs="6" md="4">
@@ -243,7 +251,10 @@
         await ReloadAsync();
     }
 
-    private ServerModelSelection GetEmbeddingSelection() => selected is null ? new(null, null) : new(selected.Configuration.ServerId, selected.Configuration.Model);
+    private ServerModelSelection GetEmbeddingSelection() => selected is null
+        ? new(null, null)
+        : new(selected.Configuration.ServerId == Guid.Empty ? null : selected.Configuration.ServerId,
+            string.IsNullOrWhiteSpace(selected.Configuration.Model) ? null : selected.Configuration.Model);
 
     private Task OnEmbeddingSelectionChanged(ServerModelSelection selection)
     {

@@ -1,0 +1,16 @@
+@using ChatClient.Domain.Models
+
+<MudText Typo="Typo.caption" Class="mud-text-secondary">
+    @if (Provider == KnowledgeEmbeddingProvider.Embedded)
+    {
+        <span><code>multilingual-e5-small</code> (384 dimensions, CPU). The NuGet package pins this model; no Ollama required.</span>
+    }
+    else
+    {
+        <span>Recommended multilingual model: <code>bge-m3:latest</code>. Other options: <code>qwen3-embedding:0.6b</code> or compact <code>nomic-embed-text:latest</code>. Install with <code>ollama pull &lt;name&gt;</code> on the selected server.</span>
+    }
+</MudText>
+
+@code {
+    [Parameter] public KnowledgeEmbeddingProvider Provider { get; set; }
+}

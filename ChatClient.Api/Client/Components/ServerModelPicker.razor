@@ -62,17 +62,28 @@
                 }
             </MudSelect>
 
-            <MudSelect @key="selectedServerId" T="string" Value="selectedModel" ValueChanged="OnModelChanged" Placeholder="Model"
-                       Variant="@SelectVariant" Disabled="@(Disabled || !selectedServerId.HasValue || loading || loadError != null)" Dense="true" Margin="@SelectMargin" Class="@SelectClass">
-                @if (DeferModelDiscovery && !string.IsNullOrWhiteSpace(selectedModel) && !models.Any(m => m.Name == selectedModel))
-                        {
-                            <MudSelectItem Value="@selectedModel">@selectedModel</MudSelectItem>
-                        }
-                        @foreach (var model in models)
-                {
-                    <MudSelectItem Value="@model.Name">@model.Name</MudSelectItem>
-                }
-            </MudSelect>
+            @if (AllowManualModelName)
+            {
+                <MudAutocomplete @key="selectedServerId" T="string" Value="selectedModel" ValueChanged="OnModelChanged"
+                                 Placeholder="Embedding model" aria-label="Embedding model"
+                                 SearchFunc="SearchModelNamesAsync" CoerceValue="true" CoerceText="false" Strict="false"
+                                 ResetValueOnEmptyText="true" Variant="@SelectVariant" Margin="@SelectMargin"
+                                 Class="@SelectClass" Disabled="@(Disabled || !selectedServerId.HasValue)" />
+            }
+            else
+            {
+                <MudSelect @key="selectedServerId" T="string" Value="selectedModel" ValueChanged="OnModelChanged" Placeholder="Model"
+                           Variant="@SelectVariant" Disabled="@(Disabled || !selectedServerId.HasValue || loading || loadError != null)" Dense="true" Margin="@SelectMargin" Class="@SelectClass">
+                    @if (DeferModelDiscovery && !string.IsNullOrWhiteSpace(selectedModel) && !models.Any(m => m.Name == selectedModel))
+                            {
+                                <MudSelectItem Value="@selectedModel">@selectedModel</MudSelectItem>
+                            }
+                            @foreach (var model in models)
+                    {
+                        <MudSelectItem Value="@model.Name">@model.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            }
         </div>
     }
 
@@ -111,6 +122,8 @@
     [Parameter] public bool ShowClearButton { get; set; } = false;
     [Parameter] public bool UseDefaultsWhenUnset { get; set; } = true;
     [Parameter] public bool DeferModelDiscovery { get; set; }
+    [Parameter] public ServerType? ServerTypeFilter { get; set; }
+    [Parameter] public bool AllowManualModelName { get; set; }
     [Parameter] public Variant SelectVariant { get; set; } = Variant.Filled;
     [Parameter] public Margin SelectMargin { get; set; } = Margin.Dense;
     [Parameter] public bool FillAvailableWidth { get; set; } = true;
@@ -147,7 +160,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        servers = (await LlmServerConfigService.GetAllAsync()).ToList();
+        servers = (await LlmServerConfigService.GetAllAsync())
+            .Where(s => ServerTypeFilter is null || s.ServerType == ServerTypeFilter).ToList();
         if (Value.ServerId is null && string.IsNullOrEmpty(Value.ModelName))
         {
             if (UseDefaultsWhenUnset)
@@ -195,9 +209,13 @@
         await NotifyValueChanged();
     }
 
+    private Task<IEnumerable<string>> SearchModelNamesAsync(string? value, CancellationToken cancellationToken) =>
+        Task.FromResult(models.Select(m => m.Name).Where(name =>
+            string.IsNullOrWhiteSpace(value) || name.Contains(value, StringComparison.OrdinalIgnoreCase)));
+
     private async Task OnModelChanged(string? model)
     {
-        selectedModel = model;
+        selectedModel = AllowManualModelName ? model?.Trim() : model;
         compactPickerOpen = false;
         await NotifyValueChanged();
     }

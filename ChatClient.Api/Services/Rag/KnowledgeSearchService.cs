@@ -27,19 +27,22 @@ public sealed class KnowledgeSearchService(
             throw new ArgumentException("Adjacent chunk count must be between 0 and 3.", nameof(request));
         if (request.MaxRetrievedContextTokens is <= 0)
             throw new ArgumentException("Context token budget must be positive when specified.", nameof(request));
-        var threshold = request.UseApplicationDefaultThreshold
-            ? (await settings.GetSettingsAsync(cancellationToken)).Embedding.RagMinRelevanceScore
-            : request.MinVectorRelevanceScore;
         var selected = (await stores.GetAllAsync(cancellationToken)).Where(IsRetrievable(request.KnowledgeStoreIds))
             .OrderBy(x => x.Id).ToList();
         if (selected.Count == 0 || string.IsNullOrWhiteSpace(request.Query))
             return new RagSearchResponse();
 
+        var defaults = request.UseApplicationDefaultThreshold
+            ? (await settings.GetSettingsAsync(cancellationToken)).Embedding
+            : null;
         var query = request.Query.Trim();
         var candidates = new List<KnowledgeSearchCandidate>();
         foreach (var group in selected.GroupBy(x => ProviderKey(x.Index.IndexedConfiguration!)))
         {
             var profile = group.First().Index.IndexedConfiguration!;
+            var threshold = defaults is null
+                ? request.MinVectorRelevanceScore
+                : defaults.GetDefaultMinRelevanceScore(profile.Provider);
             var provider = await embeddings.ResolveAsync(profile, cancellationToken);
             var embedding = await provider.EmbedQueryAsync(query, cancellationToken);
             foreach (var store in group)
