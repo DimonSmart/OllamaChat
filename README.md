@@ -259,6 +259,8 @@ OllamaChat adds application configuration, UX, persistence, policies, and integr
 - [Publishing](docs/Publishing.md) — Windows packaging, WinGet manifests, and local smoke testing.
 - [Product Intent Index](.idd/intent/INDEX.md) — the current feature specifications and architecture decisions that guide development.
 
+- [Demonstration agents](docs/DemoAgents.md) — the demo catalog, built-in MCP servers, and IDD Factory direction.
+
 ## License
 
 Released under [The Unlicense](LICENSE), dedicating the software to the public domain.

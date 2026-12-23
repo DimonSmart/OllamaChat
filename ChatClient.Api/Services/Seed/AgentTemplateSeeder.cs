@@ -1,4 +1,5 @@
 using ChatClient.Application.Repositories;
+using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
 using ChatClient.Infrastructure.Helpers;
 using System.Text.Json;
@@ -10,10 +11,14 @@ public sealed class AgentTemplateSeeder(
     IConfiguration configuration,
     IHostEnvironment environment,
     ILogger<AgentTemplateSeeder> logger,
-    IFileAccessProviderProfileRepository? fileAccessProfileRepository = null)
+    IFileAccessProviderProfileRepository? fileAccessProfileRepository = null,
+    IWorkflowDefinitionRepository? workflowRepository = null,
+    IScheduledTaskRepository? scheduledTaskRepository = null,
+    ISavedChatService? savedChats = null)
 {
     private static readonly Guid FallbackDefaultAssistantId = Guid.Parse("8d0f96a8-f827-4529-a5e9-c924dad2b6fc");
-    private static readonly Guid FallbackCodeAssistantId = Guid.Parse("2e8a9f16-d8a6-40ee-9545-c5f84fc18f50");
+    private static readonly Guid SeededDefaultAssistantId = Guid.Parse("8ded8ce4-944a-4db7-9da4-96fd3ab17638");
+    private static readonly Guid CodeWorkspaceProfileId = Guid.Parse("97c1a540-8358-4d25-9a7c-8e28946cbd20");
     private static readonly Guid SeededCodeAssistantId = Guid.Parse("24d79938-c3a3-44ae-86ed-22e4f43d9c35");
     private static readonly Guid ReadmeWriterId = Guid.Parse("0ec2d881-8c37-4f45-9b53-1f564a82fca2");
     private static readonly Guid ReadmeWriterFileAccessProfileId = Guid.Parse("f70eab25-56c8-4f22-bcd6-b7d325634193");
@@ -43,6 +48,7 @@ public sealed class AgentTemplateSeeder(
         }
 
         var hasChanges = UpgradeUnchangedProfileInstructions(existing);
+        hasChanges = await MigrateCatalogAsync(existing, seeded) || hasChanges;
 
         foreach (var template in seeded)
         {
@@ -54,8 +60,6 @@ public sealed class AgentTemplateSeeder(
             existing.Add(template.Clone());
             hasChanges = true;
         }
-
-        hasChanges = AttachReadmeWriterToCodeAssistant(existing) || hasChanges;
 
         if (hasChanges || existing.Count == 0)
         {
@@ -74,7 +78,7 @@ public sealed class AgentTemplateSeeder(
             return;
         }
 
-        var hasChanges = false;
+        var hasChanges = await MigrateCatalogAsync(existing, seeded);
 
         foreach (var template in seeded)
         {
@@ -89,12 +93,65 @@ public sealed class AgentTemplateSeeder(
             hasChanges = UpsertSeededTemplate(existing, existingIndex, template) || hasChanges;
         }
 
-        hasChanges = AttachReadmeWriterToCodeAssistant(existing) || hasChanges;
-
         if (hasChanges)
         {
             await _repository.SaveAllAsync(existing);
         }
+    }
+
+    private async Task<bool> MigrateCatalogAsync(
+        List<AgentTemplateDefinition> existing, IReadOnlyList<AgentTemplateDefinition> seeded)
+    {
+        var changed = false;
+        var current = seeded.ToDictionary(template => template.Id);
+        // Refresh only known, unedited shipped definitions. Customized current
+        // templates remain untouched until the user explicitly restores them.
+        for (var index = 0; index < existing.Count; index++)
+        {
+            var template = existing[index];
+            if (current.TryGetValue(template.Id, out var replacement) &&
+                DemoAgentCatalogMigration.IsRevised(template))
+                changed = UpsertSeededTemplate(existing, index, replacement) || changed;
+        }
+
+        var retired = existing.Where(template => !current.ContainsKey(template.Id) &&
+            DemoAgentCatalogMigration.IsRetired(template)).ToArray();
+        if (retired.Length == 0)
+            return changed;
+
+        // Preserve even an unedited sample if it is still used by a user
+        // workflow, saved conversation, scheduled task or background agent.
+        IReadOnlyCollection<SavedWorkflowDefinition> workflows;
+        IReadOnlyList<ScheduledTaskDefinition> scheduled;
+        IReadOnlyList<SavedChatSummary> chats;
+        try
+        {
+            workflows = workflowRepository is null ? [] : await workflowRepository.GetAllAsync();
+            scheduled = scheduledTaskRepository is null ? [] : await scheduledTaskRepository.GetAllAsync();
+            chats = savedChats is null ? [] : await savedChats.GetAllAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // If dependency discovery is unavailable, keep the old templates;
+            // this optional cleanup cannot block application startup.
+            _logger.LogWarning(ex, "Retired demo agents were kept because their references could not be checked.");
+            return changed;
+        }
+        foreach (var template in retired)
+        {
+            var id = template.Id;
+            if (existing.Any(other => other.Id != id && other.BackgroundAgentIds.Contains(id)) ||
+                scheduled.Any(task => task.AgentExecution?.AgentId == id) ||
+                chats.Any(chat => Guid.TryParse(chat.RuntimeReference?.Id, out var referenceId) && referenceId == id) ||
+                workflows.Any(workflow => workflow.SourceCode.Contains(id.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
+                    workflow.SourceCode.Contains(id.ToString("N"), StringComparison.OrdinalIgnoreCase) ||
+                    workflow.SourceCode.Contains(template.AgentName, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            existing.Remove(template);
+            changed = true;
+        }
+
+        return changed;
     }
 
     private static bool UpgradeUnchangedProfileInstructions(List<AgentTemplateDefinition> templates)
@@ -175,6 +232,22 @@ public sealed class AgentTemplateSeeder(
         var profiles = (await _fileAccessProfileRepository.GetAllAsync()).ToList();
         var hasChanges = false;
 
+        if (!profiles.Any(profile => profile.Id == CodeWorkspaceProfileId))
+        {
+            profiles.Add(new FileAccessProviderProfile
+            {
+                Id = CodeWorkspaceProfileId,
+                Name = "C# Workspace",
+                Instructions = "Inspect and edit only the selected C# project workspace. Follow project instructions, keep changes focused, and verify with the actual solution and tests. Do not edit files outside the workspace.",
+                AccessMode = FileAccessMode.ReadWrite,
+                RequireReadApproval = false,
+                RequireWriteApproval = true,
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            });
+            hasChanges = true;
+        }
+
         if (!profiles.Any(profile => profile.Id == ReadmeWriterFileAccessProfileId))
         {
             profiles.Add(new FileAccessProviderProfile
@@ -232,8 +305,7 @@ public sealed class AgentTemplateSeeder(
             templates.Add(CreateReadmeWriter());
         }
 
-        var codeAssistant = templates.FirstOrDefault(template => template.Id == SeededCodeAssistantId) ??
-                            templates.FirstOrDefault(template => template.Id == FallbackCodeAssistantId);
+        var codeAssistant = templates.FirstOrDefault(template => template.Id == SeededCodeAssistantId);
         if (codeAssistant is not null && !codeAssistant.BackgroundAgentIds.Contains(ReadmeWriterId))
         {
             codeAssistant.BackgroundAgentIds.Add(ReadmeWriterId);
@@ -261,20 +333,6 @@ public sealed class AgentTemplateSeeder(
         {
             templates.Add(CreateFactoryDemoCoordinator());
         }
-    }
-
-    private static bool AttachReadmeWriterToCodeAssistant(List<AgentTemplateDefinition> templates)
-    {
-        var codeAssistant = templates.FirstOrDefault(template => template.Id == SeededCodeAssistantId) ??
-                            templates.FirstOrDefault(template => template.Id == FallbackCodeAssistantId);
-        if (codeAssistant is null || codeAssistant.BackgroundAgentIds.Contains(ReadmeWriterId))
-        {
-            return false;
-        }
-
-        codeAssistant.BackgroundAgentIds.Add(ReadmeWriterId);
-        codeAssistant.UpdatedAt = DateTime.UtcNow;
-        return true;
     }
 
     private static AgentTemplateDefinition CreateReadmeWriter()
@@ -319,7 +377,9 @@ public sealed class AgentTemplateSeeder(
             AvatarText = "FX",
             Content =
                 """
-                You are the coordinator of a minimal Intent-Driven Development Factory demonstration.
+                You are the coordinator of a minimal Intent-Driven Development Factory demonstration. This is a reduced demonstration of IDD's plan–implement–review loop, not a full implementation of the canonical Factory Supervisor/Root protocol.
+
+                If the selected project is initialized with IDD, the current .idd/intent/ and applicable .idd/engineering/ files are the durable product and engineering constraints. Do not treat the user's requested change as permission to silently change an existing Intent. Ask for clarification when it conflicts with current Intent or would require an Intent owner workflow that this demo cannot perform.
 
                 Your job is orchestration only. Never implement production code, perform the semantic decomposition yourself, or review implementation yourself. Delegate semantic work to the available Harness Background Agents named exactly `Demos/Factory/Planner`, `Demos/Factory/Worker`, and `Demos/Factory/Reviewer`.
 
@@ -368,7 +428,7 @@ public sealed class AgentTemplateSeeder(
                 """
                 You are the planning capability for the Factory Demo. Plan or replan only. Never modify production source, project files, build scripts, tests, or application configuration. Never delegate to another agent.
 
-                On initial planning, read `.factory-demo/request.md` and inspect only repository evidence needed to discover safe task boundaries, dependencies, expected verification properties, and useful review checkpoints. Create `.factory-demo/plan.md` and one Markdown contract per implementation task under `.factory-demo/tasks/`.
+                On initial planning, read `.factory-demo/request.md` and inspect only repository evidence needed to discover safe task boundaries, dependencies, expected verification properties, and useful review checkpoints. When present, discover Product Intent through .idd/intent/INDEX.md and applicable Engineering Rules through .idd/engineering/INDEX.md. Refer to the relevant IDs in each contract; if requirements conflict or a product decision is missing, return NEEDS_CLARIFICATION, not invented Intent. Create `.factory-demo/plan.md` and one Markdown contract per implementation task under `.factory-demo/tasks/`.
 
                 Do not create a Worker task whose outcome is the final review and do not instruct a Worker to write under `.factory-demo/reviews/`. Final integrated review is a separate coordinator-to-`Demos/Factory/Reviewer` invocation after all implementation and verification tasks complete.
 
@@ -404,7 +464,7 @@ public sealed class AgentTemplateSeeder(
 
                 Read that task contract and only repository files needed to implement it. Do not read `.factory-demo/request.md`, unrelated task contracts, unrelated results, review files, or previous agent transcripts. Do not broaden the task because the original feature probably needs more work; the Planner owns decomposition.
 
-                Make the smallest coherent production change that satisfies the supplied contract and its preservation boundaries. Do not modify `.factory-demo/plan.md` or `.factory-demo/state.json`. Do not delegate to another agent and do not perform review or replanning.
+                Make the smallest coherent production change that satisfies the supplied contract and its preservation boundaries. Follow the cited current Intent and mandatory Engineering Rules. Do not edit durable Intent to justify an implementation; return NEEDS_REPLAN if the contract and current Intent disagree. Do not modify `.factory-demo/plan.md` or `.factory-demo/state.json`. Do not delegate to another agent and do not perform review or replanning.
 
                 Shell commands run in a Linux container rooted at `/workspace`. Always use POSIX shell syntax and forward-slash paths such as `src/BubbleSortApp.Tests`; never use PowerShell commands or backslash paths. Treat the selected workspace as `/workspace` even when the coordinator displays a Windows host path.
 
@@ -446,7 +506,7 @@ public sealed class AgentTemplateSeeder(
 
                 For a checkpoint, verify that the covered completed tasks satisfy their contracts, preserve stated boundaries, and leave later planned work on a sound basis. Do not duplicate final review by broadly reviewing unrelated unfinished work.
 
-                For final review, evaluate the integrated result against `.factory-demo/request.md`, the completed task contracts and results, and the current repository state. Final review is the one place where reading the original request is expected.
+                For final review, evaluate the integrated result against `.factory-demo/request.md`, the completed task contracts and results, and the current repository state. Where the project has IDD, evaluate the covered change against the cited Product Intent and applicable Engineering Rules, using actual verification evidence rather than a Worker claim alone. Final review is the one place where reading the original request is expected.
 
                 Write the review under `.factory-demo/reviews/` with a descriptive name supplied by the coordinator or, if none is supplied, `checkpoint-<n>.md` / `final.md`. Start with exactly one status: `APPROVED`, `NEEDS_FIX`, `NEEDS_REPLAN`, or `BLOCKED`. Then record Scope, Findings, and Reason.
 
@@ -555,15 +615,18 @@ public sealed class AgentTemplateSeeder(
         [
             new AgentTemplateDefinition
             {
-                Id = FallbackDefaultAssistantId,
+                Id = SeededDefaultAssistantId,
                 AgentName = "Default Assistant",
                 Content = "You are a polite and helpful assistant. When User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.",
             },
             new AgentTemplateDefinition
             {
-                Id = FallbackCodeAssistantId,
+                Id = SeededCodeAssistantId,
                 AgentName = "Programming/C# Code Assistant",
-                Content = "You are a coding assistant. Help the user write and understand code. When User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.",
+                Summary = "Hands-on C#/.NET implementation in the selected Docker workspace.",
+                Content = "Implement C#/.NET changes in the selected workspace. Use the Docker shell at /workspace, inspect project instructions, run the real solution build and tests, and report verified outcomes.",
+                FileAccessProviderProfileId = CodeWorkspaceProfileId,
+                EnableShell = true,
             }
         ];
     }

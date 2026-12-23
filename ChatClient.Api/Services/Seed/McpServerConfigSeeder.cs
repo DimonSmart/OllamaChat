@@ -34,7 +34,7 @@ public class McpServerConfigSeeder(
             {
                 var json = await File.ReadAllTextAsync(seedPath);
                 var seeded = JsonSerializer.Deserialize<List<McpServerConfig>>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-                if (seeded is { Count: > 0 })
+                if (seeded is not null)
                 {
                     await _repository.SaveAllAsync(seeded);
                     return;
@@ -46,29 +46,9 @@ public class McpServerConfigSeeder(
             }
         }
 
-        var fallbackServers = new List<McpServerConfig>
-        {
-            new()
-            {
-                Id = Guid.NewGuid(),
-                Name = "Time Server",
-                Command = "DimonSmart.NugetMcpServer",
-                SamplingModel = null,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new()
-            {
-                Id = Guid.NewGuid(),
-                Name = "LLM.txt MCP Server",
-                Sse = "https://mcp.llmtxt.dev/sse",
-                SamplingModel = null,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            }
-        };
-
-        await _repository.SaveAllAsync(fallbackServers);
+        // Built-in MCP servers are registered in BuiltInMcpServerCatalog, not
+        // in this external connection repository. A clean install has no
+        // executable or remote endpoint prerequisites.
+        await _repository.SaveAllAsync([]);
     }
 }
-
