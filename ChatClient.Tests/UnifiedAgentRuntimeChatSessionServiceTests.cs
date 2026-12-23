@@ -399,6 +399,15 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public async Task DirectRuntimeWithoutSelectedToolsDoesNotDiscoverMcp()
+    {
+        var fixture = CreateDirectFixture(supportsFunctionCalling: true);
+        await fixture.Service.StartAsync(fixture.Request, cancellationToken: TestContext.Current.CancellationToken);
+        fixture.ToolCatalog.Verify(catalog => catalog.ListToolsAsync(
+            It.IsAny<McpClientRequestContext?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task SavedChatCheckpoint_RestoresNativeSessionWithoutInvokingTheModel()
     {
         var savedChats = new Mock<ISavedChatService>(MockBehavior.Strict);
@@ -2194,7 +2203,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             }
         };
 
-        return new DirectFixture(service, request, chatClient, resolver);
+        return new DirectFixture(service, request, chatClient, resolver, tools);
     }
 
     private static string CurrentUserText(IReadOnlyList<ChatMessage> messages) =>
@@ -2259,7 +2268,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         UnifiedAgentRuntimeChatSessionService Service,
         ChatEngineSessionStartRequest Request,
         RecordingChatClient ChatClient,
-        Mock<IAgentSessionDefinitionResolver> Resolver);
+        Mock<IAgentSessionDefinitionResolver> Resolver,
+        Mock<IAppToolCatalog> ToolCatalog);
 
 #pragma warning disable MAAI001
     private sealed class FileMemoryHarnessFixture : IAsyncDisposable

@@ -116,6 +116,23 @@ public sealed class BuiltInMcpConnectionTests
     }
 
     [Fact]
+    public async Task ExplicitEmptyOrDisabledBindingsDoNotOpenRegisteredServers()
+    {
+        await using var application = BuiltInMcpTestHost.CreateServices();
+        await using var session = application.CreateAsyncScope();
+        var clients = session.ServiceProvider.GetRequiredService<IMcpClientService>();
+        var token = TestContext.Current.CancellationToken;
+        Assert.Empty(await clients.GetMcpClientsAsync(McpClientRequestContext.Empty, token));
+        Assert.Empty(await clients.GetMcpClientsAsync(new McpClientRequestContext([
+            new McpServerSessionBinding { ServerId = BuiltInTimeServerTools.Descriptor.Id, Enabled = false }
+        ]), token));
+        var selected = await clients.GetMcpClientsAsync(new McpClientRequestContext([
+            new McpServerSessionBinding { ServerId = BuiltInTimeServerTools.Descriptor.Id }
+        ]), token);
+        Assert.Single(selected);
+    }
+
+    [Fact]
     public async Task RemovedMarkdownBindingDoesNotPreventOtherConnections()
     {
         await using var application = BuiltInMcpTestHost.CreateServices();

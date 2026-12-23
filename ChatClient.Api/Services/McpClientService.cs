@@ -34,6 +34,15 @@ public class McpClientService(
         McpClientRequestContext? requestContext = null,
         CancellationToken cancellationToken = default)
     {
+        // Null means unrestricted discovery. An explicit empty request means
+        // no servers, not an implicit grant to open every registered connection.
+        if (requestContext is { HasBindings: false })
+        {
+            if (requestContext.StrictDiscovery)
+                throw new InvalidOperationException("Discovery requires an explicit binding.");
+            return [];
+        }
+
         var mcpServerDescriptors = (await mcpServerConfigService.GetAllAsync())
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();

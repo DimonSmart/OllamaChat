@@ -272,9 +272,18 @@ public sealed class AgenticRuntimeAgentFactory(
             var effectiveMcpBindings = McpServerSessionBindingMerger.Merge(
                 request.Agent.McpServerBindings,
                 request.Configuration.McpServerBindings);
-            var toolRequestContext = BuildToolRequestContext(effectiveMcpBindings);
-            IReadOnlyList<AppToolDescriptor> availableTools = supportsFunctions
-                ? await appToolCatalog.ListToolsAsync(toolRequestContext, cancellationToken)
+            var toolRequestContext = new McpClientRequestContext(effectiveMcpBindings
+                .Where(static binding => binding.SelectAllTools ||
+                    binding.SelectedTools.Any(static name => !string.IsNullOrWhiteSpace(name)))
+                .ToArray());
+            // Old workflows can request qualified tools directly without bindings.
+            // A session with neither selected bindings nor explicit functions must
+            // not discover or start any registered MCP server.
+            var usesExplicitFunctions = effectiveMcpBindings.Count == 0 &&
+                request.Configuration.Functions.Any(static name => !string.IsNullOrWhiteSpace(name));
+            IReadOnlyList<AppToolDescriptor> availableTools = supportsFunctions &&
+                (toolRequestContext.HasBindings || usesExplicitFunctions)
+                ? await appToolCatalog.ListToolsAsync(usesExplicitFunctions ? null : toolRequestContext, cancellationToken)
                 : [];
             var requestedFunctions = ResolveRequestedFunctionNames(
                 request.Configuration,
@@ -1172,14 +1181,6 @@ public sealed class AgenticRuntimeAgentFactory(
         }
 
         return requested.ToList();
-    }
-
-    private static McpClientRequestContext BuildToolRequestContext(
-        IReadOnlyCollection<McpServerSessionBinding> effectiveMcpBindings)
-    {
-        return effectiveMcpBindings.Count == 0
-            ? McpClientRequestContext.Empty
-            : new McpClientRequestContext(effectiveMcpBindings);
     }
 
     internal static AgenticToolInvocationPolicyOptions NormalizeToolPolicy(AgenticToolInvocationPolicyOptions? policy)
