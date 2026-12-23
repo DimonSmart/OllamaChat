@@ -83,7 +83,7 @@
 }
 
 .chat-input-panel {
-    width: min(100%, 48rem);
+    width: min(calc(100% - 1.5rem), 48rem);
     min-width: 0;
     max-height: 65cqh;
     margin-inline: auto;

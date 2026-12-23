@@ -288,3 +288,12 @@ button.chat-related-link {
 }
 button.mcp-call-summary { justify-content: flex-start; }
 button.mcp-call-technical { display: block; margin-bottom: 0.25rem; }
+
+/* Transcript and editor share a centered reading column. Controls remain keyboard accessible. */
+.chat-messages-content { max-width:48rem; margin-inline:auto; }
+.chat-run-details { color:var(--mud-palette-text-secondary); font-size:.75rem; }
+.chat-run-details summary { cursor:pointer; }
+@media (hover:hover) and (pointer:fine) {
+    .mudx-chat .chat-message-action { opacity:0; }
+    .mudx-chat:hover .chat-message-action, .mudx-chat:focus-within .chat-message-action { opacity:1; }
+}

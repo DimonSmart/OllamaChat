@@ -9,7 +9,7 @@
 <div class="session-inspector-shell" @ref="root">
     <div class="chat-current-title session-inspector-heading">
         <div class="session-inspector-identity">
-            <MudText Typo="Typo.subtitle2">@Title</MudText>
+            <MudText Typo="Typo.subtitle2" title="@Title">@Title</MudText>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">@AgentName · @ModelLabel @(SessionState?.Mode is { } currentMode ? $"· {currentMode}" : "")</MudText>
             @if (ParentChatTitle is not null)
             {

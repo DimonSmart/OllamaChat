@@ -210,6 +210,10 @@
                                 Canceled
                             </MudAlert>
                         }
+                        @if (!string.IsNullOrEmpty(message.Statistics) || usage is not null)
+                        {
+                            <details class="chat-run-details">
+                                <summary>Run details</summary>
                         @if (!string.IsNullOrEmpty(message.Statistics))
                         {
                             <div class="mt-1">
@@ -236,6 +240,8 @@
                                     <MudTooltip Text="Run duration"><span>@ChatRunUsageFormatter.FormatDuration(usage.Duration)</span></MudTooltip>
                                 </MudText>
                             </div>
+                        }
+                            </details>
                         }
                     </MudXChatFooter>
                 }

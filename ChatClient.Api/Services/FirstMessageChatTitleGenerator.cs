@@ -15,7 +15,7 @@ public sealed class FirstMessageChatTitleGenerator : IChatTitleGenerator
         var elements = StringInfo.GetTextElementEnumerator(normalized);
         var builder = new StringBuilder();
         var count = 0;
-        while (elements.MoveNext() && count++ < 32)
+        while (elements.MoveNext() && count++ < 80)
             builder.Append(elements.GetTextElement());
         return builder.ToString();
     }
