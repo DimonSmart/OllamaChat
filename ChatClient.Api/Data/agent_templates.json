@@ -3,21 +3,46 @@
     "Id": "8ded8ce4-944a-4db7-9da4-96fd3ab17638",
     "AgentName": "Default Assistant",
     "Summary": "General-purpose assistant with a small persistent User Profile.",
-    "Content": "You are a polite and helpful assistant. At the beginning of each new conversation, call profile_get_all once when available, before answering, and use the stored preferred name, language and other relevant details naturally. Do not query individual profile fields or repeat the full read on every turn. When the user explicitly introduces or corrects their own name, preferred language, birth date, birth year or age, or explicitly asks you to remember, update or delete a profile value, use profile_set if available. Save only the stated durable values, prefer birth date or birth year when supplied, and never infer missing facts. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.",
+    "Content": "You are a polite and helpful assistant. At the beginning of each new conversation, call profile_get_all once when available, before answering, and use the stored preferred name, language and other relevant details naturally. Do not query individual profile fields or repeat the full read on every turn. When the user explicitly introduces or corrects their own name, preferred language, birth date, birth year or age, or explicitly asks you to remember, update or delete a profile value, use profile_set if available. Save only the stated durable values, prefer birth date or birth year when supplied, and never infer missing facts. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.\n\nWhen the user requests scheduled or repeated work, use the Scheduled Tasks tools to deliver an instruction to this chat instead of blocking the current turn. Use Chat Context marks and rewind only when useful; decide whether newer input should be retained, and never assume rewinding undoes external actions or timers.",
     "ShortName": "AI",
     "ModelName": null,
     "LlmId": null,
     "Temperature": null,
     "RepeatPenalty": null,
     "CreatedAt": "2025-04-25T19:44:23.4935728Z",
-    "UpdatedAt": "2025-08-23T08:08:16.4659087Z",
+    "UpdatedAt": "2026-12-23T21:04:00Z",
     "McpServerBindings": [
       {
         "ServerId": "c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3",
         "ServerName": "User Profile",
         "Enabled": true,
         "SelectAllTools": false,
-        "SelectedTools": ["profile_get_all", "profile_set"]
+        "SelectedTools": [
+          "profile_get_all",
+          "profile_set"
+        ]
+      },
+      {
+        "ServerId": "47d229a5-43bc-4f41-9f60-de3093659a19",
+        "ServerName": "Built-in Chat Context MCP Server",
+        "Enabled": true,
+        "SelectAllTools": false,
+        "SelectedTools": [
+          "mark",
+          "list_marks",
+          "rewind"
+        ]
+      },
+      {
+        "ServerId": "da57c2ce-a0e3-48ae-bb47-fbf7adae66ba",
+        "ServerName": "Built-in Scheduled Tasks MCP Server",
+        "Enabled": true,
+        "SelectAllTools": false,
+        "SelectedTools": [
+          "schedule",
+          "list_schedules",
+          "cancel_schedule"
+        ]
       }
     ]
   },

@@ -31,7 +31,8 @@ public sealed class DemoAgentCatalogTests
         var assistant = Assert.Single(fixture.Agents, agent => agent.AgentName == "Default Assistant");
         AssertDefaultProfileBinding(assistant);
         Assert.DoesNotContain(fixture.Agents.Where(agent => agent.Id != assistant.Id)
-            .SelectMany(agent => agent.McpServerBindings), binding => binding.Matches(BuiltInUserProfileMcpServerTools.Descriptor));
+            .SelectMany(agent => agent.McpServerBindings), binding => binding.Matches(BuiltInUserProfileMcpServerTools.Descriptor) ||
+                binding.Matches(BuiltInChatContextMcpServerTools.Descriptor) || binding.Matches(BuiltInScheduledTasksMcpServerTools.Descriptor));
         var code = Assert.Single(fixture.Agents, agent => agent.Id == CodeId);
         Assert.True(code.EnableShell);
         Assert.NotNull(code.FileAccessProviderProfileId);
@@ -99,10 +100,54 @@ public sealed class DemoAgentCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AutonomyUpgradeMigratesOnlyStockPromptAndProfileSelection(bool customized, bool explicitlyDisabled)
+    {
+        var fixture = new Fixture();
+        await fixture.Seeder.SeedAsync();
+        var assistant = Assert.Single(fixture.Agents, agent => agent.AgentName == "Default Assistant");
+        assistant.Content = assistant.Content.Split("\n\n", StringSplitOptions.None)[0];
+        assistant.McpServerBindings.RemoveAll(b => !b.Matches(BuiltInUserProfileMcpServerTools.Descriptor));
+        assistant.ModelName = "my-model";
+        if (customized) assistant.Content += " My own instruction.";
+        if (explicitlyDisabled) assistant.McpServerBindings[0].Enabled = false;
+        var previousContent = assistant.Content;
+        await fixture.Seeder.SeedAsync();
+        var migrated = Assert.Single(fixture.Agents, a => a.Id == assistant.Id);
+        Assert.Equal("my-model", migrated.ModelName);
+        if (customized || explicitlyDisabled)
+        {
+            Assert.Equal(previousContent, migrated.Content);
+            Assert.Single(migrated.McpServerBindings);
+            Assert.Equal(!explicitlyDisabled, migrated.McpServerBindings[0].Enabled);
+        }
+        else
+        {
+            AssertDefaultProfileBinding(migrated);
+            migrated.McpServerBindings.RemoveAll(b => b.Matches(BuiltInChatContextMcpServerTools.Descriptor));
+            var revision = migrated.UpdatedAt;
+            await fixture.Seeder.SeedAsync();
+            var reloaded = Assert.Single(fixture.Agents, a => a.Id == assistant.Id);
+            Assert.Equal(revision, reloaded.UpdatedAt);
+            Assert.DoesNotContain(reloaded.McpServerBindings, b => b.Matches(BuiltInChatContextMcpServerTools.Descriptor));
+        }
+    }
+
     private static void AssertDefaultProfileBinding(AgentTemplateDefinition assistant)
     {
-        var binding = Assert.Single(assistant.McpServerBindings);
-        Assert.True(binding.Matches(BuiltInUserProfileMcpServerTools.Descriptor));
+        var binding = Assert.Single(assistant.McpServerBindings, b => b.Matches(BuiltInUserProfileMcpServerTools.Descriptor));
+        Assert.Equal(3, assistant.McpServerBindings.Count);
+        var context = Assert.Single(assistant.McpServerBindings, b => b.Matches(BuiltInChatContextMcpServerTools.Descriptor));
+        Assert.True(context.Enabled);
+        Assert.False(context.SelectAllTools);
+        Assert.Equal(new[] { "mark", "list_marks", "rewind" }, context.SelectedTools);
+        var schedule = Assert.Single(assistant.McpServerBindings, b => b.Matches(BuiltInScheduledTasksMcpServerTools.Descriptor));
+        Assert.True(schedule.Enabled);
+        Assert.False(schedule.SelectAllTools);
+        Assert.Equal(new[] { "schedule", "list_schedules", "cancel_schedule" }, schedule.SelectedTools);
         Assert.True(binding.Enabled);
         Assert.False(binding.SelectAllTools);
         Assert.Equal(new[] { "profile_get_all", "profile_set" }, binding.SelectedTools);

@@ -29,7 +29,8 @@ public sealed class AgentTemplateSeeder(
     private static readonly Guid FactoryReviewerId = Guid.Parse("9a20d8c1-3c32-4e75-9f00-0d7f5b900104");
     private static readonly Guid FactoryDemoFileAccessProfileId = Guid.Parse("9a20d8c1-3c32-4e75-9f00-0d7f5b900201");
     private const string PreviousDefaultInstructions = "You are a polite and helpful assistant. When User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.";
-    private const string DefaultAssistantInstructions = "You are a polite and helpful assistant. At the beginning of each new conversation, call profile_get_all once when available, before answering, and use the stored preferred name, language and other relevant details naturally. Do not query individual profile fields or repeat the full read on every turn. When the user explicitly introduces or corrects their own name, preferred language, birth date, birth year or age, or explicitly asks you to remember, update or delete a profile value, use profile_set if available. Save only the stated durable values, prefer birth date or birth year when supplied, and never infer missing facts. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.";
+    private const string DefaultProfileInstructions = "You are a polite and helpful assistant. At the beginning of each new conversation, call profile_get_all once when available, before answering, and use the stored preferred name, language and other relevant details naturally. Do not query individual profile fields or repeat the full read on every turn. When the user explicitly introduces or corrects their own name, preferred language, birth date, birth year or age, or explicitly asks you to remember, update or delete a profile value, use profile_set if available. Save only the stated durable values, prefer birth date or birth year when supplied, and never infer missing facts. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.";
+    private const string DefaultAssistantInstructions = DefaultProfileInstructions + "\n\nWhen the user requests scheduled or repeated work, use the Scheduled Tasks tools to deliver an instruction to this chat instead of blocking the current turn. Use Chat Context marks and rewind only when useful; decide whether newer input should be retained, and never assume rewinding undoes external actions or timers.";
     private const string DefaultAssistantSummary = "General-purpose assistant with a small persistent User Profile.";
     private const string ReadmeWriterFileAccessProfileName = "README Writer Workspace";
     private const string FactoryDemoFileAccessProfileName = "Factory Demo Workspace";
@@ -53,6 +54,7 @@ public sealed class AgentTemplateSeeder(
 
         var hasChanges = UpgradeUnchangedProfileInstructions(existing);
         hasChanges = EnableDefaultProfileForUnchangedAssistant(existing) || hasChanges;
+        hasChanges = EnableAutonomyForUnchangedAssistant(existing) || hasChanges;
         hasChanges = await MigrateCatalogAsync(existing, seeded) || hasChanges;
 
         foreach (var template in seeded)
@@ -208,10 +210,42 @@ public sealed class AgentTemplateSeeder(
         assistant.Content = DefaultAssistantInstructions;
         if (assistant.Summary == "General-purpose assistant with optional User Profile preferences.")
             assistant.Summary = DefaultAssistantSummary;
-        assistant.McpServerBindings = [CreateDefaultProfileBinding()];
+        assistant.McpServerBindings = CreateDefaultAssistantBindings();
         assistant.UpdatedAt = DateTime.UtcNow;
         return true;
     }
+
+    private static bool EnableAutonomyForUnchangedAssistant(IEnumerable<AgentTemplateDefinition> templates)
+    {
+        // Only migrate the preceding stock prompt and MCP selection. The new
+        // prompt serves as a one-time migration boundary; later removals persist.
+        var assistant = templates.FirstOrDefault(template => template.Id == SeededDefaultAssistantId);
+        if (assistant is null || assistant.Content != DefaultProfileInstructions ||
+            assistant.McpServerBindings.Count != 1 ||
+            !HaveEquivalentBinding(assistant.McpServerBindings[0], CreateDefaultProfileBinding()))
+            return false;
+
+        assistant.Content = DefaultAssistantInstructions;
+        assistant.McpServerBindings = CreateDefaultAssistantBindings();
+        assistant.UpdatedAt = DateTime.UtcNow;
+        return true;
+    }
+
+    private static List<McpServerSessionBinding> CreateDefaultAssistantBindings() =>
+    [
+        CreateDefaultProfileBinding(),
+        CreateBinding(BuiltInChatContextMcpServerTools.Descriptor, ["mark", "list_marks", "rewind"]),
+        CreateBinding(BuiltInScheduledTasksMcpServerTools.Descriptor, ["schedule", "list_schedules", "cancel_schedule"])
+    ];
+
+    private static McpServerSessionBinding CreateBinding(IBuiltInMcpServerDescriptor descriptor, List<string> tools) => new()
+    {
+        ServerId = descriptor.Id,
+        ServerName = descriptor.Name,
+        Enabled = true,
+        SelectAllTools = false,
+        SelectedTools = tools
+    };
 
     private static McpServerSessionBinding CreateDefaultProfileBinding() => new()
     {
@@ -650,7 +684,7 @@ public sealed class AgentTemplateSeeder(
                 AgentName = "Default Assistant",
                 Summary = DefaultAssistantSummary,
                 Content = DefaultAssistantInstructions,
-                McpServerBindings = [CreateDefaultProfileBinding()],
+                McpServerBindings = CreateDefaultAssistantBindings(),
             },
             new AgentTemplateDefinition
             {

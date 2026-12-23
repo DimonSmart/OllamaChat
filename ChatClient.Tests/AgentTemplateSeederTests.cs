@@ -265,7 +265,7 @@ public sealed class AgentTemplateSeederTests
             if (customized)
                 Assert.Empty(assistant.McpServerBindings);
             else
-                Assert.Equal(new[] { "profile_get_all", "profile_set" }, Assert.Single(assistant.McpServerBindings).SelectedTools);
+                Assert.Equal(new[] { "profile_get_all", "profile_set" }, Assert.Single(assistant.McpServerBindings, b => b.ServerId == Guid.Parse("c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3")).SelectedTools);
             var updatedAt = code.UpdatedAt;
             await seeder.SeedAsync();
             Assert.Equal(updatedAt, Assert.Single(await repository.GetAllAsync(), a => a.Id == codeId).UpdatedAt);
