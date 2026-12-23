@@ -79,7 +79,7 @@
 
 .open-chat-descendants {
     display: flex;
-    flex: 0 0 48px;
+    flex: 0 0 auto;
     justify-content: flex-end;
     align-items: center;
 }
@@ -106,3 +106,7 @@
 @media (max-width: 959px) {
     .open-chat-list { border-right: 0; border-bottom: 1px solid var(--mud-palette-lines-default); }
 }
+
+.chat-date-group { margin: .65rem .25rem .25rem; font-size: .75rem; font-weight: 600; color: var(--mud-palette-text-secondary); }
+.open-chat-row.open-chat-saved .open-chat-title { color: var(--mud-palette-text-primary); }
+.open-chat-expander-spacer { flex-basis: 12px; }

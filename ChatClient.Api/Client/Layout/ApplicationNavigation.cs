@@ -1,6 +1,6 @@
 namespace ChatClient.Api.Client.Layout;
 
-public enum ActivitySection { Chats, History, Workflows, ScheduledTasks, Agents, Knowledge, Settings, None }
+public enum ActivitySection { Chats, Workflows, ScheduledTasks, Agents, Knowledge, Settings, None }
 
 internal static class ApplicationNavigation
 {
@@ -9,7 +9,6 @@ internal static class ApplicationNavigation
         if (ChatRoutes.IsChat(uri)) return ActivitySection.Chats;
         return uri.AbsolutePath.TrimEnd('/').ToLowerInvariant() switch
         {
-            "/chats" => ActivitySection.History,
             "/workflow-definitions" => ActivitySection.Workflows,
             "/scheduled-tasks" => ActivitySection.ScheduledTasks,
             "/agent-templates" or "/plugins" => ActivitySection.Agents,

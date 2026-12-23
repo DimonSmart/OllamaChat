@@ -1,12 +1,15 @@
 @page "/"
 @page "/chat"
 @page "/chat-agentic"
+@page "/chats"
 @using System.Linq
+@using ChatClient.Api.Client.ViewModels
 @using ChatClient.Api.Client.Components
 @using ChatClient.Api.Client.Models
 @using ChatClient.Api.Client.Services.Agentic
 @using ChatClient.Api.Services
 @inject ILlmServerConfigService LlmServerConfigService
+@inject ISavedChatService SavedChats
 @using ChatClient.Application.Helpers
 @using ChatClient.Application.Services
 @using ChatClient.Application.Services.Agentic
@@ -18,14 +21,49 @@
 
 <PageTitle>Agentic Chat with AI Assistant</PageTitle>
 
-<OllamaCheck SkipCheck="@(ChatManager.GetSessions().Count > 0)">
     <ChatNavigationWorkspace>
         <Sidebar>
-            <OpenChatList Selected="SelectedSession" Launching="isStartingChat" OnNewChatRequested="BeginNewChat" />
+            <OpenChatList SelectedId="@(previewChat?.Id ?? openingChatId ?? SelectedSession?.Id)" OpeningId="openingChatId"
+                          Launching="@(isStartingChat || openingChatId is not null)" OnOpenChat="OpenRelatedChat"
+                          OnSavedChatDeleted="OnSavedChatDeleted" OnNewChatRequested="BeginNewChat" />
         </Sidebar>
         <ChildContent>
-    <MudStack Class="@(chatStarted ? "chat-container chat-container--active" : "chat-container chat-container--launch")">
-    @if (isLoadingInitialData)
+    <MudStack Class="@(chatStarted || previewChat is not null || openingChatId is not null ? "chat-container chat-container--active" : "chat-container chat-container--launch")">
+    @if (openingChatId is not null || previewChat is not null)
+    {
+        <div class="saved-chat-preview">
+            <div class="chat-current-title">
+                <MudText Typo="Typo.subtitle2">@(previewChat?.Title ?? "Opening saved chat…")</MudText>
+                @if (previewChat is not null)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@previewChat.Launch.AgentName · Saved conversation</MudText>
+                }
+            </div>
+            @if (openingChatId is not null)
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" role="status" Class="px-4">
+                    <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+                    <MudText Typo="Typo.caption">@openStatus</MudText>
+                </MudStack>
+            }
+            else if (restoreError is not null)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mx-4">
+                    @restoreError
+                    <MudButton Size="Size.Small" OnClick="@(() => OpenRelatedChat(previewChat!.Id))">Retry resume</MudButton>
+                    <MudButton Size="Size.Small" OnClick="ClearPreview">Back</MudButton>
+                </MudAlert>
+            }
+            <div class="saved-chat-restore-transcript chat-messages-container" role="region" aria-label="Saved conversation (read only)" tabindex="0">
+                @foreach (var message in previewMessages)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@(message.AgentName ?? message.Role.ToString())</MudText>
+                    <div class="app-markdown mb-3">@((MarkupString)message.HtmlContent)</div>
+                }
+            </div>
+        </div>
+    }
+    else if (isLoadingInitialData)
     {
         <MudOverlay Visible="true" DarkBackground="true" Absolute="true">
             <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
@@ -200,6 +238,8 @@
                         {
                             <MudAlert Severity="Severity.Error" Dense="true" Variant="Variant.Outlined">
                                 @string.Join(" ", launchValidation.Problems.Select(problem => problem.Message))
+                                @if (selectedDefinition?.ModelRequirement != AgentModelRequirement.None)
+                                { <MudLink Href="/llm-servers" Typo="Typo.body2">Configure LLM servers</MudLink> }
                             </MudAlert>
                         }
                         @if (isValidatingLaunch)
@@ -284,10 +324,16 @@
     </MudStack>
         </ChildContent>
     </ChatNavigationWorkspace>
-</OllamaCheck>
 
 @code {
     private const string DefaultAgentName = "Default Assistant";
+    [SupplyParameterFromQuery(Name = "open")] public Guid? RequestedChatId { get; set; }
+    private Guid? lastRequestedChatId;
+    private Guid? openingChatId;
+    private SavedChatDocument? previewChat;
+    private IReadOnlyList<AppChatMessageViewModel> previewMessages = [];
+    private string? openStatus, restoreError;
+
 
     private List<AgentDefinitionDescriptor> catalogItems = new();
     private AgentDefinitionDescriptor? selectedDefinition { get; set; }
@@ -394,6 +440,13 @@
 
     protected override async Task OnParametersSetCoreAsync()
     {
+        if (RequestedChatId is Guid id && id != lastRequestedChatId)
+        {
+            lastRequestedChatId = id;
+            await OpenRelatedChat(id);
+            return;
+        }
+        if (RequestedChatId is null) lastRequestedChatId = null;
         if (SameSelection(previousUiModelSelection, UiModelSelection))
             return;
 
@@ -407,16 +460,58 @@
         userSettings = await UserSettingsService.GetSettingsAsync();
     }
 
-    private void OpenRelatedChat(Guid id)
+    private async Task OpenRelatedChat(Guid id)
     {
+        if (openingChatId is not null || isStartingChat) return;
         if (ChatManager.GetSession(id) is { IsClosing: false } existing)
+        {
+            ClearPreview();
             ChatSelection.Select(existing);
-        else
-            NavigationManager.NavigateTo($"/chats?open={id:D}");
+            return;
+        }
+
+        ClearPreview();
+        openingChatId = id;
+        restoreError = null;
+        openStatus = "Loading saved chat…";
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            previewChat = await SavedChats.GetAsync(id) ?? throw new InvalidOperationException("This chat is not available in saved history.");
+            previewMessages = previewChat.Messages.Where(message => message.Role != AppChatRole.System)
+                .Select(AppChatMessageViewModel.CreateFromDomainModel).ToArray();
+            openStatus = "Restoring agent…";
+            await InvokeAsync(StateHasChanged);
+            var progress = new Progress<ChatSessionRestoreProgress>(value =>
+            {
+                openStatus = value.Message;
+                _ = InvokeAsync(StateHasChanged);
+            });
+            var session = await ChatManager.RestoreAsync(previewChat, progress: progress);
+            ChatSelection.Select(session);
+            ClearPreview();
+        }
+        catch (Exception ex)
+        {
+            if (previewChat?.Id != id) { ClearPreview(); Snackbar.Add(ex.Message, Severity.Error); }
+            else restoreError = $"Unable to resume: {ex.Message}";
+        }
+        finally { openingChatId = null; openStatus = null; }
     }
+
+    private void ClearPreview()
+    {
+        previewChat = null;
+        previewMessages = [];
+        restoreError = null;
+    }
+
+    private void OnSavedChatDeleted(Guid id)
+    { if (previewChat?.Id == id) ClearPreview(); }
 
     private Task BeginNewChat(Guid? parentChatId)
     {
+        ClearPreview();
         launchDraft = new ChatDraft();
         pendingParentChatId = parentChatId;
         parentModel = parentChatId is Guid id ? ChatManager.GetSession(id)?.Runtime.ActiveSession?.Model : null;

@@ -17,6 +17,7 @@ public sealed class AgenticChatViewModelService : IAgenticChatViewModelService, 
     private long _sessionStateGeneration;
 
     public IReadOnlyList<AppChatMessageViewModel> Messages { get { lock (_messagesGate) return _messages.ToArray(); } }
+    public DateTime? LastMessageTimeUtc { get { lock (_messagesGate) return _messages.LastOrDefault()?.MsgDateTime.ToUniversalTime(); } }
 
     public event Action<bool>? AnsweringStateChanged;
     public event Action? ChatReset;

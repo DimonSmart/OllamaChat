@@ -163,3 +163,6 @@
 .chat-container--active { max-width:none; }
 .chat-launch-card { width:min(100%,48rem); }
 .session-inspector-body > .chat-workspace { flex:1 1 0; }
+
+.saved-chat-preview { display:flex; flex-direction:column; flex:1 1 0; min-height:0; min-width:0; gap: .5rem; }
+.saved-chat-restore-transcript { flex:1 1 0; width:min(100%,48rem); margin-inline:auto; overflow-y:auto; overflow-wrap:anywhere; }
