@@ -50,7 +50,7 @@ test('connect plugin, select it in a profile, and open explicit unsaved agent as
     await expect(modal(page)).toContainText(dir);
     await expect(modal(page)).toContainText('review');
     await page.screenshot({ path: path.join(output, 'details.png') });
-    await modal(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await modal(page).getByRole('button', { name: 'Close', exact: true }).last().click();
 
     await row.getByText('Assign', { exact: true }).click();
     await expect(page).toHaveURL(/\/agent-skills-profiles\?plugin=/);
