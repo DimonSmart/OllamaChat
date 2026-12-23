@@ -225,7 +225,7 @@ public sealed class HttpAgenticExecutionRuntime(
         return new ChatClientAgentRunOptions(chatOptions);
     }
 
-    private static List<ChatMessage> BuildChatMessages(AgentRunRequest request)
+    internal static List<ChatMessage> BuildChatMessages(AgentRunRequest request)
     {
         List<ChatMessage> result = [];
 
@@ -237,7 +237,16 @@ public sealed class HttpAgenticExecutionRuntime(
                 continue;
             }
 
-            result.Add(new ChatMessage(message.Role.ToAiChatRole(), text));
+            // Keep the portable, text-only provider boundary, but retain native attribution.
+            var role = message.Role == ChatRole.Assistant || message.Role == ChatRole.System
+                ? message.Role : ChatRole.User;
+            result.Add(new ChatMessage(role, text)
+            {
+                AuthorName = message.AuthorName,
+                MessageId = message.MessageId,
+                CreatedAt = message.CreatedAt,
+                AdditionalProperties = message.AdditionalProperties?.Clone()
+            });
         }
 
         if (!result.Any(static message => message.Role == ChatRole.User) &&

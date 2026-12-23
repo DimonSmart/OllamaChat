@@ -102,7 +102,7 @@ public class AgentTemplateBuilderTests
         Assert.Equal(resolvedModel.ModelName, request.Configuration.ModelName);
         Assert.Equal(["mock-web:search"], request.Configuration.Functions);
         Assert.Single(request.Conversation);
-        Assert.Equal(AppChatRole.System, request.Conversation[0].Role);
+        Assert.Equal(ChatRole.System, request.Conversation[0].Role);
         Assert.Equal("Existing conversation", request.Conversation[0].Text);
         Assert.Equal("Scan chapter 1", request.UserMessage);
 
@@ -111,6 +111,26 @@ public class AgentTemplateBuilderTests
         Assert.False(binding.SelectAllTools);
         Assert.Equal(["kb_search"], binding.SelectedTools);
         Assert.Equal(@"C:\docs\book.md", binding.Parameters["sourceFile"]);
+    }
+
+    [Fact]
+    public void ForRun_PreservesNativeConversationAttributionThroughProviderBoundary()
+    {
+        var original = new ChatMessage(ChatRole.Assistant, "  review  ")
+        {
+            AuthorName = "Reviewer A", MessageId = "review-1",
+            AdditionalProperties = new() { ["executorId"] = "reviewer-a" }
+        };
+        var request = AgentTemplateBuilder.New("Writer", "writer").Build().ForRun()
+            .UsingModel(new ServerModel(Guid.NewGuid(), "model"))
+            .WithConversation([original]).Build();
+        var actual = Assert.Single(ChatClient.Api.Client.Services.Agentic.HttpAgenticExecutionRuntime.BuildChatMessages(request));
+        Assert.Equal("review", actual.Text);
+        Assert.Equal("Reviewer A", actual.AuthorName);
+        Assert.Equal("review-1", actual.MessageId);
+        Assert.Equal("reviewer-a", actual.AdditionalProperties!["executorId"]);
+        Assert.NotSame(original, actual);
+        Assert.Equal("  review  ", original.Text);
     }
 
     [Fact]

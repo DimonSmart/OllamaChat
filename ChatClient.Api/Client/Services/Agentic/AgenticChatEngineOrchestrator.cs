@@ -14,7 +14,7 @@ public sealed class AgenticChatEngineOrchestrator(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var conversation = ToChatMessages(request.Messages);
+        var conversation = request.Messages.Where(static message => !string.IsNullOrWhiteSpace(message.Text)).ToList();
         if (conversation.Count == 0 || conversation[^1].Role != ChatRole.User)
         {
             conversation.Add(new ChatMessage(ChatRole.User, BuildUserMessage(request.UserMessage, request.Files)));
@@ -35,12 +35,6 @@ public sealed class AgenticChatEngineOrchestrator(
             yield return chunk;
         }
     }
-
-    private static List<ChatMessage> ToChatMessages(IEnumerable<IAppChatMessage> messages) =>
-        messages
-            .Where(static message => !message.IsStreaming && !string.IsNullOrWhiteSpace(message.Content))
-            .Select(static message => new ChatMessage(message.Role.ToAiChatRole(), message.Content))
-            .ToList();
 
     private static string BuildUserMessage(string text, IReadOnlyList<AppChatMessageFile>? files)
     {

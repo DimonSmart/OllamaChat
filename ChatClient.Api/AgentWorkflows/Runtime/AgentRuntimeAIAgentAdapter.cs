@@ -62,8 +62,8 @@ public sealed class AgentRuntimeAIAgentAdapter(
         {
             InvocationKind = AgentRuntimeInvocationKind.WorkflowParticipant,
             Messages = messages
-                .Select(ToInputMessage)
-                .Where(static message => !string.IsNullOrWhiteSpace(message.Content))
+                .Where(static message => !string.IsNullOrWhiteSpace(message.Text))
+                .Select(static message => message.Clone())
                 .ToList()
         };
 
@@ -188,15 +188,6 @@ public sealed class AgentRuntimeAIAgentAdapter(
             Source = participant.Source
         };
     }
-
-    private static AgentInputMessage ToInputMessage(ChatMessage message) =>
-        new(
-            message.Role == ChatRole.System
-                ? AgentMessageRole.System
-                : message.Role == ChatRole.Assistant
-                    ? AgentMessageRole.Assistant
-                    : AgentMessageRole.User,
-            message.Text ?? string.Empty);
 
     private AgentResponseUpdate CreateToolUpdate(
         string messageId,

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Api.AgentWorkflows;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Application.Helpers;
@@ -92,7 +93,7 @@ internal sealed class WorkflowAgentRuntime(
             workflow.Execution.Mode == AgentWorkflowExecutionMode.Autonomous &&
             request.InvocationKind is AgentRuntimeInvocationKind.RunOnStart or
                 AgentRuntimeInvocationKind.WorkflowParticipant;
-        if (!runsWithoutUserMessage && (userMessage is null || string.IsNullOrWhiteSpace(userMessage.Content)))
+        if (!runsWithoutUserMessage && (userMessage is null || string.IsNullOrWhiteSpace(userMessage.Text)))
         {
             yield return new AgentRunFailed(new AgentRunError(
                 "invalid_input",
@@ -140,7 +141,7 @@ internal sealed class WorkflowAgentRuntime(
                 ? null
                 : BuildWorkflowUserMessage(
                     request.Messages.Take(currentUserMessageIndex),
-                    userMessage.Content)
+                    userMessage.Text)
         }, cancellationToken);
 
         await using var enumerator = events.GetAsyncEnumerator(cancellationToken);
@@ -249,11 +250,11 @@ internal sealed class WorkflowAgentRuntime(
         return null;
     }
 
-    private static int FindCurrentUserMessageIndex(IReadOnlyList<AgentInputMessage> messages)
+    private static int FindCurrentUserMessageIndex(IReadOnlyList<ChatMessage> messages)
     {
         for (var index = messages.Count - 1; index >= 0; index--)
         {
-            if (messages[index].Role == AgentMessageRole.User)
+            if (messages[index].Role == ChatRole.User)
             {
                 return index;
             }
@@ -263,12 +264,12 @@ internal sealed class WorkflowAgentRuntime(
     }
 
     private static string BuildWorkflowUserMessage(
-        IEnumerable<AgentInputMessage> previousMessages,
+        IEnumerable<ChatMessage> previousMessages,
         string currentMessage)
     {
         var history = previousMessages
-            .Where(static message => !string.IsNullOrWhiteSpace(message.Content))
-            .Where(static message => message.Role is AgentMessageRole.System or AgentMessageRole.User or AgentMessageRole.Assistant)
+            .Where(static message => !string.IsNullOrWhiteSpace(message.Text))
+            .Where(static message => message.Role == ChatRole.System || message.Role == ChatRole.User || message.Role == ChatRole.Assistant)
             .ToList();
 
         if (history.Count == 0)
@@ -281,13 +282,11 @@ internal sealed class WorkflowAgentRuntime(
         builder.AppendLine();
         foreach (var message in history)
         {
-            var role = message.Role switch
-            {
-                AgentMessageRole.System => "System",
-                AgentMessageRole.Assistant => "Assistant",
-                _ => "User"
-            };
-            builder.AppendLine($"{role}: {message.Content}");
+            var role = message.Role == ChatRole.System ? "System" :
+                message.Role == ChatRole.Assistant ? "Assistant" : "User";
+            if (!string.IsNullOrWhiteSpace(message.AuthorName))
+                role = $"{role} ({message.AuthorName})";
+            builder.AppendLine($"{role}: {message.Text}");
             builder.AppendLine();
         }
 

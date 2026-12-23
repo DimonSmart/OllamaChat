@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Api.AgentWorkflows;
 using ChatClient.Api.AgentWorkflows.GroupChat;
 using ChatClient.Api.AgentWorkflows.Runtime;
@@ -496,7 +497,7 @@ public sealed class WorkflowExecutionPipelineIntegrationTests
             var events = new List<AgentRunEvent>();
             await foreach (var item in _runner.RunAsync(
                                definition.Reference,
-                               new AgentRuntimeRunRequest { Messages = [new AgentInputMessage(AgentMessageRole.User, "go")] },
+                               new AgentRuntimeRunRequest { Messages = [new ChatMessage(ChatRole.User, "go")] },
                                new AgentRuntimeCreationContext { Configuration = new AppChatConfiguration("test-model", []) },
                                _contextFactory.CreateRoot(definition, conversationId)))
             {

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Reflection;
 using ChatClient.Api.AgentWorkflows;
 using ChatClient.Api.AgentWorkflows.Runtime;
 using ChatClient.Api.Services;
@@ -10,6 +9,7 @@ using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
 #pragma warning disable MAAI001
 using Microsoft.Agents.AI;
+using Microsoft.Agents.AI.Workflows;
 #pragma warning restore MAAI001
 
 namespace ChatClient.Api.Client.Services.Agentic;
@@ -22,17 +22,6 @@ public sealed class OrchestrationWorkflowSessionBootstrapper(
     WorkflowDocumentIntakeService documentIntakeService,
     IWorkflowParticipantInvoker participantInvoker)
 {
-    private static readonly Lazy<MethodInfo?> GetDescriptiveIdMethod = new(static () =>
-        Type.GetType(
-                "Microsoft.Agents.AI.Workflows.AIAgentExtensions, Microsoft.Agents.AI.Workflows",
-                throwOnError: false)?
-            .GetMethod(
-                "GetDescriptiveId",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
-                binder: null,
-                types: [typeof(AIAgent)],
-                modifiers: null));
-
     public async Task<OrchestrationWorkflowSessionBootstrapResult> BootstrapAsync(
         OrchestrationWorkflowSessionStartRequest request,
         CancellationToken cancellationToken = default)
@@ -81,7 +70,7 @@ public sealed class OrchestrationWorkflowSessionBootstrapper(
                     participant.Id,
                     participant.DisplayName,
                     agent,
-                    TryGetAgentExecutorId(agent)));
+                    new AIAgentBinding(agent, emitEvents: false).Id));
             }
 
             return new OrchestrationWorkflowSessionBootstrapResult(
@@ -365,29 +354,6 @@ public sealed class OrchestrationWorkflowSessionBootstrapper(
                 $"Unsupported workflow start input kind '{kind}'.")
         };
 
-    private static string? TryGetAgentExecutorId(AIAgent agent)
-    {
-        if (GetDescriptiveIdMethod.Value?.Invoke(null, [agent]) is string descriptiveId &&
-            !string.IsNullOrWhiteSpace(descriptiveId))
-        {
-            return descriptiveId;
-        }
-
-        return TryGetStringProperty(agent, "Id") ?? TryGetStringProperty(agent, "Name");
-    }
-
-    private static string? TryGetStringProperty(object value, string propertyName)
-    {
-        var property = value.GetType().GetProperty(
-            propertyName,
-            BindingFlags.Public | BindingFlags.Instance);
-        if (property?.PropertyType != typeof(string))
-        {
-            return null;
-        }
-
-        return property.GetValue(value) as string;
-    }
 
 }
 
@@ -400,4 +366,4 @@ public sealed record OrchestrationWorkflowRuntimeAgentRegistration(
     string AgentId,
     string AgentName,
     AIAgent RuntimeAgent,
-    string? ExecutorId);
+    string ExecutorId);

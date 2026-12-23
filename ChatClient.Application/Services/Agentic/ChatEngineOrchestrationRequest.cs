@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
 
@@ -11,7 +12,7 @@ public sealed class ChatEngineOrchestrationRequest
 
     public required AppChatConfiguration Configuration { get; init; }
 
-    public required IReadOnlyList<IAppChatMessage> Messages { get; init; }
+    public required IReadOnlyList<ChatMessage> Messages { get; init; }
 
     public required string UserMessage { get; init; }
 

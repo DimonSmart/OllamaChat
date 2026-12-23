@@ -783,14 +783,11 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 Messages = GetMessageSnapshot()
                     .Where(static message => !message.IsStreaming)
                     .Where(static message => message.Role is AppChatRole.System or AppChatRole.User or AppChatRole.Assistant)
-                    .Select(static message => new AgentInputMessage(
-                        message.Role switch
-                        {
-                            AppChatRole.System => AgentMessageRole.System,
-                            AppChatRole.Assistant => AgentMessageRole.Assistant,
-                            _ => AgentMessageRole.User
-                        },
-                        message.Content))
+                    .Select(static message => new ChatMessage(message.Role.ToAiChatRole(), message.Content)
+                    {
+                        AuthorName = message.AgentName,
+                        MessageId = message.Id.ToString("N")
+                    })
                     .ToList(),
                 Inputs = new Dictionary<string, string>(
                     _parameters.RuntimeInputs,

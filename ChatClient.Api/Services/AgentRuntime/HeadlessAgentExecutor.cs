@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Application.Services;
 using ChatClient.Api.Client.Services.Agentic;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -285,7 +286,7 @@ public sealed class HeadlessAgentExecutor(
                     : AgentRuntimeInvocationKind.UserMessage,
                 Messages = runOnStart
                     ? []
-                    : [new AgentInputMessage(AgentMessageRole.User, request.Prompt)],
+                    : [new ChatMessage(ChatRole.User, request.Prompt)],
                 Inputs = inputs,
                 Attachments = []
             };

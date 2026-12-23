@@ -2,40 +2,6 @@ namespace ChatClient.Api.AgentWorkflows;
 
 internal static class GroupChatManagerProgramResolver
 {
-    public static string? ResolveSpeakerId(
-        GroupChatWorkflowManagerDefinition manager,
-        IReadOnlyList<string> participantAgentIds,
-        int assistantMessageIndex)
-    {
-        ArgumentNullException.ThrowIfNull(manager);
-        ArgumentNullException.ThrowIfNull(participantAgentIds);
-
-        if (assistantMessageIndex < 0 || assistantMessageIndex >= manager.MaximumIterations)
-        {
-            return null;
-        }
-
-        if (manager.Kind == GroupChatWorkflowManagerKind.RoundRobin)
-        {
-            return participantAgentIds.Count == 0
-                ? null
-                : participantAgentIds[assistantMessageIndex % participantAgentIds.Count];
-        }
-
-        if (manager.Kind != GroupChatWorkflowManagerKind.Programmable)
-        {
-            return null;
-        }
-
-        List<string> priorAssistantSpeakerIds = [];
-        while (priorAssistantSpeakerIds.Count < assistantMessageIndex)
-        {
-            priorAssistantSpeakerIds.Add(ResolveNextSpeakerId(manager, participantAgentIds, priorAssistantSpeakerIds));
-        }
-
-        return ResolveNextSpeakerId(manager, participantAgentIds, priorAssistantSpeakerIds);
-    }
-
     public static string ResolveNextSpeakerId(
         GroupChatWorkflowManagerDefinition manager,
         IReadOnlyList<string> participantAgentIds,

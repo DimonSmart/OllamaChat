@@ -35,6 +35,27 @@ public sealed class AgentRuntimeAIAgentAdapterTests
     }
 
     [Fact]
+    public async Task RunStreamingAsync_PreservesNativeIdentityInParticipantInput()
+    {
+        var invoker = new StubParticipantInvoker([new AgentRunCompleted(new AgentRunResult
+        {
+            FinalMessage = new AgentOutputMessage("Inner", "opened"),
+            FinalMessageId = "message-1"
+        })]);
+        var adapter = CreateAdapter(CreateParentContext(), invoker);
+        var input = new ChatMessage(ChatRole.Assistant, "previous answer")
+        {
+            AuthorName = "Reviewer", MessageId = "previous-message",
+            AdditionalProperties = new() { ["executorId"] = "reviewer-executor" }
+        };
+        await CollectAsync(adapter.RunStreamingAsync([input], cancellationToken: TestContext.Current.CancellationToken));
+        var passed = Assert.Single(invoker.Request!.Messages);
+        Assert.Equal(input.AuthorName, passed.AuthorName);
+        Assert.Equal(input.MessageId, passed.MessageId);
+        Assert.Equal("reviewer-executor", passed.AdditionalProperties!["executorId"]);
+    }
+
+    [Fact]
     public async Task RunStreamingAsync_EmptyWorkflowTurnIsExplicitParticipantInvocation()
     {
         var invoker = new StubParticipantInvoker([

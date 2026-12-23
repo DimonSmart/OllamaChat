@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
@@ -28,7 +29,7 @@ public enum AgentRuntimeKind
 
 public sealed record AgentRuntimeRunRequest
 {
-    public required IReadOnlyList<AgentInputMessage> Messages { get; init; }
+    public required IReadOnlyList<ChatMessage> Messages { get; init; }
 
     public AgentRuntimeInvocationKind InvocationKind { get; init; } =
         AgentRuntimeInvocationKind.UserMessage;
@@ -44,17 +45,6 @@ public enum AgentRuntimeInvocationKind
     UserMessage,
     RunOnStart,
     WorkflowParticipant
-}
-
-public sealed record AgentInputMessage(
-    AgentMessageRole Role,
-    string Content);
-
-public enum AgentMessageRole
-{
-    System,
-    User,
-    Assistant
 }
 
 public sealed record AgentInputAttachment(

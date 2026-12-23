@@ -21,7 +21,11 @@ internal static class OrchestrationWorkflowConversationBuilder
                 continue;
             }
 
-            result.Add(new ChatMessage(message.Role.ToAiChatRole(), content));
+            result.Add(new ChatMessage(message.Role.ToAiChatRole(), content)
+            {
+                AuthorName = message.AgentName,
+                MessageId = message.Id.ToString("N")
+            });
         }
 
         return result;

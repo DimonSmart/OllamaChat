@@ -158,12 +158,9 @@ public sealed class WorkflowExecutionEngine(
                                 EventStreamContext = new OrchestrationWorkflowEventStreamContext
                                 {
                                     ModelName = workflowRequest.Configuration.ModelName,
-                                    Workflow = workflowRequest.Workflow,
                                     Messages = _context.Messages.ToList(),
-                                    SpeakerIdsByMessageId = _context.SpeakerIdsByMessageId,
                                     ActiveStreams = _context.ActiveStreams,
-                                    ActiveSpeakerIdsByStreamId = _context.ActiveSpeakerIdsByStreamId,
-                                    AgentIdsByExecutorId = _context.ParticipantIdsByEventSource,
+                                    AgentIdsByExecutorId = _context.ParticipantIdsByExecutorId,
                                     AgentNamesById = _context.ParticipantNamesById,
                                     AddMessageAsync = message => AddMessageAsync(message, _context.Messages),
                                     ReplaceMessage = (source, replacement) => ReplaceMessage(
@@ -185,7 +182,6 @@ public sealed class WorkflowExecutionEngine(
                             foreach (var completedMessage in messages)
                             {
                                 completedMessages.Add(completedMessage);
-                                _context.SpeakerIdsByMessageId[completedMessage.Message.Id] = completedMessage.SpeakerId;
                                 if (!string.IsNullOrWhiteSpace(completedMessage.SpeakerId))
                                 {
                                     _context.AssistantSpeakerIds.Add(completedMessage.SpeakerId);
@@ -201,10 +197,9 @@ public sealed class WorkflowExecutionEngine(
                              .Where(static candidate => !string.IsNullOrWhiteSpace(candidate.Content))
                              .Where(message => completedMessages.All(completed => completed.Message.Id != message.Id)))
                 {
-                    _context.SpeakerIdsByMessageId.TryGetValue(message.Id, out var speakerId);
                     completedMessages.Add(new OrchestrationCompletedAssistantMessage(
                         (AppChatMessage)message,
-                        speakerId ?? message.AgentId));
+                        message.AgentId));
                 }
 
                 foreach (var completedMessage in completedMessages)

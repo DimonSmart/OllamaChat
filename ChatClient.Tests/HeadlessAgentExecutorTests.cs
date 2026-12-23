@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Api.Services.AgentRuntime;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
@@ -70,8 +71,8 @@ public sealed class HeadlessAgentExecutorTests
         Assert.Null(seenContext.ConversationId);
         Assert.Null(seenContext.ParentRunId);
         Assert.Single(seenRequest!.Messages);
-        Assert.Equal(AgentMessageRole.User, seenRequest.Messages[0].Role);
-        Assert.Equal("Hello", seenRequest.Messages[0].Content);
+        Assert.Equal(ChatRole.User, seenRequest.Messages[0].Role);
+        Assert.Equal("Hello", seenRequest.Messages[0].Text);
         Assert.Equal(AgentRuntimeInvocationKind.UserMessage, seenRequest.InvocationKind);
         Assert.Empty(seenRequest.Inputs);
         Assert.Empty(seenRequest.Attachments);

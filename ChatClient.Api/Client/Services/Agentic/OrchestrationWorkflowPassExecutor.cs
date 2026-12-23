@@ -36,7 +36,6 @@ public sealed class OrchestrationWorkflowPassExecutor(
             request.SessionId,
             cancellationToken);
         var completedAssistantMessages = new List<OrchestrationCompletedAssistantMessage>();
-        var streamingState = new OrchestrationWorkflowPassStreamingState(request.AssistantSpeakerIds.Count);
         var assistantOutputObserved = false;
 
         if (conversation.Count > 0)
@@ -45,7 +44,6 @@ public sealed class OrchestrationWorkflowPassExecutor(
                 run,
                 conversation,
                 request.EventStreamContext,
-                streamingState,
                 deliveredAssistantMessages,
                 completedAssistantMessages,
                 cancellationToken);
@@ -63,7 +61,6 @@ public sealed class OrchestrationWorkflowPassExecutor(
                 run,
                 new TurnToken(emitEvents: true),
                 request.EventStreamContext,
-                streamingState,
                 deliveredAssistantMessages,
                 completedAssistantMessages,
                 cancellationToken);
@@ -111,7 +108,6 @@ public sealed class OrchestrationWorkflowPassExecutor(
         StreamingRun run,
         TInput input,
         OrchestrationWorkflowEventStreamContext eventStreamContext,
-        OrchestrationWorkflowPassStreamingState streamingState,
         IReadOnlyList<OrchestrationDeliveredAssistantMessage> deliveredAssistantMessages,
         List<OrchestrationCompletedAssistantMessage> completedAssistantMessages,
         CancellationToken cancellationToken)
@@ -129,7 +125,6 @@ public sealed class OrchestrationWorkflowPassExecutor(
         return await eventStreamProcessor.DrainAsync(
             run.WatchStreamAsync(cancellationToken),
             eventStreamContext,
-            streamingState,
             deliveredAssistantMessages,
             completedAssistantMessages,
             cancellationToken);

@@ -319,7 +319,7 @@ public sealed class AgentRunBuilder
     private readonly AgentExecutionSpec _agent;
     private readonly HashSet<string> _functions = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<McpServerSessionBinding> _mcpServerBindings = [];
-    private readonly List<AgentRunConversationMessage> _conversation = [];
+    private readonly List<ChatMessage> _conversation = [];
     private ServerModel? _resolvedModel;
     private string _userMessage = string.Empty;
     private AgentSessionRuntimeResources _runtimeResources = new();
@@ -446,14 +446,13 @@ public sealed class AgentRunBuilder
         ArgumentNullException.ThrowIfNull(conversation);
 
         _conversation.Clear();
-        _conversation.AddRange(conversation.Select(static message =>
-            new AgentRunConversationMessage(message.Role.ToAppChatRole(), message.Text ?? string.Empty)));
+        _conversation.AddRange(conversation.Select(static message => message.Clone()));
         return this;
     }
 
     public AgentRunBuilder AddMessage(ChatRole role, string text)
     {
-        _conversation.Add(new AgentRunConversationMessage(role.ToAppChatRole(), text));
+        _conversation.Add(new ChatMessage(role, text));
         return this;
     }
 

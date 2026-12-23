@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Api.AgentWorkflows;
 using ChatClient.Api.Services.AgentRuntime;
 using ChatClient.Application.Services.Agentic;
@@ -45,7 +46,7 @@ public sealed class AgentRuntimePolymorphicIntegrationTests
                            reference,
                            new AgentRuntimeRunRequest
                            {
-                               Messages = [new AgentInputMessage(AgentMessageRole.User, "go")]
+                               Messages = [new ChatMessage(ChatRole.User, "go")]
                            },
                            new AgentRuntimeCreationContext
                            {

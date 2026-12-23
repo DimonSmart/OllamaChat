@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Application.Helpers;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
@@ -154,7 +155,7 @@ internal sealed class LlmAgentRuntime(
             ? request.Messages[currentUserMessageIndex]
             : null;
         if (!isWorkflowParticipantTurn &&
-            (userMessage is null || string.IsNullOrWhiteSpace(userMessage.Content)))
+            (userMessage is null || string.IsNullOrWhiteSpace(userMessage.Text)))
         {
             await writer.WriteAsync(new AgentRunFailed(new AgentRunError(
                 "invalid_input",
@@ -177,9 +178,9 @@ internal sealed class LlmAgentRuntime(
             return;
         }
 
-        var history = BuildHistory(currentUserMessageIndex >= 0
+        var history = (currentUserMessageIndex >= 0
             ? request.Messages.Take(currentUserMessageIndex)
-            : request.Messages);
+            : request.Messages).ToArray();
         var files = request.Attachments
             .Select(ToAppChatMessageFile)
             .ToList();
@@ -190,7 +191,7 @@ internal sealed class LlmAgentRuntime(
             ResolvedModel = agent.Model,
             Configuration = configuration,
             Messages = history,
-            UserMessage = userMessage?.Content ?? string.Empty,
+            UserMessage = userMessage?.Text ?? string.Empty,
             Files = files,
             RuntimeResources = runtimeResources,
             RagTurnId = messageId
@@ -301,11 +302,11 @@ internal sealed class LlmAgentRuntime(
         }
     }
 
-    private static int FindCurrentUserMessageIndex(IReadOnlyList<AgentInputMessage> messages)
+    private static int FindCurrentUserMessageIndex(IReadOnlyList<ChatMessage> messages)
     {
         for (var index = messages.Count - 1; index >= 0; index--)
         {
-            if (messages[index].Role == AgentMessageRole.User)
+            if (messages[index].Role == ChatRole.User)
             {
                 return index;
             }
@@ -342,22 +343,4 @@ internal sealed class LlmAgentRuntime(
             data);
     }
 
-    private static IReadOnlyList<IAppChatMessage> BuildHistory(IEnumerable<AgentInputMessage> messages)
-    {
-        var history = new List<IAppChatMessage>();
-        foreach (var message in messages)
-        {
-            var role = message.Role switch
-            {
-                AgentMessageRole.System => AppChatRole.System,
-                AgentMessageRole.User => AppChatRole.User,
-                AgentMessageRole.Assistant => AppChatRole.Assistant,
-                _ => AppChatRole.User
-            };
-
-            history.Add(new AppChatMessage(message.Content, DateTime.Now, role));
-        }
-
-        return history;
-    }
 }

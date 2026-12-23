@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Api.Services.AgentRuntime;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
@@ -20,18 +21,18 @@ public sealed class LlmAgentRuntimeTests
         {
             Messages =
             [
-                new AgentInputMessage(AgentMessageRole.System, "system"),
-                new AgentInputMessage(AgentMessageRole.User, "user-1"),
-                new AgentInputMessage(AgentMessageRole.Assistant, "assistant-1"),
-                new AgentInputMessage(AgentMessageRole.User, "user-2")
+                new ChatMessage(ChatRole.System, "system"),
+                new ChatMessage(ChatRole.User, "user-1"),
+                new ChatMessage(ChatRole.Assistant, "assistant-1"),
+                new ChatMessage(ChatRole.User, "user-2")
             ]
         }, CreateContext(), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal("user-2", orchestrator.LastRequest!.UserMessage);
         Assert.Equal(
-            [AppChatRole.System, AppChatRole.User, AppChatRole.Assistant],
+            [ChatRole.System, ChatRole.User, ChatRole.Assistant],
             orchestrator.LastRequest.Messages.Select(static message => message.Role).ToArray());
-        Assert.Equal(["system", "user-1", "assistant-1"], orchestrator.LastRequest.Messages.Select(static message => message.Content).ToArray());
+        Assert.Equal(["system", "user-1", "assistant-1"], orchestrator.LastRequest.Messages.Select(static message => message.Text).ToArray());
     }
 
     [Fact]
@@ -45,19 +46,27 @@ public sealed class LlmAgentRuntimeTests
             InvocationKind = AgentRuntimeInvocationKind.WorkflowParticipant,
             Messages =
             [
-                new AgentInputMessage(AgentMessageRole.User, "original request"),
-                new AgentInputMessage(AgentMessageRole.Assistant, "previous participant")
+                new ChatMessage(ChatRole.User, "original request"),
+                new ChatMessage(ChatRole.Assistant, "previous participant")
+                {
+                    AuthorName = "Reviewer", MessageId = "review-1",
+                    AdditionalProperties = new() { ["executorId"] = "reviewer-executor" }
+                }
             ]
         }, CreateContext(), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Single(events.OfType<AgentRunCompleted>());
         Assert.Equal(string.Empty, orchestrator.LastRequest!.UserMessage);
         Assert.Equal(
-            [AppChatRole.User, AppChatRole.Assistant],
+            [ChatRole.User, ChatRole.Assistant],
             orchestrator.LastRequest.Messages.Select(static message => message.Role));
         Assert.Equal(
             ["original request", "previous participant"],
-            orchestrator.LastRequest.Messages.Select(static message => message.Content));
+            orchestrator.LastRequest.Messages.Select(static message => message.Text));
+        var previous = orchestrator.LastRequest.Messages[1];
+        Assert.Equal("Reviewer", previous.AuthorName);
+        Assert.Equal("review-1", previous.MessageId);
+        Assert.Equal("reviewer-executor", previous.AdditionalProperties!["executorId"]);
     }
 
     [Fact]
@@ -160,7 +169,7 @@ public sealed class LlmAgentRuntimeTests
 
         await CollectAsync(runtime.RunAsync(new AgentRuntimeRunRequest
         {
-            Messages = [new AgentInputMessage(AgentMessageRole.User, "go")],
+            Messages = [new ChatMessage(ChatRole.User, "go")],
             Attachments =
             [
                 new AgentInputAttachment("notes.txt", "text/plain", "hello") { Data = textBytes },
@@ -205,7 +214,7 @@ public sealed class LlmAgentRuntimeTests
     private static AgentRuntimeRunRequest CreateRequest() =>
         new()
         {
-            Messages = [new AgentInputMessage(AgentMessageRole.User, "go")]
+            Messages = [new ChatMessage(ChatRole.User, "go")]
         };
 
     private static AgentRunContext CreateContext() =>

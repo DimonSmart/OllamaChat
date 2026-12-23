@@ -1,4 +1,3 @@
-using ChatClient.Api.AgentWorkflows;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Domain.Models;
 #pragma warning disable MAAI001
@@ -34,10 +33,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
                 continue;
             }
 
-            context.SpeakerIdsByMessageId.TryGetValue(message.Id, out var speakerIdFromMessageMap);
-            var speakerId = !string.IsNullOrWhiteSpace(message.AgentId)
-                ? message.AgentId
-                : speakerIdFromMessageMap;
+            var speakerId = message.AgentId;
             var speakerName = !string.IsNullOrWhiteSpace(message.AgentName)
                 ? message.AgentName
                 : ResolveSpeakerName(context, speakerId);
@@ -51,14 +47,12 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
     internal async Task<bool> DrainAsync(
         IAsyncEnumerable<WorkflowEvent> workflowEvents,
         OrchestrationWorkflowEventStreamContext context,
-        OrchestrationWorkflowPassStreamingState streamingState,
         IReadOnlyList<OrchestrationDeliveredAssistantMessage> deliveredAssistantMessages,
         List<OrchestrationCompletedAssistantMessage> completedAssistantMessages,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(workflowEvents);
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(streamingState);
         ArgumentNullException.ThrowIfNull(deliveredAssistantMessages);
         ArgumentNullException.ThrowIfNull(completedAssistantMessages);
 
@@ -69,7 +63,6 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
             assistantOutputObserved |= await ProcessWorkflowEventAsync(
                 workflowEvent,
                 context,
-                streamingState,
                 deliveredAssistantMessages,
                 completedAssistantMessages,
                 cancellationToken);
@@ -94,13 +87,11 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
         }
 
         context.ActiveStreams.Clear();
-        context.ActiveSpeakerIdsByStreamId.Clear();
     }
 
     private async Task<bool> ProcessWorkflowEventAsync(
         WorkflowEvent workflowEvent,
         OrchestrationWorkflowEventStreamContext context,
-        OrchestrationWorkflowPassStreamingState streamingState,
         IReadOnlyList<OrchestrationDeliveredAssistantMessage> deliveredAssistantMessages,
         List<OrchestrationCompletedAssistantMessage> completedAssistantMessages,
         CancellationToken cancellationToken)
@@ -121,9 +112,8 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
                 var updateText = projectedEvents.OfType<HarnessTextDelta>().Select(static item => item.Text).FirstOrDefault() ?? string.Empty;
                 var stream = await GetOrCreateStreamAsync(
                     context,
-                    updateEvent.ExecutorId,
+                    GetNativeExecutorId(updateEvent.Update.AdditionalProperties) ?? updateEvent.ExecutorId,
                     updateText,
-                    streamingState,
                     completedAssistantMessages,
                     cancellationToken);
 
@@ -223,20 +213,16 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
             return;
         }
 
-        var speakerId = ResolveSpeakerIdFromAuthorName(context, chatMessage.AuthorName);
+        var speakerId = ResolveOutputSpeakerId(context, chatMessage);
         var speakerName = ResolveSpeakerName(context, speakerId) ?? chatMessage.AuthorName;
         var existing = context.ActiveStreams.Values.LastOrDefault();
 
         if (existing is not null)
         {
-            context.ActiveSpeakerIdsByStreamId.TryGetValue(existing.Id, out var existingSpeakerId);
+            var existingSpeakerId = existing.AgentId;
             if (IsSameSpeaker(existingSpeakerId, existing.AgentName, speakerId, speakerName))
             {
                 UpdateStreamSpeaker(existing, speakerId, speakerName);
-                if (!string.IsNullOrWhiteSpace(speakerId))
-                {
-                    context.ActiveSpeakerIdsByStreamId[existing.Id] = speakerId;
-                }
 
                 if (!string.Equals(existing.Content, outputText, StringComparison.Ordinal))
                 {
@@ -260,7 +246,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
         await context.AddMessageAsync(finalMessage);
         completedAssistantMessages.Add(new OrchestrationCompletedAssistantMessage(
             finalMessage,
-            speakerId ?? speakerName));
+            speakerId));
     }
 
     private static IEnumerable<ChatMessage> GetUndeliveredOutputMessages(
@@ -278,9 +264,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
             .Concat(context.ActiveStreams.Select(stream =>
                 new OrchestrationDeliveredAssistantMessage(
                     stream.Value.Content ?? string.Empty,
-                    context.ActiveSpeakerIdsByStreamId.TryGetValue(stream.Key, out var speakerId)
-                        ? speakerId
-                        : stream.Value.AgentId,
+                    stream.Value.AgentId,
                     stream.Value.AgentName)))
             .ToList();
         var skipCount = FindDeliveredOutputOverlap(context, outputMessages, deliveredMessages);
@@ -336,7 +320,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
             return false;
         }
 
-        var outputSpeakerId = ResolveSpeakerIdFromAuthorName(context, outputMessage.AuthorName);
+        var outputSpeakerId = ResolveOutputSpeakerId(context, outputMessage);
         var outputSpeakerName = ResolveSpeakerName(context, outputSpeakerId) ?? outputMessage.AuthorName;
 
         return string.IsNullOrWhiteSpace(outputSpeakerId) ||
@@ -352,20 +336,15 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
         OrchestrationWorkflowEventStreamContext context,
         string? executorId,
         string outputText,
-        OrchestrationWorkflowPassStreamingState streamingState,
         List<OrchestrationCompletedAssistantMessage> completedAssistantMessages,
         CancellationToken cancellationToken)
     {
-        var speakerId = WorkflowSpeakerResolver.ResolveSpeakerId(
-            executorId,
-            context.AgentIdsByExecutorId,
-            context.Workflow,
-            streamingState.NextAssistantMessageIndex);
+        var speakerId = ResolveExecutorSpeakerId(context, executorId);
         var speakerName = ResolveSpeakerName(context, speakerId);
         var existing = context.ActiveStreams.Values.LastOrDefault();
         if (existing is not null)
         {
-            context.ActiveSpeakerIdsByStreamId.TryGetValue(existing.Id, out var existingSpeakerId);
+            var existingSpeakerId = existing.AgentId;
             if (ShouldContinueCurrentStream(
                     existing,
                     existingSpeakerId,
@@ -374,10 +353,6 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
                     outputText))
             {
                 UpdateStreamSpeaker(existing, speakerId, speakerName);
-                if (!string.IsNullOrWhiteSpace(speakerId))
-                {
-                    context.ActiveSpeakerIdsByStreamId[existing.Id] = speakerId;
-                }
 
                 return existing;
             }
@@ -387,8 +362,6 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
 
         var stream = streamingBridge.Create(speakerId, speakerName);
         context.ActiveStreams[stream.Id] = stream;
-        context.ActiveSpeakerIdsByStreamId[stream.Id] = speakerId;
-        streamingState.RegisterStartedAssistantMessage();
         await context.AddMessageAsync(stream);
         cancellationToken.ThrowIfCancellationRequested();
         return stream;
@@ -399,32 +372,15 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
         StreamingAppChatMessage stream,
         List<OrchestrationCompletedAssistantMessage> completedAssistantMessages)
     {
-        context.ActiveSpeakerIdsByStreamId.TryGetValue(stream.Id, out var speakerId);
-
         var finalMessage = streamingBridge.Complete(stream);
 
         context.ReplaceMessage(stream, finalMessage);
         context.ActiveStreams.Remove(stream.Id);
-        context.ActiveSpeakerIdsByStreamId.Remove(stream.Id);
-
-        var resolvedSpeakerId = speakerId;
-        if (string.IsNullOrWhiteSpace(resolvedSpeakerId) &&
-            !string.IsNullOrWhiteSpace(finalMessage.AgentName))
-        {
-            context.AgentIdsByExecutorId.TryGetValue(finalMessage.AgentName, out resolvedSpeakerId);
-        }
-
-        if (!string.IsNullOrWhiteSpace(resolvedSpeakerId) &&
-            !string.Equals(finalMessage.AgentId, resolvedSpeakerId, StringComparison.OrdinalIgnoreCase))
-        {
-            finalMessage.AgentId = resolvedSpeakerId;
-        }
-
         if (!string.IsNullOrWhiteSpace(finalMessage.Content))
         {
             completedAssistantMessages.Add(new OrchestrationCompletedAssistantMessage(
                 finalMessage,
-                resolvedSpeakerId ?? finalMessage.AgentName));
+                finalMessage.AgentId));
         }
 
         await context.NotifyMessageUpdatedAsync(finalMessage, true);
@@ -432,6 +388,18 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
 
     private static IEnumerable<ChatMessage> ExtractOutputMessages(WorkflowOutputEvent outputEvent)
     {
+        if (outputEvent is AgentResponseEvent responseEvent)
+        {
+            var executorId = GetNativeExecutorId(responseEvent.Response.AdditionalProperties) ?? responseEvent.ExecutorId;
+            return responseEvent.Response.Messages.Select(message =>
+            {
+                var copy = message.Clone();
+                copy.AdditionalProperties ??= [];
+                copy.AdditionalProperties[WorkflowAgentAdditionalProperties.ExecutorId] = executorId;
+                return copy;
+            });
+        }
+
         if (outputEvent.Is<List<ChatMessage>>(out var listMessages) && listMessages is not null)
         {
             return listMessages;
@@ -455,16 +423,6 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
         return [];
     }
 
-    private static string? ExtractUpdateText(AgentResponseUpdateEvent updateEvent)
-    {
-        if (!string.IsNullOrWhiteSpace(updateEvent.Update.Text))
-        {
-            return updateEvent.Update.Text;
-        }
-
-        return updateEvent.Update.ToString();
-    }
-
     private static string? ResolveSpeakerName(
         OrchestrationWorkflowEventStreamContext context,
         string? speakerId)
@@ -479,18 +437,28 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
             : speakerId;
     }
 
-    private static string? ResolveSpeakerIdFromAuthorName(
-        OrchestrationWorkflowEventStreamContext context,
-        string? authorName)
-    {
-        if (string.IsNullOrWhiteSpace(authorName))
-        {
-            return null;
-        }
+    private static string? ResolveExecutorSpeakerId(OrchestrationWorkflowEventStreamContext context, string? executorId) =>
+        !string.IsNullOrWhiteSpace(executorId) && context.AgentIdsByExecutorId.TryGetValue(executorId, out var speakerId)
+            ? speakerId : null;
 
-        return context.AgentIdsByExecutorId.TryGetValue(authorName, out var speakerId)
-            ? speakerId
-            : null;
+    private static string? GetNativeExecutorId(AdditionalPropertiesDictionary? properties) =>
+        properties?.TryGetValue(WorkflowAgentAdditionalProperties.ExecutorId, out var value) == true
+            ? value as string : null;
+
+    private static string? ResolveOutputSpeakerId(OrchestrationWorkflowEventStreamContext context, ChatMessage message)
+    {
+        var executorId = GetNativeExecutorId(message.AdditionalProperties);
+        if (!string.IsNullOrWhiteSpace(executorId))
+            return ResolveExecutorSpeakerId(context, executorId);
+
+        // Aggregate workflow outputs may contain legacy messages without executor metadata.
+        // A display name is usable only if it uniquely identifies a participant.
+        if (string.IsNullOrWhiteSpace(message.AuthorName))
+            return null;
+        var matches = context.AgentNamesById
+            .Where(item => string.Equals(item.Value, message.AuthorName, StringComparison.OrdinalIgnoreCase))
+            .Select(item => item.Key).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
     }
 
     private static void UpdateStreamSpeaker(
@@ -559,15 +527,9 @@ internal sealed class OrchestrationWorkflowEventStreamContext
 {
     public required string ModelName { get; init; }
 
-    public required IOrchestrationWorkflowDefinition? Workflow { get; init; }
-
     public required IReadOnlyList<IAppChatMessage> Messages { get; init; }
 
-    public required IReadOnlyDictionary<Guid, string?> SpeakerIdsByMessageId { get; init; }
-
     public required IDictionary<Guid, StreamingAppChatMessage> ActiveStreams { get; init; }
-
-    public required IDictionary<Guid, string?> ActiveSpeakerIdsByStreamId { get; init; }
 
     public required IReadOnlyDictionary<string, string> AgentIdsByExecutorId { get; init; }
 
@@ -584,15 +546,3 @@ internal sealed record OrchestrationDeliveredAssistantMessage(
     string Content,
     string? SpeakerId,
     string? SpeakerName);
-
-internal sealed class OrchestrationWorkflowPassStreamingState(int assistantMessagesBeforePass)
-{
-    private int _startedAssistantMessages;
-
-    public int NextAssistantMessageIndex => assistantMessagesBeforePass + _startedAssistantMessages;
-
-    public void RegisterStartedAssistantMessage()
-    {
-        _startedAssistantMessages++;
-    }
-}

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
 
@@ -12,7 +13,7 @@ public sealed class AgentRunRequest
 
     public required AppChatConfiguration Configuration { get; init; }
 
-    public required IReadOnlyList<AgentRunConversationMessage> Conversation { get; init; }
+    public required IReadOnlyList<ChatMessage> Conversation { get; init; }
 
     public required string UserMessage { get; init; }
 

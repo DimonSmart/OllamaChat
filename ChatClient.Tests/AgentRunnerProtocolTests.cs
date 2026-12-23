@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
 using Microsoft.Extensions.Logging;
@@ -399,7 +400,7 @@ public sealed class AgentRunnerProtocolTests
         {
             Messages =
             [
-                new AgentInputMessage(AgentMessageRole.User, "hello")
+                new ChatMessage(ChatRole.User, "hello")
             ]
         };
 
