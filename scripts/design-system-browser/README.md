@@ -38,3 +38,7 @@ python3 scripts/design-system-browser/autonomy-fixture.py serve &
 ```
 
 With the application running, execute `npm run test:autonomy` in this directory.
+
+### Live MCP Registry smoke
+
+Seed an isolated storage root with `python registry-fixture.py seed <root>` and run the fixture model with `python registry-fixture.py serve`. Start the app using that storage root, then run `npm run test:registry`. The test uses the real public MCP Registry and Microsoft Learn MCP with a deterministic local model. It declines the GitHub token dialog (no actual credential is needed), confirms the Microsoft Learn connection, and calls its documentation tool from the same chat.

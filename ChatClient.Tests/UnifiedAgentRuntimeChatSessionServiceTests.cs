@@ -103,6 +103,39 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public async Task ConnectingMcpDuringTurnPreservesContextAndActivatesOnlyNextTurn()
+    {
+        var fixture = CreateDirectFixture(supportsFunctionCalling: true);
+        var token = TestContext.Current.CancellationToken;
+        var external = new McpServerConfig { Id = Guid.NewGuid(), Name = "Docs", Sse = "https://docs.example.com/mcp", UseStreamableHttp = true };
+        var schema = System.Text.Json.JsonSerializer.SerializeToElement(new { type = "object", properties = new { } });
+        var descriptor = new AppToolDescriptor("Docs:lookup", "Docs", "lookup", "Lookup", "Look up docs", schema, null,
+            false, true, false, true, true, (_, _) => Task.FromResult<object>("result"), BaseServerName: "Docs");
+        fixture.ToolCatalog.Setup(catalog => catalog.ListToolsAsync(It.IsAny<McpClientRequestContext?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((McpClientRequestContext? context, CancellationToken _) =>
+                context?.Bindings.Any(b => b.ServerId == external.Id) == true ? new[] { descriptor } : []);
+        await fixture.Service.StartAsync(fixture.Request, token);
+        var chatId = fixture.Service.Id;
+        fixture.ChatClient.OnRequest = n =>
+        {
+            if (n == 1) Assert.True(fixture.Service.QueueMcpConnection(external, ["lookup"]));
+        };
+        await fixture.Service.SendAsync("connect docs", cancellationToken: token);
+        Assert.Equal(chatId, fixture.Service.Id);
+        Assert.False(fixture.Service.RequiresReset);
+        Assert.Contains(fixture.Service.Messages, m => m.Content.StartsWith("MCP connected for this chat"));
+        var binding = Assert.Single(fixture.Service.ActiveSession!.Overrides.McpServerBindings!);
+        Assert.Equal(external.Id, binding.ServerId);
+        Assert.False(binding.SelectAllTools);
+        Assert.Equal(new[] { "lookup" }, binding.SelectedTools);
+        await fixture.Service.SendAsync("look up the docs", cancellationToken: token);
+        Assert.Contains(fixture.ChatClient.Requests.Last().Messages, m => m.Text == "connect docs");
+        Assert.Contains(fixture.ChatClient.Requests.Last().Options!.Tools!, t => t is Microsoft.Extensions.AI.AIFunction f && f.Name.Contains("lookup"));
+        Assert.DoesNotContain(fixture.ChatClient.Requests.First().Options?.Tools ?? [], t => t is Microsoft.Extensions.AI.AIFunction f && f.Name.Contains("lookup"));
+        await fixture.Service.ResetAsync(token);
+    }
+
+    [Fact]
     public async Task ContextMark_OneHundredTimerTurnsReuseNativeContextAndPreserveAudit()
     {
         var fixture = CreateDirectFixture();

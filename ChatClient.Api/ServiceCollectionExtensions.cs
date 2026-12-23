@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using ChatClient.Api.AgentWorkflows;
 using ChatClient.Api.AgentWorkflows.GroupChat;
 using ChatClient.Api.AgentWorkflows.Runtime;
@@ -80,6 +81,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<BuiltInMcpConnectionFactory>();
         services.AddSingleton<ChatManager>();
         services.AddSingleton<IMcpServerConfigService, McpServerConfigService>();
+        services.AddDataProtection().SetApplicationName("OllamaChat.Mcp");
+        services.AddSingleton<McpRemoteTransportFactory>();
+        services.AddSingleton<McpRegistryService>();
         services.AddSingleton<ILlmServerConfigService, LlmServerConfigService>();
         services.AddScoped<IMcpClientService, McpClientService>();
         services.AddScoped<IAppToolCatalog, AppToolCatalog>();

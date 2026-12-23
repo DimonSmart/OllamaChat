@@ -51,9 +51,11 @@ internal sealed class HarnessAgentRuntimeDefinition(
     IReadOnlyList<AgentSessionBackgroundAgentViewModel> backgroundAgents,
     IRagRetrievalTraceSink? ragRetrievalTraceSink,
     SteeringDeliveryMonitor? steeringDeliveryMonitor,
-    AgentRuntimeResources ownedResources) : IDisposable
+    AgentRuntimeResources ownedResources,
+    AgentExecutionSpec sourceSpec) : IDisposable
 {
     public AIAgent Agent { get; } = agent;
+    internal AgentExecutionSpec SourceSpec { get; } = sourceSpec.Clone();
     public LlmServerConfig Server { get; } = server;
     public AgenticToolSet ToolSet { get; } = toolSet;
     public bool SupportsFunctionCalling { get; } = supportsFunctionCalling;
@@ -420,7 +422,8 @@ public sealed class AgenticRuntimeAgentFactory(
                     null)).ToList(),
                 ragTraceSink,
                 steeringDeliveryMonitor,
-                resources);
+                resources,
+                request.Agent);
         }
         catch
         {

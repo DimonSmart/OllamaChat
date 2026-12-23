@@ -578,6 +578,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             _steeringSubmissionResults.Clear();
             _contextMarks.Restore(0, null);
             _directRuntimeDefinition = null;
+            _pendingMcpConnections.Clear();
             _directAgent = null;
             _directSession = null;
             _directRuntimeAgentId = string.Empty;
@@ -1143,6 +1144,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         var previousSandbox = _sandboxSession;
         previousCoordinator?.PendingRequestChanged -= HandleCoordinatorPendingRequestChanged;
 
+        _pendingMcpConnections.Clear();
         _parameters = prepared.Request.Snapshot();
         _activeSession = CreateActiveSession(_parameters);
         _directRuntimeDefinition = prepared.Runtime;
@@ -1482,6 +1484,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             if (generation == Interlocked.Read(ref _generation))
             {
                 await FinalizeContextOperationAsync(generation);
+                await ApplyPendingMcpConnectionsAsync(generation);
                 await CheckpointCurrentAsync();
                 lock (_lifecycleLock)
                 {

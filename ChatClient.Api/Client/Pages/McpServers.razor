@@ -186,12 +186,14 @@
             else
             {
                 <MudTextField @bind-Value="editingServer.Sse"
-                           Label="SSE URL"
+                           Label="Remote URL"
                            Margin="Margin.Dense"
                            Required="true"
                            Immediate="true"
                            Validation="@(new Func<string, string>(ValidateSse))"
-                           Placeholder="Enter SSE URL (e.g. https://mcp.llmtxt.dev/sse)" />
+                           Placeholder="Enter MCP endpoint URL" />
+                <MudCheckBox T="bool" Dense="true" Label="Streamable HTTP (instead of legacy SSE)"
+                             @bind-Value="editingServer.UseStreamableHttp" />
             }
 
             <MudDivider Class="my-2" />
@@ -445,6 +447,10 @@
             Arguments = externalServer.Arguments,
             PassSessionBindingArgument = externalServer.PassSessionBindingArgument ?? true,
             Sse = externalServer.Sse,
+            UseStreamableHttp = externalServer.UseStreamableHttp,
+            RegistryServerId = externalServer.RegistryServerId,
+            ProtectedHttpHeaders = new(externalServer.ProtectedHttpHeaders, StringComparer.OrdinalIgnoreCase),
+            Description = externalServer.Description,
             SamplingModel = externalServer.SamplingModel,
             OverrideDefinitions = externalServer.OverrideDefinitions
                 .Select(definition => new McpOverrideDefinition
@@ -581,7 +587,7 @@
     private string ValidateSse(string sse)
     {
         if (serverType == "remote" && string.IsNullOrWhiteSpace(sse))
-            return "SSE URL is required for remote servers";
+            return "Remote URL is required for remote servers";
 
         if (serverType == "remote" && !string.IsNullOrWhiteSpace(sse))
         {

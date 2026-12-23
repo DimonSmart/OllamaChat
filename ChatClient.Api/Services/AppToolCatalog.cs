@@ -65,6 +65,7 @@ public sealed class AppToolCatalog(IMcpClientService mcpClientService) : IAppToo
 
                     var annotations = tool.ProtocolTool.Annotations;
                     var isHumanInput = clientHandle.ServerDescriptor.Id == BuiltIn.BuiltInUserInteractionMcpServerTools.Descriptor.Id && toolName == "ask_user";
+                    var isConnectionRequest = clientHandle.ServerDescriptor.Id == BuiltIn.BuiltInMcpManagerTools.Descriptor.Id && toolName == "connect_mcp_server";
                     result.Add(new AppToolDescriptor(
                         QualifiedName: bindingId is Guid value && value != Guid.Empty ? $"binding:{value:N}:{toolName}" : $"{baseServerName}:{toolName}",
                         ServerName: serverName,
@@ -73,7 +74,7 @@ public sealed class AppToolCatalog(IMcpClientService mcpClientService) : IAppToo
                         Description: McpBindingPresentation.BuildToolDescription(tool.Description, clientHandle.Binding),
                         InputSchema: NormalizeInputSchema(tool.JsonSchema),
                         OutputSchema: NormalizeOutputSchema(tool.ReturnJsonSchema),
-                        MayRequireUserInput: isHumanInput || MayRequireUserInput(tool.Description),
+                        MayRequireUserInput: isHumanInput || isConnectionRequest || MayRequireUserInput(tool.Description),
                         ReadOnlyHint: annotations?.ReadOnlyHint ?? false,
                         DestructiveHint: annotations?.DestructiveHint ?? false,
                         IdempotentHint: annotations?.IdempotentHint ?? false,
@@ -88,8 +89,8 @@ public sealed class AppToolCatalog(IMcpClientService mcpClientService) : IAppToo
                         BaseServerName: baseServerName,
                         BindingId: bindingId,
                         BindingDisplayName: bindingDisplayName,
-                        ManagesOwnWaitBudget: isHumanInput || (clientHandle.ServerDescriptor.Id == BuiltIn.BuiltInChatManagementMcpServerTools.Descriptor.Id && toolName == "wait_for_response"),
-                        RequiresInteractiveChat: isHumanInput));
+                        ManagesOwnWaitBudget: isHumanInput || isConnectionRequest || (clientHandle.ServerDescriptor.Id == BuiltIn.BuiltInChatManagementMcpServerTools.Descriptor.Id && toolName == "wait_for_response"),
+                        RequiresInteractiveChat: isHumanInput || isConnectionRequest));
                 }
             }
 

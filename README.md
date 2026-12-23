@@ -57,7 +57,9 @@ Browse models by server and inspect reported capabilities, including function ca
 
 ### MCP and Tools
 
-Connect external **Model Context Protocol (MCP)** servers and choose which tools an agent can access. Server management supports local-command and remote SSE connections, selective bindings, and connection configuration.
+Connect external **Model Context Protocol (MCP)** servers and choose which tools an agent can access. Server management supports local commands, Streamable HTTP and legacy SSE, selective bindings, and connection configuration.
+
+In the Default Assistant chat, ask **“Connect Microsoft Learn”** or **“Connect GitHub”**. The built-in MCP Manager searches the official MCP Registry, shows the destination and a private credential form when needed, verifies the connection, and enables the discovered tools for that chat on the next turn. No command line or JSON editing is needed. This first version supports remote Streamable HTTP servers and token authentication; OAuth and local package installation are not yet automatic.
 
 Use the **MCP Playground** to select a server, fill in tool arguments from its schema, invoke a tool, and inspect the result without first attaching it to an agent.
 

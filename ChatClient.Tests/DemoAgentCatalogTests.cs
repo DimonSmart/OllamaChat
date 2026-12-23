@@ -136,10 +136,39 @@ public sealed class DemoAgentCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task McpManagerUpgradePreservesCustomConfiguration(bool customized)
+    {
+        var fixture = new Fixture();
+        await fixture.Seeder.SeedAsync();
+        var assistant = Assert.Single(fixture.Agents, agent => agent.AgentName == "Default Assistant");
+        assistant.Content = assistant.Content.Split("\n\nWhen the user asks to connect", StringSplitOptions.None)[0];
+        assistant.McpServerBindings.RemoveAll(b => b.Matches(BuiltInMcpManagerTools.Descriptor));
+        if (customized) assistant.Content += " My custom rule.";
+        await fixture.Seeder.SeedAsync();
+        var refreshed = Assert.Single(fixture.Agents, agent => agent.Id == assistant.Id);
+        if (customized)
+        {
+            Assert.DoesNotContain(refreshed.McpServerBindings, b => b.Matches(BuiltInMcpManagerTools.Descriptor));
+            return;
+        }
+        AssertDefaultProfileBinding(refreshed);
+        refreshed.McpServerBindings.RemoveAll(b => b.Matches(BuiltInMcpManagerTools.Descriptor));
+        await fixture.Seeder.SeedAsync();
+        Assert.DoesNotContain(Assert.Single(fixture.Agents, agent => agent.Id == assistant.Id).McpServerBindings,
+            b => b.Matches(BuiltInMcpManagerTools.Descriptor));
+    }
+
     private static void AssertDefaultProfileBinding(AgentTemplateDefinition assistant)
     {
         var binding = Assert.Single(assistant.McpServerBindings, b => b.Matches(BuiltInUserProfileMcpServerTools.Descriptor));
-        Assert.Equal(3, assistant.McpServerBindings.Count);
+        Assert.Equal(4, assistant.McpServerBindings.Count);
+        var manager = Assert.Single(assistant.McpServerBindings, b => b.Matches(BuiltInMcpManagerTools.Descriptor));
+        Assert.True(manager.Enabled);
+        Assert.False(manager.SelectAllTools);
+        Assert.Equal(new[] { "search_mcp_servers", "connect_mcp_server" }, manager.SelectedTools);
         var context = Assert.Single(assistant.McpServerBindings, b => b.Matches(BuiltInChatContextMcpServerTools.Descriptor));
         Assert.True(context.Enabled);
         Assert.False(context.SelectAllTools);
@@ -216,7 +245,7 @@ public sealed class DemoAgentCatalogTests
             NullLogger<McpServerConfigSeeder>.Instance);
         await seeder.SeedAsync();
         Assert.Empty(external);
-        Assert.Equal(9, BuiltInMcpServerCatalog.Definitions.Count);
+        Assert.Equal(10, BuiltInMcpServerCatalog.Definitions.Count);
         var user = new McpServerConfig { Id = Guid.NewGuid(), Name = "My own MCP", Command = "my-own-mcp" };
         external.Add(user);
         await seeder.SeedAsync();

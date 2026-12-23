@@ -22,7 +22,8 @@ public sealed record McpElicitationField(
     IReadOnlyList<McpElicitationOption> Options,
     JsonElement? DefaultValue,
     int? MinItems,
-    int? MaxItems);
+    int? MaxItems,
+    bool IsSecret = false);
 
 public sealed record McpElicitationPrompt(
     string ServerName,

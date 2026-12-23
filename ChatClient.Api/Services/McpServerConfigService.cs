@@ -72,6 +72,13 @@ public class McpServerConfigService(IMcpServerConfigRepository repository) : IMc
             throw new InvalidOperationException("Built-in MCP servers cannot be edited.");
         }
 
+        // Credentials are bound to their original endpoint, never forwarded to an edited address.
+        if (!string.Equals(existing.Sse, serverConfig.Sse, StringComparison.Ordinal) ||
+            !serverConfig.UseStreamableHttp || !string.IsNullOrEmpty(serverConfig.Command))
+        {
+            serverConfig.ProtectedHttpHeaders.Clear();
+            serverConfig.RegistryServerId = null;
+        }
         ValidateExternalServerConfig(serverConfig);
 
         serverConfig.IsBuiltIn = false;

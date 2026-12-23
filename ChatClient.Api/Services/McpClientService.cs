@@ -17,7 +17,8 @@ public class McpClientService(
     ILoggerFactory loggerFactory,
     BuiltInMcpConnectionFactory builtInConnectionFactory,
     ChatClient.Api.Client.Services.Agentic.ChatSessionIdentity? chatIdentity = null,
-    ChatClient.Api.Client.Services.Agentic.ChatElicitationMailbox? chatElicitation = null) : IMcpClientService
+    ChatClient.Api.Client.Services.Agentic.ChatElicitationMailbox? chatElicitation = null,
+    McpRemoteTransportFactory? remoteTransportFactory = null) : IMcpClientService
 {
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly Dictionary<string, CachedClientSet> _clientSets = new(StringComparer.Ordinal);
@@ -191,7 +192,7 @@ public class McpClientService(
 
         if (serverDescriptor is McpServerConfig sseServerConfig && !string.IsNullOrWhiteSpace(sseServerConfig.Sse))
         {
-            return await CreateSseClientAsync(sseServerConfig, binding, cancellationToken);
+            return await CreateRemoteClientAsync(sseServerConfig, binding, cancellationToken);
         }
 
         if (serverDescriptor is McpServerConfig unsupportedServerConfig)
@@ -209,15 +210,18 @@ public class McpClientService(
         return null;
     }
 
-    private async Task<McpClientHandle?> CreateSseClientAsync(
+    private async Task<McpClientHandle?> CreateRemoteClientAsync(
         McpServerConfig serverConfig,
         McpServerSessionBinding? binding,
         CancellationToken cancellationToken)
     {
+        HttpClientTransport? httpTransport = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var httpTransport = new HttpClientTransport(
+            httpTransport = serverConfig.UseStreamableHttp
+                ? (remoteTransportFactory ?? throw new InvalidOperationException("Remote HTTP transport is unavailable.")).Create(serverConfig)
+                : new HttpClientTransport(
                 new HttpClientTransportOptions
                 {
                     Name = serverConfig.Name,
@@ -226,15 +230,24 @@ public class McpClientService(
                 },
                 loggerFactory);
             var clientOptions = CreateClientOptions(serverConfig, serverConfig);
-            var client = await McpClient.CreateAsync(httpTransport, clientOptions, loggerFactory, cancellationToken);
+            var client = await McpClient.CreateAsync(httpTransport, clientOptions, serverConfig.UseStreamableHttp ? Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance : loggerFactory, cancellationToken);
             if (client != null)
             {
+                httpTransport = null; // Ownership transferred to the connected client.
                 return new McpClientHandle(client, serverConfig, binding?.Clone());
             }
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to add network client for server: {ServerName}", serverConfig.Name);
+            if (serverConfig.UseStreamableHttp)
+                logger.LogWarning("Failed to connect to HTTP MCP server {ServerName}: {ErrorType}", serverConfig.Name, ex.GetType().Name);
+            else
+                logger.LogError(ex, "Failed to add network client for server: {ServerName}", serverConfig.Name);
+        }
+        finally
+        {
+            if (httpTransport is not null)
+                await httpTransport.DisposeAsync();
         }
 
         return null;

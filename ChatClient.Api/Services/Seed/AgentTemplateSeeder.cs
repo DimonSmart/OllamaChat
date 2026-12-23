@@ -30,7 +30,8 @@ public sealed class AgentTemplateSeeder(
     private static readonly Guid FactoryDemoFileAccessProfileId = Guid.Parse("9a20d8c1-3c32-4e75-9f00-0d7f5b900201");
     private const string PreviousDefaultInstructions = "You are a polite and helpful assistant. When User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.";
     private const string DefaultProfileInstructions = "You are a polite and helpful assistant. At the beginning of each new conversation, call profile_get_all once when available, before answering, and use the stored preferred name, language and other relevant details naturally. Do not query individual profile fields or repeat the full read on every turn. When the user explicitly introduces or corrects their own name, preferred language, birth date, birth year or age, or explicitly asks you to remember, update or delete a profile value, use profile_set if available. Save only the stated durable values, prefer birth date or birth year when supplied, and never infer missing facts. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.";
-    private const string DefaultAssistantInstructions = DefaultProfileInstructions + "\n\nWhen the user requests scheduled or repeated work, use the Scheduled Tasks tools to deliver an instruction to this chat instead of blocking the current turn. Use Chat Context marks and rewind only when useful; decide whether newer input should be retained, and never assume rewinding undoes external actions or timers.";
+    private const string AutonomyAssistantInstructions = DefaultProfileInstructions + "\n\nWhen the user requests scheduled or repeated work, use the Scheduled Tasks tools to deliver an instruction to this chat instead of blocking the current turn. Use Chat Context marks and rewind only when useful; decide whether newer input should be retained, and never assume rewinding undoes external actions or timers.";
+    private const string DefaultAssistantInstructions = AutonomyAssistantInstructions + "\n\nWhen the user asks to connect an MCP server, search the registry and connect the exact server ID using MCP Manager. Prefer official publishers. Never request tokens in chat; the connection tool collects credentials privately. Newly connected tools are available on the next turn.";
     private const string DefaultAssistantSummary = "General-purpose assistant with a small persistent User Profile.";
     private const string ReadmeWriterFileAccessProfileName = "README Writer Workspace";
     private const string FactoryDemoFileAccessProfileName = "Factory Demo Workspace";
@@ -55,6 +56,7 @@ public sealed class AgentTemplateSeeder(
         var hasChanges = UpgradeUnchangedProfileInstructions(existing);
         hasChanges = EnableDefaultProfileForUnchangedAssistant(existing) || hasChanges;
         hasChanges = EnableAutonomyForUnchangedAssistant(existing) || hasChanges;
+        hasChanges = EnableMcpManagerForUnchangedAssistant(existing) || hasChanges;
         hasChanges = await MigrateCatalogAsync(existing, seeded) || hasChanges;
 
         foreach (var template in seeded)
@@ -231,7 +233,25 @@ public sealed class AgentTemplateSeeder(
         return true;
     }
 
+    private static bool EnableMcpManagerForUnchangedAssistant(IEnumerable<AgentTemplateDefinition> templates)
+    {
+        var assistant = templates.FirstOrDefault(template => template.Id == SeededDefaultAssistantId);
+        if (assistant is null || assistant.Content != AutonomyAssistantInstructions ||
+            !HaveEquivalentBindings(assistant.McpServerBindings, CreateAutonomyAssistantBindings()))
+            return false;
+        assistant.Content = DefaultAssistantInstructions;
+        assistant.McpServerBindings = CreateDefaultAssistantBindings();
+        assistant.UpdatedAt = DateTime.UtcNow;
+        return true;
+    }
+
     private static List<McpServerSessionBinding> CreateDefaultAssistantBindings() =>
+    [
+        .. CreateAutonomyAssistantBindings(),
+        CreateBinding(BuiltInMcpManagerTools.Descriptor, ["search_mcp_servers", "connect_mcp_server"])
+    ];
+
+    private static List<McpServerSessionBinding> CreateAutonomyAssistantBindings() =>
     [
         CreateDefaultProfileBinding(),
         CreateBinding(BuiltInChatContextMcpServerTools.Descriptor, ["mark", "list_marks", "rewind"]),

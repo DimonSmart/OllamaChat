@@ -80,7 +80,7 @@
                                           Value="@GetTextValue(field.Name)"
                                           ValueChanged="value => _textValues[field.Name] = value ?? string.Empty"
                                           Margin="Margin.Dense"
-                                          InputType="@(IsNumericField(field) ? InputType.Number : InputType.Text)" />
+                                          InputType="@(field.IsSecret ? InputType.Password : IsNumericField(field) ? InputType.Number : InputType.Text)" />
                         }
 
                         @if (!string.IsNullOrWhiteSpace(field.Description))

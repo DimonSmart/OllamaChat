@@ -11,6 +11,7 @@ public static class BuiltInMcpServerCatalog
         BuiltInChatManagementMcpServerTools.Descriptor,
         BuiltInChatContextMcpServerTools.Descriptor,
         BuiltInScheduledTasksMcpServerTools.Descriptor,
+        BuiltInMcpManagerTools.Descriptor,
         BuiltInUserInteractionMcpServerTools.Descriptor
     ];
 

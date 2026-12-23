@@ -32,7 +32,7 @@
     {
         if (message.Role == AppChatRole.System)
         {
-            if (message.AgentName == "Context")
+            if (message.AgentName is "Context" or "MCP Manager")
             {
                 <MudText Typo="Typo.caption" Class="mud-text-secondary text-center my-1">@message.Content</MudText>
             }

@@ -17,6 +17,11 @@ public class McpServerConfig : IMcpServerDescriptor
     [JsonPropertyName("sse")]
     public string? Sse { get; set; }
 
+    // Remote endpoint remains in the legacy Sse field for compatibility.
+    public bool UseStreamableHttp { get; set; }
+    public string? RegistryServerId { get; set; }
+    public Dictionary<string, string> ProtectedHttpHeaders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public string? SamplingModel { get; set; }
 
     public List<McpOverrideDefinition> OverrideDefinitions { get; set; } = [];
