@@ -58,7 +58,7 @@
                             <MudButton Href="@AssignUrl(context.Item.Id)" Variant="Variant.Text" Color="Color.Primary"
                                        Size="Size.Small" Disabled="@(busy || context.Item.Diagnostics.Count != 0)">Assign</MudButton>
                             <MudTooltip Text="Plugin details">
-                                <MudIconButton Icon="@Icons.Material.Filled.InfoOutlined" Size="Size.Small" aria-label="Plugin details"
+                                <MudIconButton Icon="@Icons.Material.Outlined.Info" Size="Size.Small" aria-label="Plugin details"
                                                Disabled="busy" OnClick="@(() => ShowDetails(context.Item))" />
                             </MudTooltip>
                             <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Disabled="busy"
