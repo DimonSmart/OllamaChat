@@ -11,7 +11,7 @@
 @inject IWorkspaceDirectoryService WorkspaceDirectories
 @inject IUserSettingsService Settings
 @inject IDialogService DialogService
-@inject IAgentDefinitionCatalog AgentCatalog
+@inject IAgentTemplateService AgentService
 @inject ISnackbar Snackbar
 @inject ITimerEventPublisher TimerEvents
 @inject ILogger<ScheduledTasks> TimerLogger
@@ -245,12 +245,12 @@
             }
 
             <MudText Typo="Typo.subtitle2" Class="mt-2">Agent for manual runs (optional)</MudText>
-            <AgentHierarchyPicker TItem="AgentDefinitionDescriptor" Items="agents"
-                                   Name="@(agent => agent.Name)" Description="@(agent => agent.Description)"
+            <AgentHierarchyPicker TItem="AgentTemplateDefinition" Items="agents"
+                                   Name="@(agent => agent.AgentName)" Description="@(agent => agent.Summary)"
                                    Label="Saved Agent" SelectedLabel="@(selectedAgentId is null ? null : AgentLabel(selectedAgentId))"
                                    Clearable="true" OnClear="@(() => OnAgentChanged(null))"
-                                   OnSelected="@(agent => OnAgentChanged(Guid.Parse(agent.Reference.Id)))" />
-            @if (selectedAgentId is { } selected && !agents.Any(x => x.Reference.Id == selected.ToString("D")))
+                                   OnSelected="@(agent => OnAgentChanged(agent.Id))" />
+            @if (selectedAgentId is { } selected && !agents.Any(x => x.Id == selected))
             {
                 <MudAlert Severity="Severity.Warning" Dense="true">
                     The selected Saved Agent is missing or unavailable. The binding will be preserved until you change it.
@@ -351,7 +351,7 @@
                  OnConfirm="DeleteAsync" Options="deleteOptions" />
 
 @code {
-    private List<AgentDefinitionDescriptor> agents = [];
+    private List<AgentTemplateDefinition> agents = [];
     private Guid? selectedAgentId;
     private Guid? selectedWorkspaceId;
     private IReadOnlyList<WorkspaceDefinition> savedWorkspaces = [];
@@ -368,7 +368,7 @@
     private string AgentLabel(Guid? id)
     {
         if (id is null || id == Guid.Empty) return "—";
-        return agents.FirstOrDefault(a => a.Reference.Id == id.Value.ToString("D"))?.Name
+        return agents.FirstOrDefault(a => a.Id == id.Value)?.AgentName
             ?? $"Missing Agent ({id:D})";
     }
 
@@ -414,9 +414,7 @@
         }
         try
         {
-            agents = (await AgentCatalog.GetAllAsync())
-                .Where(a => a.Reference.Kind == AgentDefinitionKind.SavedAgent)
-                .ToList();
+            agents = (await AgentService.GetAllAsync()).OrderBy(agent => agent.AgentName, StringComparer.OrdinalIgnoreCase).ToList();
         }
         catch (Exception ex)
         {
