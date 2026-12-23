@@ -28,7 +28,10 @@ public sealed class DemoAgentCatalogTests
         await fixture.Seeder.SeedAsync();
         Assert.Equal(12, fixture.Agents.Count);
         Assert.Equal(12, fixture.Agents.Select(a => a.Id).Distinct().Count());
-        Assert.Single(fixture.Agents, agent => agent.AgentName == "Default Assistant");
+        var assistant = Assert.Single(fixture.Agents, agent => agent.AgentName == "Default Assistant");
+        AssertDefaultProfileBinding(assistant);
+        Assert.DoesNotContain(fixture.Agents.Where(agent => agent.Id != assistant.Id)
+            .SelectMany(agent => agent.McpServerBindings), binding => binding.Matches(BuiltInUserProfileMcpServerTools.Descriptor));
         var code = Assert.Single(fixture.Agents, agent => agent.Id == CodeId);
         Assert.True(code.EnableShell);
         Assert.NotNull(code.FileAccessProviderProfileId);
@@ -47,6 +50,64 @@ public sealed class DemoAgentCatalogTests
         Assert.All(fixture.Agents.SelectMany(a => a.BackgroundAgentIds), child => Assert.Contains(child, ids));
         await fixture.Seeder.SeedAsync();
         Assert.Equal(12, fixture.Agents.Count);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task DefaultProfileUpgradeRespectsCustomizedPromptAndExistingMcpSelection(bool customized, bool explicitlyDisabled)
+    {
+        var fixture = new Fixture();
+        var assistant = new AgentTemplateDefinition
+        {
+            Id = Guid.Parse("8ded8ce4-944a-4db7-9da4-96fd3ab17638"),
+            AgentName = "Default Assistant",
+            Content = "You are a polite and helpful assistant. When User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.",
+            Summary = "My summary",
+            ModelName = "my-selected-model"
+        };
+        if (customized)
+            assistant.Content += " My custom instruction.";
+        if (explicitlyDisabled)
+            assistant.McpServerBindings = [new McpServerSessionBinding
+            {
+                ServerId = BuiltInUserProfileMcpServerTools.Descriptor.Id,
+                Enabled = false, SelectAllTools = false, SelectedTools = ["profile_get"]
+            }];
+        var previousInstructions = assistant.Content;
+        fixture.Agents.Add(assistant);
+
+        await fixture.Seeder.SeedAsync();
+        var migrated = Assert.Single(fixture.Agents, agent => agent.Id == assistant.Id);
+        Assert.Equal("my-selected-model", migrated.ModelName);
+        Assert.Equal("My summary", migrated.Summary);
+        if (customized || explicitlyDisabled)
+        {
+            Assert.Equal(previousInstructions, migrated.Content);
+            if (explicitlyDisabled)
+                Assert.False(Assert.Single(migrated.McpServerBindings).Enabled);
+            else
+                Assert.Empty(migrated.McpServerBindings);
+        }
+        else
+        {
+            AssertDefaultProfileBinding(migrated);
+            migrated.McpServerBindings.Clear(); // User removed the binding.
+            await fixture.Seeder.SeedAsync();
+            Assert.Empty(Assert.Single(fixture.Agents, agent => agent.Id == assistant.Id).McpServerBindings);
+        }
+    }
+
+    private static void AssertDefaultProfileBinding(AgentTemplateDefinition assistant)
+    {
+        var binding = Assert.Single(assistant.McpServerBindings);
+        Assert.True(binding.Matches(BuiltInUserProfileMcpServerTools.Descriptor));
+        Assert.True(binding.Enabled);
+        Assert.False(binding.SelectAllTools);
+        Assert.Equal(new[] { "profile_get_all", "profile_set" }, binding.SelectedTools);
+        Assert.Contains("profile_get_all once", assistant.Content);
+        Assert.Contains("explicitly introduces", assistant.Content);
     }
 
     [Fact]

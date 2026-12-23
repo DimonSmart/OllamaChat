@@ -4,7 +4,7 @@ The shipped catalog is intentionally small. It demonstrates different runtime ca
 
 | Group | Templates | Demonstrates |
 | --- | --- | --- |
-| General | Default Assistant | Ordinary chat with optional MCP tools |
+| General | Default Assistant | Ordinary chat with persistent User Profile |
 | Programming | C# Code Assistant, README Writer | Docker shell, File Access, verification and native Background Agent delegation |
 | Philosophers | Immanuel Kant, Friedrich Nietzsche, Diogenes, Socrates, Niccolò Machiavelli | Different conversational voices and a dramatic autonomous debate |
 | Demos/Factory | Coordinator, Planner, Worker, Reviewer | Task isolation, shared workspace artifacts, planning, review and correction |
@@ -15,7 +15,9 @@ The Philosopher Battle workflow keeps Kant and Nietzsche (stable agent IDs). Soc
 
 ## Built-in MCP servers
 
-Keep the seven distinct in-process capabilities: Web, Time, Math, User Profile, Workflow State, Chat Management, and User Interaction. Workflow State is used by shipped workflows; Chat Management demonstrates inter-chat orchestration; User Interaction demonstrates elicitation. The others demonstrate ordinary retrieval, computation and explicit preferences. They use the same MCP connection mechanism as external tools. Users select tools explicitly. A clean install does not register uninstalled external executables or remote MCP endpoints. Existing external registrations remain user configuration.
+Keep the seven distinct in-process capabilities: Web, Time, Math, User Profile, Workflow State, Chat Management, and User Interaction. Workflow State is used by shipped workflows; Chat Management demonstrates inter-chat orchestration; User Interaction demonstrates elicitation. The others demonstrate ordinary retrieval, computation and explicit preferences. They use the same MCP connection mechanism as external tools. The Default Assistant ships with `profile_get_all` and `profile_set` enabled; other agents select tools explicitly. A clean install does not register uninstalled external executables or remote MCP endpoints. Existing external registrations remain user configuration.
+
+The Default Assistant reads the profile once per new conversation. Explicit self-introductions and profile updates persist in the existing local JSON file; the user may remove the binding.
 
 ## Existing installations
 

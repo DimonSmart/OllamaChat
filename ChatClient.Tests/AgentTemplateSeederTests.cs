@@ -253,7 +253,7 @@ public sealed class AgentTemplateSeederTests
             {
                 Assert.DoesNotContain("memory_remember", code.Content);
                 Assert.Contains("only when explicitly requested by the user", code.Content);
-                Assert.Contains("only when explicitly requested by the user", assistant.Content);
+                Assert.Contains("profile_get_all once", assistant.Content);
             }
             Assert.Equal("Custom name", code.AgentName);
             Assert.Equal("Custom summary", code.Summary);
@@ -262,7 +262,10 @@ public sealed class AgentTemplateSeederTests
             Assert.False(binding.Enabled);
             Assert.False(binding.SelectAllTools);
             Assert.Equal(["profile_get"], binding.SelectedTools);
-            Assert.Empty(assistant.McpServerBindings);
+            if (customized)
+                Assert.Empty(assistant.McpServerBindings);
+            else
+                Assert.Equal(new[] { "profile_get_all", "profile_set" }, Assert.Single(assistant.McpServerBindings).SelectedTools);
             var updatedAt = code.UpdatedAt;
             await seeder.SeedAsync();
             Assert.Equal(updatedAt, Assert.Single(await repository.GetAllAsync(), a => a.Id == codeId).UpdatedAt);

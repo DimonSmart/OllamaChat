@@ -2,8 +2,8 @@
   {
     "Id": "8ded8ce4-944a-4db7-9da4-96fd3ab17638",
     "AgentName": "Default Assistant",
-    "Summary": "General-purpose assistant with optional User Profile preferences.",
-    "Content": "You are a polite and helpful assistant. When User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.",
+    "Summary": "General-purpose assistant with a small persistent User Profile.",
+    "Content": "You are a polite and helpful assistant. At the beginning of each new conversation, call profile_get_all once when available, before answering, and use the stored preferred name, language and other relevant details naturally. Do not query individual profile fields or repeat the full read on every turn. When the user explicitly introduces or corrects their own name, preferred language, birth date, birth year or age, or explicitly asks you to remember, update or delete a profile value, use profile_set if available. Save only the stated durable values, prefer birth date or birth year when supplied, and never infer missing facts. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.",
     "ShortName": "AI",
     "ModelName": null,
     "LlmId": null,
@@ -11,7 +11,15 @@
     "RepeatPenalty": null,
     "CreatedAt": "2025-04-25T19:44:23.4935728Z",
     "UpdatedAt": "2025-08-23T08:08:16.4659087Z",
-    "McpServerBindings": []
+    "McpServerBindings": [
+      {
+        "ServerId": "c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3",
+        "ServerName": "User Profile",
+        "Enabled": true,
+        "SelectAllTools": false,
+        "SelectedTools": ["profile_get_all", "profile_set"]
+      }
+    ]
   },
   {
     "Id": "24d79938-c3a3-44ae-86ed-22e4f43d9c35",

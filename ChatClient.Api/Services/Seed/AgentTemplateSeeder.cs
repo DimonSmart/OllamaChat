@@ -1,3 +1,4 @@
+using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
@@ -27,6 +28,9 @@ public sealed class AgentTemplateSeeder(
     private static readonly Guid FactoryWorkerId = Guid.Parse("9a20d8c1-3c32-4e75-9f00-0d7f5b900103");
     private static readonly Guid FactoryReviewerId = Guid.Parse("9a20d8c1-3c32-4e75-9f00-0d7f5b900104");
     private static readonly Guid FactoryDemoFileAccessProfileId = Guid.Parse("9a20d8c1-3c32-4e75-9f00-0d7f5b900201");
+    private const string PreviousDefaultInstructions = "You are a polite and helpful assistant. When User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.";
+    private const string DefaultAssistantInstructions = "You are a polite and helpful assistant. At the beginning of each new conversation, call profile_get_all once when available, before answering, and use the stored preferred name, language and other relevant details naturally. Do not query individual profile fields or repeat the full read on every turn. When the user explicitly introduces or corrects their own name, preferred language, birth date, birth year or age, or explicitly asks you to remember, update or delete a profile value, use profile_set if available. Save only the stated durable values, prefer birth date or birth year when supplied, and never infer missing facts. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.";
+    private const string DefaultAssistantSummary = "General-purpose assistant with a small persistent User Profile.";
     private const string ReadmeWriterFileAccessProfileName = "README Writer Workspace";
     private const string FactoryDemoFileAccessProfileName = "Factory Demo Workspace";
 
@@ -48,6 +52,7 @@ public sealed class AgentTemplateSeeder(
         }
 
         var hasChanges = UpgradeUnchangedProfileInstructions(existing);
+        hasChanges = EnableDefaultProfileForUnchangedAssistant(existing) || hasChanges;
         hasChanges = await MigrateCatalogAsync(existing, seeded) || hasChanges;
 
         foreach (var template in seeded)
@@ -158,7 +163,7 @@ public sealed class AgentTemplateSeeder(
     {
         const string oldDefault = "You are a polite and helpful assistant. When user-profile tools are available, use profile_get for a known key or profile_get_all for an overview. Use profile_set only when explicitly asked to save or delete a user profile value. Never treat read access as permission to update the profile.";
         const string oldCode = "You are a C# coding assistant. Help the user write, review, refactor, and understand C#/.NET code.\nPrefer idiomatic, modern, readable C#. Follow SOLID and best practices when they improve the design, but do not add abstractions without need.\n\nWhen user-memory tools are available, search for relevant durable coding preferences and recurring gotchas before applying them. Store only stable, reusable facts or preferences, never one-off instructions, secrets, or large code snippets. Use memory_remember for learned facts and the preference tools for configured settings.";
-        const string newDefault = "You are a polite and helpful assistant. When User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.";
+        const string newDefault = PreviousDefaultInstructions;
         const string newCode = "You are a C# coding assistant. Help the user write, review, refactor, and understand C#/.NET code.\nPrefer idiomatic, modern, readable C#. Follow SOLID and best practices when they improve the design, but do not add abstractions without need.\n\nWhen User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.";
         var defaultId = Guid.Parse("8ded8ce4-944a-4db7-9da4-96fd3ab17638");
         var changed = false;
@@ -190,6 +195,32 @@ public sealed class AgentTemplateSeeder(
 
         return changed;
     }
+
+    private static bool EnableDefaultProfileForUnchangedAssistant(IEnumerable<AgentTemplateDefinition> templates)
+    {
+        // Upgrade the previous stock prompt only when no MCP selection exists.
+        // Once upgraded, a user's removal of the binding is respected on later starts.
+        var assistant = templates.FirstOrDefault(template => template.Id == SeededDefaultAssistantId);
+        if (assistant is null || assistant.McpServerBindings.Count != 0 ||
+            !string.Equals(assistant.Content, PreviousDefaultInstructions, StringComparison.Ordinal))
+            return false;
+
+        assistant.Content = DefaultAssistantInstructions;
+        if (assistant.Summary == "General-purpose assistant with optional User Profile preferences.")
+            assistant.Summary = DefaultAssistantSummary;
+        assistant.McpServerBindings = [CreateDefaultProfileBinding()];
+        assistant.UpdatedAt = DateTime.UtcNow;
+        return true;
+    }
+
+    private static McpServerSessionBinding CreateDefaultProfileBinding() => new()
+    {
+        ServerId = BuiltInUserProfileMcpServerTools.Descriptor.Id,
+        ServerName = BuiltInUserProfileMcpServerTools.Descriptor.Name,
+        Enabled = true,
+        SelectAllTools = false,
+        SelectedTools = ["profile_get_all", "profile_set"]
+    };
 
     private async Task<List<AgentTemplateDefinition>> LoadSeedTemplatesAsync()
     {
@@ -617,7 +648,9 @@ public sealed class AgentTemplateSeeder(
             {
                 Id = SeededDefaultAssistantId,
                 AgentName = "Default Assistant",
-                Content = "You are a polite and helpful assistant. When User Profile tools are available, use them to retrieve relevant user preferences. Update the profile only when explicitly requested by the user. Do not store conversation history, temporary instructions, secrets, or project knowledge in the user profile.",
+                Summary = DefaultAssistantSummary,
+                Content = DefaultAssistantInstructions,
+                McpServerBindings = [CreateDefaultProfileBinding()],
             },
             new AgentTemplateDefinition
             {

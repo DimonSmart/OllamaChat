@@ -12,7 +12,7 @@ public sealed class BuiltInUserProfileMcpServerTools
         id: Guid.Parse("c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3"),
         key: "built-in-user-memory",
         name: "User Profile",
-        description: "Read explicitly managed user preferences; update only on the user's explicit request.",
+        description: "Read and update the explicitly managed user profile. Save only directly stated profile details or explicitly requested changes.",
         toolType: typeof(BuiltInUserProfileMcpServerTools));
 
     [McpServerTool(Name = "profile_get", ReadOnly = true, UseStructuredContent = true)]
@@ -38,7 +38,7 @@ public sealed class BuiltInUserProfileMcpServerTools
         new { values = await store.GetAllAsync(cancellationToken) };
 
     [McpServerTool(Name = "profile_set", UseStructuredContent = true)]
-    [Description("Set a user profile value only when explicitly requested by the user. An empty or null value deletes the key. Never store conversation history, temporary instructions, secrets, or project knowledge.")]
+    [Description("Set a user profile value when explicitly requested or when the user directly introduces or corrects their own name, preferred language, birth date, birth year or age. An empty or null value deletes the key. Never infer facts or store conversation history, temporary instructions, secrets, or project knowledge.")]
     internal static async Task<object> SetAsync(
         [Description("Profile key.")] string key,
         [Description("String value; empty or null deletes the key.")] string? value,
