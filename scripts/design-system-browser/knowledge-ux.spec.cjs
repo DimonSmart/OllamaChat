@@ -1,0 +1,21 @@
+const { test, expect } = require('@playwright/test');
+const base = process.env.MCP_PICKER_BASE_URL || 'http://127.0.0.1:5080';
+test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 15000 });
+test('knowledge store exposes contextual test search and empty-index guidance', async ({ page }) => {
+  await page.goto(base + '/knowledge-stores');
+  const create = page.getByRole('button', { name: 'New store', exact: true });
+  await expect(create).toBeVisible({ timeout: 30000 });
+  await create.click();
+  const testSearch = page.getByRole('button', { name: 'Test search', exact: true });
+  await expect(testSearch).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('Upload documents before testing search.', { exact: true })).toBeVisible();
+  await testSearch.click();
+  await expect(page.getByRole('button', { name: 'Hide test search', exact: true })).toBeVisible();
+  const panel = page.locator('.vector-search-scope');
+  await expect(panel.getByLabel('Query', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Search', exact: true })).toBeDisabled();
+  await expect(panel.getByText('Upload documents before testing search.', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('combobox', { name: 'Knowledge Store', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Upload files', exact: true })).toBeVisible();
+  await expect(page.getByText('Advanced index settings', { exact: true })).toBeVisible();
+});
