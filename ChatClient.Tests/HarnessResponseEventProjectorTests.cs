@@ -49,6 +49,33 @@ public sealed class HarnessResponseEventProjectorTests
     }
 
     [Fact]
+    public void Project_MeasuresToolDurationUsingLocalClockRatherThanProviderTimestamps()
+    {
+        var clock = new TestClock(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
+        var projector = new HarnessResponseEventProjector(
+            NullLogger<HarnessResponseEventProjector>.Instance, clock).CreateProjection();
+        var metadata = new Dictionary<string, AgenticRegisteredTool>();
+        var started = Assert.IsType<HarnessToolCallStarted>(Assert.Single(projector.Project(
+            new AgentResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("call-time", "schedule")])
+            { CreatedAt = DateTimeOffset.UnixEpoch }, metadata)));
+
+        clock.Now += TimeSpan.FromSeconds(2.5);
+        var completed = Assert.IsType<HarnessToolCallCompleted>(Assert.Single(projector.Project(
+            new AgentResponseUpdate(ChatRole.Assistant, [new FunctionResultContent("call-time", new { ok = true })])
+            { CreatedAt = DateTimeOffset.UnixEpoch.AddDays(1) }, metadata)));
+
+        Assert.Equal(clock.Now - TimeSpan.FromSeconds(2.5), started.StartedAt);
+        Assert.Equal(started.StartedAt, completed.StartedAt);
+        Assert.Equal(TimeSpan.FromSeconds(2.5), completed.CompletedAt - completed.StartedAt);
+    }
+
+    private sealed class TestClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
     public void Project_MapsFailureAndIgnoresUnknownContent()
     {
         var projector = new HarnessResponseEventProjector(

@@ -68,6 +68,11 @@ public sealed record ToolCallPresentation(string Title, string? Summary, string 
         return new(title, Abbreviate(summary, 94), request, response, isChat);
     }
 
+    public static TimeSpan? GetDuration(ToolInvocationViewState call) =>
+        call.CompletedAt is { } end && call.StartedAt > DateTimeOffset.UnixEpoch && end >= call.StartedAt
+            ? end - call.StartedAt
+            : null;
+
     public static Guid? GetRelatedChatId(ToolInvocationViewState call)
     {
         if (!IsChatManagement(call))
@@ -147,8 +152,8 @@ public sealed record ToolCallPresentation(string Title, string? Summary, string 
             var fields = element.Value.EnumerateObject()
                 .Where(static p => !p.Name.EndsWith("Id", StringComparison.OrdinalIgnoreCase) && p.Name != "_meta")
                 .ToDictionary(static p => p.Name, static p => p.Value);
-            return JsonSerializer.Serialize(fields, new JsonSerializerOptions { WriteIndented = true });
+            return ReadableJson.Format(fields);
         }
-        return JsonSerializer.Serialize(element.Value, new JsonSerializerOptions { WriteIndented = true });
+        return ReadableJson.Format(element.Value);
     }
 }

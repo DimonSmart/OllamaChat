@@ -143,7 +143,7 @@
         try
         {
             using var document = JsonDocument.Parse(blob.Content);
-            return JsonSerializer.Serialize(document.RootElement, new JsonSerializerOptions { WriteIndented = true });
+            return ReadableJson.Format(document.RootElement);
         }
         catch { return "Structured representation unavailable.\n" + blob.Content; }
     }

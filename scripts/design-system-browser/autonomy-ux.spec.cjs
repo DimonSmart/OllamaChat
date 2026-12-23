@@ -11,6 +11,15 @@ test('agent creates a mark and timer, timer wakes the saved chat and agent rewin
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.getByText('Monitoring configured', { exact: true })).toBeVisible({ timeout: 30000 });
   await expect(page.getByText('Context mark saved: watch', { exact: true })).toBeVisible({ timeout: 30000 });
+  const schedule = page.locator('.mcp-call').filter({ has: page.locator('.mcp-call-summary').filter({ hasText: 'Schedule' }) });
+  await expect(schedule).toHaveCount(1);
+  await schedule.locator('.mcp-call-summary').click();
+  const request = schedule.locator('.mcp-call-pre').first();
+  await expect(request).toContainText('Проверь сборку');
+  await expect(request).not.toContainText('\\u04');
+  const durationText = await schedule.locator('.mcp-call-summary span.mud-text-secondary').innerText();
+  expect(Number.parseFloat(durationText.replace(',', '.'))).toBeLessThan(120);
+
   const row = page.locator('.open-chat-row').filter({ hasText: 'autonomy setup' });
   await expect(row.getByLabel('Scheduled wakeup')).toBeVisible({ timeout: 30000 });
   await page.goto(base + '/scheduled-tasks');

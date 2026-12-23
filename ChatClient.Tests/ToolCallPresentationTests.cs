@@ -1,5 +1,6 @@
 using ChatClient.Api.Client.Services;
 using ChatClient.Domain.Models;
+using System.Text.Json;
 
 namespace ChatClient.Tests;
 
@@ -39,6 +40,48 @@ public sealed class ToolCallPresentationTests
         Assert.Equal("Read file", view.Title);
         Assert.Equal("not-json", view.Request);
         Assert.Equal("File content", view.Response);
+    }
+
+    [Fact]
+    public void ScheduledToolShowsUnicodeInRequestAndResultWithoutChangingStoredJson()
+    {
+        var args = """{"name":"daily-new-issues-check","message":"\u041f\u0440\u043e\u0432\u0435\u0440\u044c issues в Málaga","delayMinutes":1440,"repeat":true}""";
+        var result = """{"structuredContent":{"\u0421\u0442\u0430\u0442\u0443\u0441":"\u0413\u043e\u0442\u043e\u0432\u043e"}}""";
+        var call = Create("Built-in Scheduled Tasks MCP Server", "schedule", args, result);
+        var view = ToolCallPresentation.From(call);
+
+        Assert.Contains("Проверь issues в Málaga", view.Request);
+        Assert.Contains("Статус", view.Response);
+        Assert.Contains("Готово", view.Response);
+        Assert.DoesNotContain("\\u04", view.Request, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\\u04", view.Response!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(args, call.Arguments);
+        Assert.Equal(result, call.Result);
+        using var request = JsonDocument.Parse(view.Request);
+        Assert.Equal("Проверь issues в Málaga", request.RootElement.GetProperty("message").GetString());
+        Assert.Equal(1440, request.RootElement.GetProperty("delayMinutes").GetInt32());
+        Assert.True(request.RootElement.GetProperty("repeat").GetBoolean());
+    }
+
+    [Fact]
+    public void ReadableJsonPreservesLiteralEscapesAndValidJson()
+    {
+        const string expected = "Кириллица, café, \"quoted\"\n\\u0410 <script>";
+        var formatted = ReadableJson.Format(new { message = expected });
+        Assert.Contains("Кириллица, café", formatted);
+        Assert.DoesNotContain("<script>", formatted);
+        using var doc = JsonDocument.Parse(formatted);
+        Assert.Equal(expected, doc.RootElement.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public void InvalidLegacyToolTimestampDoesNotDisplayAbsurdDuration()
+    {
+        var call = Create("Example MCP", "schedule", "{}", "{}");
+        var end = DateTimeOffset.UtcNow;
+        Assert.Null(ToolCallPresentation.GetDuration(call with { StartedAt = DateTimeOffset.UnixEpoch, CompletedAt = end }));
+        Assert.Null(ToolCallPresentation.GetDuration(call with { StartedAt = end, CompletedAt = end.AddSeconds(-1) }));
+        Assert.Equal(TimeSpan.FromSeconds(2), ToolCallPresentation.GetDuration(call with { StartedAt = end.AddSeconds(-2), CompletedAt = end }));
     }
 
     private static ToolInvocationViewState Create(string server, string name, string args, string result) =>

@@ -7,11 +7,11 @@ using System.Text.Json;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
-public sealed class HarnessResponseEventProjector(ILogger<HarnessResponseEventProjector> logger)
+public sealed class HarnessResponseEventProjector(ILogger<HarnessResponseEventProjector> logger, TimeProvider? timeProvider = null)
 {
-    internal Projection CreateProjection() => new(logger);
+    internal Projection CreateProjection() => new(logger, timeProvider ?? TimeProvider.System);
 
-    internal sealed class Projection(ILogger logger)
+    internal sealed class Projection(ILogger logger, TimeProvider clock)
     {
         private static readonly JsonSerializerOptions DisplayJsonOptions = new()
         {
@@ -50,14 +50,14 @@ public sealed class HarnessResponseEventProjector(ILogger<HarnessResponseEventPr
                         break;
 
                     case FunctionCallContent call:
-                        events.Add(ProjectCall(call, metadataByName, update.CreatedAt));
+                        events.Add(ProjectCall(call, metadataByName));
                         break;
 
                     case FunctionResultContent result when _suppressedCallIds.Remove(result.CallId):
                         break;
 
                     case FunctionResultContent result:
-                        events.Add(ProjectResult(result, update.CreatedAt));
+                        events.Add(ProjectResult(result));
                         break;
 
                     case ToolApprovalRequestContent approval:
@@ -91,10 +91,11 @@ public sealed class HarnessResponseEventProjector(ILogger<HarnessResponseEventPr
 
         private HarnessToolCallStarted ProjectCall(
             FunctionCallContent call,
-        IReadOnlyDictionary<string, AgenticRegisteredTool> metadataByName,
-        DateTimeOffset? createdAt)
+            IReadOnlyDictionary<string, AgenticRegisteredTool> metadataByName)
         {
-            var startedAt = createdAt ?? DateTimeOffset.UtcNow;
+            // Provider response timestamps can be missing, stale or Unix epoch.
+            // Measure observed tool events against the same application clock.
+            var startedAt = clock.GetUtcNow();
             if (call.RawRepresentation is ToolInvocationViewState projected)
             {
                 var projectedPending = new PendingToolCall(
@@ -145,9 +146,9 @@ public sealed class HarnessResponseEventProjector(ILogger<HarnessResponseEventPr
                 pending.StartedAt);
         }
 
-        private HarnessResponseEvent ProjectResult(FunctionResultContent result, DateTimeOffset? createdAt)
+        private HarnessResponseEvent ProjectResult(FunctionResultContent result)
         {
-            var completedAt = createdAt ?? DateTimeOffset.UtcNow;
+            var completedAt = clock.GetUtcNow();
             if (result.RawRepresentation is ToolInvocationViewState projected)
             {
                 _pendingCalls.Remove(projected.CallId);

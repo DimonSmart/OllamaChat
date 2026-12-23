@@ -328,7 +328,7 @@
             using var interactionScope = McpUserInteractionService.BeginInteractionScope(McpInteractionScope.Playground);
             var obj = await tool.CallAsync(args, null, null);
             var elem = JsonSerializer.SerializeToElement(obj);
-            rawResult = JsonSerializer.Serialize(elem, new JsonSerializerOptions { WriteIndented = true });
+            rawResult = ReadableJson.Format(elem);
             contentResult = FormatContent(elem);
             showRaw = contentResult is null;
         }
@@ -431,7 +431,7 @@
         {
             JsonValueKind.Array => string.Join("\n", content.EnumerateArray().Select(FormatContentItem)),
             JsonValueKind.String => FormatStringContent(content.GetString()),
-            _ => JsonSerializer.Serialize(content, new JsonSerializerOptions { WriteIndented = true })
+            _ => ReadableJson.Format(content)
         };
     }
 
@@ -439,7 +439,7 @@
     {
         if (elem.ValueKind == JsonValueKind.Object && elem.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
             return FormatStringContent(text.GetString());
-        return JsonSerializer.Serialize(elem, new JsonSerializerOptions { WriteIndented = true });
+        return ReadableJson.Format(elem);
     }
 
     private static string FormatStringContent(string? str)
@@ -449,7 +449,7 @@
         try
         {
             using var doc = JsonDocument.Parse(str);
-            return JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true });
+            return ReadableJson.Format(doc.RootElement);
         }
         catch
         {

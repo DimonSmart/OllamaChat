@@ -40,7 +40,7 @@ class Autonomy(Handler):
             if "mark" in names and "mark" not in called:
                 tool, args = "mark", {"name": "watch"}
             elif "schedule" in names and "schedule" not in called:
-                tool, args = "schedule", {"name": "Build watch", "message": "autonomy poll", "delayMinutes": 1, "repeat": True}
+                tool, args = "schedule", {"name": "Build watch", "message": "autonomy poll — Проверь сборку", "delayMinutes": 1, "repeat": True}
             else:
                 response = "Monitoring configured" if "mark" in called and "schedule" in called else "Missing autonomy tools"
         elif "autonomy poll" in prompt:

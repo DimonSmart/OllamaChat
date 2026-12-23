@@ -13,9 +13,9 @@
                 <span> · @Presentation.Summary</span>
             }
         </span>
-        @if (Call.CompletedAt is { } end)
+        @if (ToolCallPresentation.GetDuration(Call) is { } duration)
         {
-            <span class="mud-text-secondary">@((end - Call.StartedAt).TotalSeconds.ToString("0.#")) s</span>
+            <span class="mud-text-secondary">@(duration.TotalSeconds.ToString("0.#")) s</span>
         }
         <MudTooltip Text="@Call.Status.ToString()">
             <MudIcon Icon="@StatusIcon" Color="@StatusColor" Size="Size.Small" Class="@StatusIconClass" aria-label="@Call.Status.ToString()" />
