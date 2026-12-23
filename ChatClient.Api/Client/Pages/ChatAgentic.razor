@@ -321,6 +321,7 @@
     [SupplyParameterFromQuery(Name = "agent")] public Guid? RequestedAgentId { get; set; }
     [SupplyParameterFromQuery(Name = "workflow")] public Guid? RequestedWorkflowId { get; set; }
     private bool preparingCatalogLaunch;
+    private AgentDefinitionReference? lastRequestedDefinition;
 
     private Guid? lastRequestedChatId;
     private Guid? openingChatId;
@@ -481,8 +482,11 @@
             : RequestedWorkflowId is Guid workflowId
                 ? new AgentDefinitionReference(AgentDefinitionKind.SavedWorkflow, workflowId.ToString("D"))
                 : null;
-        if (requested is not null && !preparingCatalogLaunch && !isStartingChat)
+        if (requested is null) lastRequestedDefinition = null;
+        if (requested is not null && !AgentDefinitionReferenceComparer.Instance.Equals(requested, lastRequestedDefinition) &&
+            !preparingCatalogLaunch && !isStartingChat)
         {
+            lastRequestedDefinition = requested;
             preparingCatalogLaunch = true;
             try
             {
@@ -496,11 +500,7 @@
                 if (selectedDefinition is null)
                     startError = "The selected agent or workflow is no longer available. Choose another definition.";
             }
-            finally
-            {
-                preparingCatalogLaunch = false;
-                NavigationManager.NavigateTo("/chat", replace: true);
-            }
+            finally { preparingCatalogLaunch = false; }
             return;
         }
         if (SameSelection(previousUiModelSelection, UiModelSelection))
@@ -586,6 +586,8 @@
         UpdateChildModelDefault();
         ChatSelection.Select(null);
         if (SelectedSession is null && catalogItems.Count == 0) await LoadLaunchCatalogAsync();
+        if (parentChatId is null && (RequestedAgentId is not null || RequestedWorkflowId is not null || RequestedChatId is not null))
+            NavigationManager.NavigateTo("/chat", replace: true);
     }
 
     private Task StartWithMessageAsync((string text, IReadOnlyList<AppChatMessageFile> files) message) => StartChat(message);
@@ -642,6 +644,8 @@
             AttachSelectedSession();
             chatStarted = true;
             launchDraft = new ChatDraft();
+            if (RequestedAgentId is not null || RequestedWorkflowId is not null || RequestedChatId is not null)
+                NavigationManager.NavigateTo("/chat", replace: true);
             session.Draft.Text = string.Empty;
             if (resolved.Descriptor.LaunchBehavior == AgentLaunchBehavior.RunOnStart)
             {

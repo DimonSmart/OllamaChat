@@ -7,9 +7,10 @@ const output = path.join(path.resolve(process.env.VISUAL_EVIDENCE_DIR || 'visual
 const modal = page => page.locator('.mud-dialog:visible');
 
 async function choose(page, trigger, value) {
+  await expect(trigger).toBeEnabled({ timeout: 30000 });
   await trigger.click();
-  const id = await trigger.getAttribute('aria-controls');
-  await page.locator('[id="' + id + '"]').getByText(value, { exact: true }).click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('option', { name: value, exact: true }).click();
 }
 
 test.use({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', actionTimeout: 15000 });

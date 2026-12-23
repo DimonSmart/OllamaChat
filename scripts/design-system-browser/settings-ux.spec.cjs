@@ -47,9 +47,11 @@ test('scheduled tasks use consistent task terminology and compact list', async (
   const name = `UX verification task ${Date.now()}`;
   await page.goto(base + '/scheduled-tasks');
   await expect(page.getByText('Scheduled times trigger notifications. An attached agent runs only when you choose Run Now.')).toBeVisible();
-  await page.getByRole('button', { name: 'Add Task', exact: true }).click();
+  const add = page.getByRole('button', { name: 'Add Task', exact: true });
+  await expect(add).toBeEnabled({ timeout: 30000 });
+  await add.click();
   const modal = page.locator('.mud-dialog:visible');
-  await expect(modal.getByText('Create Task', { exact: true })).toBeVisible();
+  await expect(modal.getByText('Create Task', { exact: true })).toBeVisible({ timeout: 30000 });
   await modal.getByLabel('Name', { exact: true }).fill(name);
   // A disabled fixture does not fire notifications or start agents.
   await modal.getByText('Enabled', { exact: true }).click();
