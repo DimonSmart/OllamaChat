@@ -25,3 +25,16 @@ VISUAL_REVISION=after npm test
 Set `VISUAL_EVIDENCE_DIR` to an absolute output directory and run against a checkout of the baseline with `VISUAL_REVISION=before` to record baseline metrics without asserting the new CSS tokens. Inspect screenshots and JSON metrics. The fixture data is disposable.
 
 Navigation evidence includes matching `navigation-default` and `navigation-expanded` images at the four standard sizes in both themes. The flat baseline has no expansion controls, so both baseline images intentionally show the old menu. The head additionally verifies all twenty destinations, independent groups, keyboard activation, browser-local state, history, chat aliases, and session continuity. The offline test exercises the actual navigation links with the LLM fixture stopped.
+
+## Autonomous chat verification
+
+The autonomy fixture exposes only a local deterministic model and enables Chat Context and Scheduled Tasks MCP in an isolated Default Assistant. It drives actual `mark`, `schedule` and `rewind` calls, then verifies a manual wakeup and a subsequent real one-minute Quartz firing on the same saved chat. The run is not a real LLM benchmark.
+
+Use the same isolated host setup above, replacing both fixture commands with:
+
+```bash
+python3 scripts/design-system-browser/autonomy-fixture.py seed "$OLLAMACHAT_STORAGE_ROOT"
+python3 scripts/design-system-browser/autonomy-fixture.py serve &
+```
+
+With the application running, execute `npm run test:autonomy` in this directory.

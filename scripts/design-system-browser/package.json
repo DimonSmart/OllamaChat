@@ -2,6 +2,7 @@
   "private": true,
   "scripts": {
     "test": "playwright test visual.spec.cjs --workers=1 --reporter=list",
+    "test:autonomy": "playwright test autonomy-ux.spec.cjs --workers=1 --reporter=list",
     "test:ux": "playwright test unified-chats-ux.spec.cjs catalog-launch.spec.cjs plugins-skills-ux.spec.cjs settings-ux.spec.cjs knowledge-ux.spec.cjs --workers=1 --reporter=list"
   },
   "devDependencies": {

@@ -1,0 +1,34 @@
+const { test, expect } = require('@playwright/test');
+const base = process.env.MCP_PICKER_BASE_URL || 'http://127.0.0.1:5080';
+test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 15000 });
+test('agent creates a mark and timer, timer wakes the saved chat and agent rewinds', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto(base + '/chat');
+  await page.locator('.open-chat-list').getByRole('button', { name: 'New chat' }).click();
+  const input = page.locator('.chat-composer textarea');
+  await expect(input).toBeVisible({ timeout: 30000 });
+  await input.fill('autonomy setup');
+  await page.getByRole('button', { name: 'Send message', exact: true }).click();
+  await expect(page.getByText('Monitoring configured', { exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('Context mark saved: watch', { exact: true })).toBeVisible({ timeout: 30000 });
+  const row = page.locator('.open-chat-row').filter({ hasText: 'autonomy setup' });
+  await expect(row.getByLabel('Scheduled wakeup')).toBeVisible({ timeout: 30000 });
+  await page.goto(base + '/scheduled-tasks');
+  const task = page.getByRole('row').filter({ hasText: 'Build watch' });
+  await expect(task).toBeVisible({ timeout: 30000 });
+  await expect(task.getByText(/Chat:/)).toBeVisible();
+  await task.getByRole('button',{name:'Run Now',exact:true}).click();
+  await expect(task.getByText('Completed',{exact:true})).toBeVisible({timeout:30000});
+  // The next turn must be triggered by Quartz, not by another button click.
+  await expect(task.getByText('Last: —',{exact:true})).toHaveCount(0,{timeout:90000});
+  await expect(task.getByRole('button',{name:'Run Now',exact:true})).toBeEnabled({timeout:30000});
+  await task.getByRole('button',{name:'History',exact:true}).click();
+  await expect(page.locator('.mud-dialog:visible').getByText(/· Completed/)).toHaveCount(2);
+  await page.locator('.mud-dialog:visible').getByRole('button',{name:'Close',exact:true}).last().click();
+  await task.getByRole('switch').click();
+  await expect(task.getByText('Disabled',{exact:true})).toBeVisible();
+  await page.goto(base + '/chat');
+  await row.locator('.open-chat-select').click();
+  await expect(page.getByText('No build change',{exact:true})).toHaveCount(2);
+  await expect(page.getByText('Context rewound to watch. The transcript and external actions are preserved.',{exact:true})).toHaveCount(2);
+});
