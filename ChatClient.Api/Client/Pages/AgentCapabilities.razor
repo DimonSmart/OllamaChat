@@ -1,0 +1,50 @@
+@page "/agent-capabilities"
+
+<AppPage Title="Agent Capabilities" Layout="AppPageLayout.Form">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        Create reusable capability profiles, then select them in the <MudLink Href="/agent-templates">agent editor</MudLink>.
+    </MudText>
+
+    <AppSection Title="Planning and execution">
+        <MudStack Spacing="2">
+            <MudStack Spacing="0">
+                <MudLink Href="/todo-provider-profiles">Task planning</MudLink>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Let agents create and update to-do lists as they work.</MudText>
+            </MudStack>
+            <MudStack Spacing="0">
+                <MudLink Href="/agent-mode-provider-profiles">Agent modes</MudLink>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Define execution modes, such as planning and implementation.</MudText>
+            </MudStack>
+        </MudStack>
+    </AppSection>
+
+    <AppSection Title="Tools and permissions">
+        <MudStack Spacing="2">
+            <MudStack Spacing="0">
+                <MudLink Href="/file-access-provider-profiles">File access</MudLink>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Set file permissions and approval requirements.</MudText>
+            </MudStack>
+            <MudStack Spacing="0">
+                <MudLink Href="/sandbox-profiles">Sandboxed execution</MudLink>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Configure isolated environments for running commands.</MudText>
+            </MudStack>
+            <MudStack Spacing="0">
+                <MudLink Href="/agent-skills-profiles">Skills</MudLink>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Choose skills from folders and <MudLink Href="/plugins">installed plugins</MudLink>.</MudText>
+            </MudStack>
+        </MudStack>
+    </AppSection>
+
+    <AppSection Title="Knowledge and context">
+        <MudStack Spacing="2">
+            <MudStack Spacing="0">
+                <MudLink Href="/rag-provider-profiles">Knowledge retrieval (RAG)</MudLink>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Configure how agents search and use knowledge sources.</MudText>
+            </MudStack>
+            <MudStack Spacing="0">
+                <MudLink Href="/compaction-profiles">Context management</MudLink>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Keep long conversations within the model's context window.</MudText>
+            </MudStack>
+        </MudStack>
+    </AppSection>
+</AppPage>

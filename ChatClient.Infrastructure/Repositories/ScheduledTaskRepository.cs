@@ -52,6 +52,6 @@ public sealed class ScheduledTaskRepository : IScheduledTaskRepository
         if (items.Any(static item => item is null))
             throw new InvalidDataException("Scheduled tasks JSON contains a null record.");
         if (items.GroupBy(static item => item.Id).Any(static group => group.Count() > 1))
-            throw new InvalidDataException("Scheduled tasks JSON contains duplicate timer IDs.");
+            throw new InvalidDataException("Scheduled tasks JSON contains duplicate task IDs.");
     }
 }

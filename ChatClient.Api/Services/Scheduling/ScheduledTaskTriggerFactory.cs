@@ -91,7 +91,7 @@ public sealed class ScheduledTaskTriggerFactory
     public ITrigger Build(ScheduledTaskDefinition definition, DateTimeOffset now)
     {
         if (definition.Id == Guid.Empty)
-            throw new ArgumentException("Timer ID must not be empty.");
+            throw new ArgumentException("Scheduled task ID must not be empty.");
         if (string.IsNullOrWhiteSpace(definition.Name))
             throw new ArgumentException("Name is required.");
         var zone = ResolveTimeZone(definition.TimeZoneId);

@@ -110,7 +110,7 @@
             await InvokeAsync(() =>
             {
                 if (_disposed) return;
-                Snackbar.Add($"Timer fired: {notification.TimerName}", Severity.Info,
+                Snackbar.Add($"Scheduled task fired: {notification.TimerName}", Severity.Info,
                     options => options.DuplicatesBehavior = SnackbarDuplicatesBehavior.Allow);
             });
         }

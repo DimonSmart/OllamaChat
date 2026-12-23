@@ -17,13 +17,16 @@
 @inject ILogger<ScheduledTasks> TimerLogger
 
 <AppPage Title="Scheduled Tasks">
-    <AppCrudToolbar AddText="Add Timer" OnAdd="AddTimer" AddDisabled="@(!string.IsNullOrEmpty(storageError))"
-                    SearchText="@searchText" SearchTextChanged="OnSearch" SearchPlaceholder="Search timers...">
+    <AppCrudToolbar AddText="Add Task" OnAdd="AddTimer" AddDisabled="@(!string.IsNullOrEmpty(storageError))"
+                    SearchText="@searchText" SearchTextChanged="OnSearch" SearchPlaceholder="Search tasks...">
         <Actions>
             <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small"
                        OnClick="LoadAsync">Reload</MudButton>
         </Actions>
     </AppCrudToolbar>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+        Scheduled times trigger notifications. An attached agent runs only when you choose Run Now.
+    </MudText>
 
     @if (!string.IsNullOrWhiteSpace(storageError))
     {
@@ -35,7 +38,7 @@
     @if (pendingCleanup.Count > 0)
     {
         <MudAlert Severity="Severity.Warning" Dense="true">
-            @pendingCleanup.Count deleted timer(s) still need Quartz cleanup.
+            @pendingCleanup.Count deleted task(s) require synchronization.
             <MudButton Size="Size.Small" Color="Color.Warning" OnClick="RetryCleanupAsync">Retry synchronization</MudButton>
         </MudAlert>
     }
@@ -43,12 +46,16 @@
     @if (ManualRuns.Current is { } global)
     {
         <MudAlert Severity="Severity.Info" Dense="true">
-            The global manual execution slot is busy with timer @global.TimerName.
+            Manual run in progress: @global.TimerName.
         </MudAlert>
     }
     @if (loading)
     {
         <AppLoadingState Message="Loading scheduled tasks..." />
+    }
+    else if (storageError is null && filtered.Count == 0)
+    {
+        <MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(timers.Count > 0 && !string.IsNullOrWhiteSpace(searchText) ? "No matching scheduled tasks." : "No scheduled tasks yet.")</MudText>
     }
     else if (storageError is null)
     {
@@ -61,18 +68,17 @@
                         {
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Item.Definition.Description</MudText>
                         }
+                        @if (context.Item.Definition.AgentExecution is { } execution)
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Agent: @AgentLabel(execution.AgentId)</MudText>
+                        }
                     </CellTemplate>
                 </TemplateColumn>
                 <TemplateColumn Title="Schedule">
-                    <CellTemplate><MudText Typo="Typo.body2">@Summary(context.Item.Definition.Schedule)</MudText></CellTemplate>
-                </TemplateColumn>
-                <TemplateColumn Title="Agent">
                     <CellTemplate>
-                        <MudText Typo="Typo.body2">@AgentLabel(context.Item.Definition.AgentExecution?.AgentId)</MudText>
+                        <MudText Typo="Typo.body2">@Summary(context.Item.Definition.Schedule)</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Item.Definition.TimeZoneId</MudText>
                     </CellTemplate>
-                </TemplateColumn>
-                <TemplateColumn Title="Time Zone">
-                    <CellTemplate><MudText Typo="Typo.body2">@context.Item.Definition.TimeZoneId</MudText></CellTemplate>
                 </TemplateColumn>
                 <TemplateColumn Title="Status" SortBy="x => x.Status">
                     <CellTemplate>
@@ -84,32 +90,23 @@
                             <MudTooltip Text="@error"><MudIcon Icon="@Icons.Material.Filled.Info" Size="Size.Small" Color="Color.Error" /></MudTooltip>
                             <MudText Typo="Typo.caption" Color="Color.Error">@error</MudText>
                         }
-                    </CellTemplate>
-                </TemplateColumn>
-                <TemplateColumn Title="Manual Run">
-                    <CellTemplate>
                         @if (ManualRuns.ForTimer(context.Item.Definition.Id) is { } manual)
                         {
-                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
-                                     Color="@(manual.Status == ManualRunStatus.Failed ? Color.Error : Color.Default)">
-                                @manual.Status
-                            </MudChip>
+                            <MudText Typo="Typo.caption" Color="@(manual.Status == ManualRunStatus.Failed ? Color.Error : Color.Default)">
+                                Manual run: @manual.Status
+                            </MudText>
                             @if (manual.CancellationRequested is not null && manual.Status == ManualRunStatus.Running)
                             {
-                                <MudText Typo="Typo.caption">@manual.CancellationRequested requested</MudText>
+                                <MudText Typo="Typo.caption">Cancellation requested</MudText>
                             }
-                        }
-                        else
-                        {
-                            <MudText Typo="Typo.body2">—</MudText>
                         }
                     </CellTemplate>
                 </TemplateColumn>
-                <TemplateColumn Title="Last Fired" SortBy="x => x.LastFiredUtc">
-                    <CellTemplate><MudText Typo="Typo.body2">@DisplayTime(context.Item.LastFiredUtc, context.Item.Definition.TimeZoneId)</MudText></CellTemplate>
-                </TemplateColumn>
-                <TemplateColumn Title="Next Fire" SortBy="x => x.NextFireUtc">
-                    <CellTemplate><MudText Typo="Typo.body2">@DisplayTime(context.Item.NextFireUtc, context.Item.Definition.TimeZoneId)</MudText></CellTemplate>
+                <TemplateColumn Title="Next trigger" SortBy="x => x.NextFireUtc">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2">@DisplayTime(context.Item.NextFireUtc, context.Item.Definition.TimeZoneId)</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Last: @DisplayTime(context.Item.LastFiredUtc, context.Item.Definition.TimeZoneId)</MudText>
+                    </CellTemplate>
                 </TemplateColumn>
                 <TemplateColumn Title="Enabled">
                     <CellTemplate>
@@ -130,15 +127,15 @@
                             {
                                 <MudButton Size="Size.Small" OnClick="@(() => OpenRun(context.Item.Definition.Id))">Result</MudButton>
                             }
-                            <MudTooltip Text="Edit timer"><MudIconButton Icon="@Icons.Material.Filled.Edit"
-                                Size="Size.Small" aria-label="Edit timer"
+                            <MudTooltip Text="Edit task"><MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                Size="Size.Small" aria-label="Edit task"
                                 OnClick="@(() => EditTimerAsync(context.Item))" /></MudTooltip>
-                            <MudTooltip Text="Delete timer"><MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                Size="Size.Small" Color="Color.Error" aria-label="Delete timer"
+                            <MudTooltip Text="Delete task"><MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                Size="Size.Small" Color="Color.Error" aria-label="Delete task"
                                 OnClick="@(() => ConfirmDelete(context.Item))" /></MudTooltip>
                             @if (context.Item.Status == ScheduledTaskStatus.Error)
                             {
-                                <MudTooltip Text="Retry Quartz synchronization"><MudIconButton Icon="@Icons.Material.Filled.Refresh"
+                                <MudTooltip Text="Retry schedule synchronization"><MudIconButton Icon="@Icons.Material.Filled.Refresh"
                                     Size="Size.Small" aria-label="Retry synchronization"
                                     OnClick="@(() => RetryAsync(context.Item))" /></MudTooltip>
                             }
@@ -147,12 +144,11 @@
                 </TemplateColumn>
             </Columns>
             <PagerContent><MudDataGridPager T="ScheduledTaskView" PageSizeOptions="new[] { 10, 25, 50, 100 }" /></PagerContent>
-            <NoRecordsContent><MudText Typo="Typo.body2" Class="app-list-state mud-text-secondary">@(timers.Count > 0 && !string.IsNullOrWhiteSpace(searchText) ? "No matching scheduled tasks." : "No scheduled tasks yet.")</MudText></NoRecordsContent>
         </MudDataGrid>
     }
 </AppPage>
 
-<AppEditDialog @bind-Visible="showEditor" Options="editOptions" Title="@(creating ? "Create Timer" : "Edit Timer")" OnCancel="CancelEdit" OnSave="SaveAsync" SaveDisabled="@(busy || previewBusy || previewError is not null)">
+<AppEditDialog @bind-Visible="showEditor" Options="editOptions" Title="@(creating ? "Create Task" : "Edit Task")" OnCancel="CancelEdit" OnSave="SaveAsync" SaveDisabled="@(busy || previewBusy || previewError is not null)">
         <MudStack Spacing="2">
             @if (!string.IsNullOrEmpty(editorError))
             {
@@ -248,7 +244,7 @@
                 </MudGrid>
             }
 
-            <MudText Typo="Typo.subtitle2" Class="mt-2">Agent Execution</MudText>
+            <MudText Typo="Typo.subtitle2" Class="mt-2">Agent for manual runs (optional)</MudText>
             <AgentHierarchyPicker TItem="AgentDefinitionDescriptor" Items="agents"
                                    Name="@(agent => agent.Name)" Description="@(agent => agent.Description)"
                                    Label="Saved Agent" SelectedLabel="@(selectedAgentId is null ? null : AgentLabel(selectedAgentId))"
@@ -321,7 +317,7 @@
                     <MudProgressLinear Indeterminate="true" />
                     @if (run.CancellationRequested is not null)
                     {
-                        <MudText Typo="Typo.body2">@run.CancellationRequested requested; finishing cleanup...</MudText>
+                        <MudText Typo="Typo.body2">Cancellation requested; finishing cleanup...</MudText>
                     }
                     <MudButton Color="Color.Warning" Disabled="@(run.CancellationRequested is not null)"
                                OnClick="@(() => ManualRuns.Cancel(run.ManualRunId))">Cancel</MudButton>
@@ -336,7 +332,7 @@
                 }
                 @if (run.ErrorCode is not null)
                 {
-                    <MudAlert Severity="Severity.Error" Dense="true">@run.ErrorCode: @run.ErrorMessage</MudAlert>
+                    <MudAlert Severity="Severity.Error" Dense="true" title="@run.ErrorCode">@(run.ErrorMessage ?? run.ErrorCode)</MudAlert>
                 }
             </MudStack>
         }
@@ -350,8 +346,8 @@
     </DialogActions>
 </MudDialog>
 
-<AppDeleteDialog @bind-Visible="showDelete" Title="Delete Timer"
-                 Message="@($"Delete timer \"{deleting?.Definition.Name}\"?")"
+<AppDeleteDialog @bind-Visible="showDelete" Title="Delete Task"
+                 Message="@($"Delete task \"{deleting?.Definition.Name}\"?")"
                  OnConfirm="DeleteAsync" Options="deleteOptions" />
 
 @code {
@@ -402,7 +398,7 @@
         if (selection.WorkspaceId is { } id)
             selectedWorkspaceId = id;
         else
-            Snackbar.Add("Save the selected directory as a Saved Workspace to attach it to a timer.", Severity.Info);
+            Snackbar.Add("Save the selected directory as a Saved Workspace to attach it to a scheduled task.", Severity.Info);
     }
 
     private async Task LoadAgentsAsync()
@@ -697,7 +693,7 @@
             if (creating) await Tasks.CreateAsync(editing);
             else await Tasks.UpdateAsync(editing);
             showEditor = false;
-            Snackbar.Add("Timer saved.", Severity.Success);
+            Snackbar.Add("Task saved.", Severity.Success);
         }
         catch (Exception ex)
         {
@@ -723,7 +719,7 @@
             busy = true;
             await Tasks.DeleteAsync(deleting.Definition.Id, deleting.Definition.Revision);
             showDelete = false;
-            Snackbar.Add("Timer deleted.", Severity.Success);
+            Snackbar.Add("Task deleted.", Severity.Success);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
         finally { busy = false; await LoadAsync(); }

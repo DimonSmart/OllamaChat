@@ -88,7 +88,7 @@ public sealed class ScheduledTaskManualRunService(
             if (_stopping)
                 return Task.FromResult(new ManualRunStartResult(false, null, "Application is stopping."));
             if (_deletedTimers.Contains(taskId))
-                return Task.FromResult(new ManualRunStartResult(false, null, "Timer has been deleted."));
+                return Task.FromResult(new ManualRunStartResult(false, null, "Scheduled task has been deleted."));
             if (_current is not null)
                 return Task.FromResult(new ManualRunStartResult(false, null,
                     "Another manual run is still active (including cancellation/cleanup)."));
@@ -122,7 +122,7 @@ public sealed class ScheduledTaskManualRunService(
             try
             {
                 task = (await repository.GetAllAsync(token)).FirstOrDefault(t => t.Id == taskId)
-                    ?? throw new KeyNotFoundException("Timer has been deleted.");
+                    ?? throw new KeyNotFoundException("Scheduled task has been deleted.");
                 ScheduledAgentConfigurationValidation.Validate(task.AgentExecution);
                 var binding = task.AgentExecution!;
                 snapshot = new ScheduledAgentConfiguration
@@ -170,12 +170,12 @@ public sealed class ScheduledTaskManualRunService(
         catch (KeyNotFoundException)
         {
             code = "timer_not_found";
-            message = "Timer was deleted.";
+            message = "Scheduled task was deleted.";
         }
         catch (ArgumentException)
         {
             code = "invalid_agent_configuration";
-            message = "Timer has an invalid Agent Execution configuration.";
+            message = "Scheduled task has an invalid agent configuration.";
         }
         catch (Exception ex)
         {
