@@ -37,6 +37,10 @@ public sealed class HarnessResponseEventProjector(ILogger<HarnessResponseEventPr
             {
                 switch (content)
                 {
+                    case TextReasoningContent reasoning when !string.IsNullOrEmpty(reasoning.Text):
+                        events.Add(new HarnessReasoningDelta(reasoning.Text));
+                        break;
+
                     case TextContent text when !string.IsNullOrEmpty(text.Text):
                         events.Add(new HarnessTextDelta(text.Text));
                         break;

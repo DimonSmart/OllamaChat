@@ -12,7 +12,18 @@ public class StreamingAppChatMessage(
     string? agentName = null) : IAppChatMessage
 {
     private readonly StringBuilder _contentBuilder = new(initialContent);
-    public string Content => _contentBuilder.ToString();
+    private readonly StringBuilder _reasoningBuilder = new();
+    public string AnswerContent => _contentBuilder.ToString();
+    public string Content => _reasoningBuilder.Length == 0 ? AnswerContent :
+        $"<think>{_reasoningBuilder}</think>{AnswerContent}";
+
+    public void AppendReasoning(string text) => _reasoningBuilder.Append(text);
+
+    public void ReplaceAnswer(string text)
+    {
+        _contentBuilder.Clear();
+        _contentBuilder.Append(text);
+    }
     public DateTime MsgDateTime { get; private set; } = msgDateTime;
     public AppChatRole Role { get; private set; } = role;
     public string? Statistics { get; private set; } = string.Empty;
@@ -58,6 +69,7 @@ public class StreamingAppChatMessage(
     public void ResetContent()
     {
         _contentBuilder.Clear();
+        _reasoningBuilder.Clear();
     }
 
     public void SetAgentName(string? name)

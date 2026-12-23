@@ -4,6 +4,8 @@ public abstract record HarnessResponseEvent;
 
 public sealed record HarnessTextDelta(string Text) : HarnessResponseEvent;
 
+public sealed record HarnessReasoningDelta(string Text) : HarnessResponseEvent;
+
 public abstract record HarnessToolCallEvent(
     string CallId,
     string RegisteredName,

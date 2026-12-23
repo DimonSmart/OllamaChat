@@ -1632,6 +1632,9 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             case HarnessTextDelta text:
                 stream.Append(text.Text);
                 break;
+            case HarnessReasoningDelta reasoning:
+                stream.AppendReasoning(reasoning.Text);
+                break;
 
             case HarnessToolCallStarted started:
                 stream.StartToolInvocation(ToViewState(started));

@@ -76,7 +76,7 @@ public class ServerConnectionTestService(ILogger<ServerConnectionTestService> lo
         var effectiveApiKey = LlmServerConfigHelper.GetConfiguredOpenAiApiKey(_configuration, server);
         if (string.IsNullOrWhiteSpace(effectiveApiKey))
         {
-            return ServerConnectionTestResult.Failure("API Key is required for OpenAI servers. Set it in server settings or use 'dotnet user-secrets set \"OpenAI:ApiKey\" \"your-key\"'");
+            return ServerConnectionTestResult.Failure("API Key is required for OpenAI-compatible servers. Set it in server settings or use 'dotnet user-secrets set \"OpenAI:ApiKey\" \"your-key\"'");
         }
 
         try
@@ -88,7 +88,7 @@ public class ServerConnectionTestService(ILogger<ServerConnectionTestService> lo
             _logger.LogDebug("Testing OpenAI connection to URL: {Url}", fullUrl);
             var response = await httpClient.GetAsync(fullUrl, cancellationToken);
 
-            return await ProcessOpenAIResponse(response, fullUrl, cancellationToken);
+            return await ProcessOpenAIResponse(response, fullUrl, server.Name, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -130,7 +130,7 @@ public class ServerConnectionTestService(ILogger<ServerConnectionTestService> lo
             : $"{baseUrl}/v1/models";
     }
 
-    private async Task<ServerConnectionTestResult> ProcessOpenAIResponse(HttpResponseMessage response, string fullUrl, CancellationToken cancellationToken)
+    private async Task<ServerConnectionTestResult> ProcessOpenAIResponse(HttpResponseMessage response, string fullUrl, string serverName, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode)
         {
@@ -139,8 +139,8 @@ public class ServerConnectionTestService(ILogger<ServerConnectionTestService> lo
 
             var modelCount = TryParseOpenAIModelCount(content);
             return modelCount.HasValue
-                ? ServerConnectionTestResult.Success($"Successfully connected to OpenAI server. Found {modelCount} available models")
-                : ServerConnectionTestResult.Success("Successfully connected to OpenAI server");
+                ? ServerConnectionTestResult.Success($"Successfully connected to {serverName}. Found {modelCount} available models")
+                : ServerConnectionTestResult.Success($"Successfully connected to {serverName}");
         }
 
         var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -151,7 +151,7 @@ public class ServerConnectionTestService(ILogger<ServerConnectionTestService> lo
             System.Net.HttpStatusCode.Unauthorized => ServerConnectionTestResult.Failure("Invalid API key or unauthorized access"),
             System.Net.HttpStatusCode.NotFound => ServerConnectionTestResult.Failure($"API endpoint not found. Check if the base URL is correct. Tried: {fullUrl}"),
             System.Net.HttpStatusCode.TooManyRequests => ServerConnectionTestResult.Failure("Rate limit exceeded"),
-            System.Net.HttpStatusCode.InternalServerError => ServerConnectionTestResult.Failure("OpenAI server error"),
+            System.Net.HttpStatusCode.InternalServerError => ServerConnectionTestResult.Failure("Model server error"),
             _ => ServerConnectionTestResult.Failure($"HTTP error {(int)response.StatusCode}: {response.ReasonPhrase}. Endpoint: {fullUrl}")
         };
     }

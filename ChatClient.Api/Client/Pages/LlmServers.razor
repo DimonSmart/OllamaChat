@@ -31,7 +31,7 @@
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="Name">@context.Name</MudTd>
-                    <MudTd DataLabel="Type">@context.ServerType</MudTd>
+                    <MudTd DataLabel="Type">@(context.ServerType == ServerType.ChatGpt ? "OpenAI-compatible" : context.ServerType.ToString())</MudTd>
                     <MudTd DataLabel="Base URL">@context.BaseUrl</MudTd>
                     <MudTd DataLabel="Updated">@context.UpdatedAt.ToLocalTime().ToString("g")</MudTd>
                     <MudTd>

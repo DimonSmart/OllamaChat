@@ -172,6 +172,9 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
             case HarnessTextDelta text:
                 stream.Append(text.Text);
                 break;
+            case HarnessReasoningDelta reasoning:
+                stream.AppendReasoning(reasoning.Text);
+                break;
             case HarnessToolCallStarted started:
                 stream.StartToolInvocation(ToViewState(started));
                 break;
@@ -224,10 +227,9 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
             {
                 UpdateStreamSpeaker(existing, speakerId, speakerName);
 
-                if (!string.Equals(existing.Content, outputText, StringComparison.Ordinal))
+                if (!string.Equals(existing.AnswerContent, outputText, StringComparison.Ordinal))
                 {
-                    existing.ResetContent();
-                    existing.Append(outputText);
+                    existing.ReplaceAnswer(outputText);
                 }
 
                 await FinalizeStreamAsync(context, existing, completedAssistantMessages);
@@ -496,7 +498,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
                 nextSpeakerName);
         }
 
-        return WorkflowStreamingTextDelta.IsDuplicateOfCurrentMessage(existing.Content, outputText);
+        return WorkflowStreamingTextDelta.IsDuplicateOfCurrentMessage(existing.AnswerContent, outputText);
     }
 
     private static bool IsSameSpeaker(

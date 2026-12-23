@@ -28,7 +28,7 @@ public sealed class LlmChatClientFactory(
             ? BuildEndpoint(server)
             : null;
         var client = new OpenAIClient(credential, LlmServerConfigHelper.CreateOpenAIClientOptions(server, endpoint));
-        return client.GetChatClient(model.ModelName).AsIChatClient();
+        return new ProviderReasoningChatClient(client.GetChatClient(model.ModelName).AsIChatClient());
     }
 
     private Uri BuildEndpoint(LlmServerConfig server)
