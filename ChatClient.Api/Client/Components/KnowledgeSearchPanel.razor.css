@@ -2,3 +2,6 @@
     width: 8.75rem;
     max-width: 100%;
 }
+.vector-search-scope ::deep .search-result {
+    overflow-wrap: anywhere;
+}

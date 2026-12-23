@@ -1,0 +1,138 @@
+@implements IDisposable
+@inject IKnowledgeSearchService Search
+
+<div class="vector-search-scope">
+    <MudStack Spacing="1" Class="app-compact-form">
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">Tests the selected store's nearest vector chunks without the agent's relevance filter.</MudText>
+        @if (UnavailableReason is { } reason)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true">@reason</MudAlert>
+        }
+        <MudTextField T="string" Value="@query" ValueChanged="@OnQueryChanged" Label="Query" Immediate="true"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@isSearching" />
+        <div class="app-compact-actions">
+            <MudButton OnClick="SearchAsync" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@IsSearchDisabled">
+                @(isSearching ? "Searching..." : "Search")
+            </MudButton>
+        </div>
+        @if (isSearching)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else if (UnavailableReason is null)
+        {
+            @if (searchError is not null)
+            {
+                <AppErrorState Message="@searchError" OnRetry="SearchAsync" />
+                <MudLink Href="/llm-servers">LLM Servers</MudLink>
+            }
+            else if (hasSearched && results.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">No indexed chunks were returned for this Knowledge Store.</MudAlert>
+            }
+
+            @foreach (var result in results)
+            {
+                <MudPaper Class="app-compact-surface search-result">
+                    <MudText Typo="Typo.subtitle2">@result.KnowledgeStoreName / @result.FileName</MudText>
+                    @if (!string.IsNullOrWhiteSpace(result.Section))
+                    {
+                        <MudText Typo="Typo.caption">@result.Section</MudText>
+                    }
+                    <MudText Typo="Typo.body2">@result.Content</MudText>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <MudProgressLinear Class="score-bar" Value="@GetScorePercentage(result.Score)" Color="@GetScoreColor(result.Score)" Rounded="true" />
+                        <MudText Typo="Typo.caption">@GetScorePercentage(result.Score).ToString("0")%</MudText>
+                    </MudStack>
+                </MudPaper>
+            }
+        }
+    </MudStack>
+</div>
+
+@code {
+    [Parameter] public KnowledgeStore? Store { get; set; }
+    [Parameter] public bool HasUnsavedIndexConfiguration { get; set; }
+
+    private readonly CancellationTokenSource cancellation = new();
+    private string query = string.Empty;
+    private List<RagSearchResult> results = [];
+    private bool isSearching;
+    private bool hasSearched;
+    private string? searchError;
+    private (Guid? Id, DateTime? IndexedAt, string? UnavailableReason) currentIndex;
+    private int indexGeneration;
+    private string? UnavailableReason => HasUnsavedIndexConfiguration
+        ? "Save the changed index settings before testing search."
+        : KnowledgeSearchPresentation.UnavailableReason(Store);
+    private bool IsSearchDisabled => isSearching || string.IsNullOrWhiteSpace(query) || UnavailableReason is not null;
+
+    protected override void OnParametersSet()
+    {
+        var index = (Store?.Id, Store?.Index.CompletedUtc, UnavailableReason);
+        if (index != currentIndex)
+        {
+            currentIndex = index;
+            indexGeneration++;
+            ResetResults();
+        }
+    }
+
+    private void OnQueryChanged(string value)
+    {
+        query = value;
+        ResetResults();
+    }
+
+    private void ResetResults()
+    {
+        hasSearched = false;
+        searchError = null;
+        results.Clear();
+    }
+
+    private async Task SearchAsync()
+    {
+        if (IsSearchDisabled || Store is null)
+            return;
+
+        isSearching = true;
+        ResetResults();
+        var token = cancellation.Token;
+        var generation = indexGeneration;
+
+        try
+        {
+            var response = await Search.SearchAsync(KnowledgeSearchPresentation.CreateDiagnosticRequest(Store.Id, query), token);
+            if (!token.IsCancellationRequested && generation == indexGeneration)
+                results = response.Results.ToList();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested && generation == indexGeneration)
+                searchError = ex.Message;
+        }
+        finally
+        {
+            isSearching = false;
+            hasSearched = !token.IsCancellationRequested && generation == indexGeneration;
+        }
+    }
+
+    private static double GetScorePercentage(double score) => Math.Clamp(score, 0d, 1d) * 100d;
+
+    private static Color GetScoreColor(double score) => GetScorePercentage(score) switch
+    {
+        <= 25d => Color.Error,
+        < 50d => Color.Warning,
+        < 75d => Color.Info,
+        _ => Color.Success
+    };
+
+    public void Dispose()
+    {
+        cancellation.Cancel();
+        cancellation.Dispose();
+    }
+}

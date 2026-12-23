@@ -48,7 +48,7 @@
     <MudItem xs="12" md="8" lg="9">
         @if (selected is null)
         {
-            <MudText Class="mud-text-secondary">Create or select a Knowledge Store to manage its documents and index settings.</MudText>
+            <MudText Class="mud-text-secondary">Create or select a knowledge store to manage documents and test retrieval.</MudText>
         }
         else
         {
@@ -57,72 +57,29 @@
                     <MudText Typo="Typo.h6" Class="knowledge-store-title">@selected.Name</MudText>
                     <MudChip T="string" Size="Size.Small" Color="@GetStoreStatusColor(selected)">@GetStoreIndexStatus(selected)</MudChip>
                     <MudSpacer />
-                    <MudButton Color="Color.Primary" Size="Size.Small" OnClick="SaveAsync">Save</MudButton>
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="ReindexAsync">Reindex</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@(!HasUnsavedChanges || isSaving)" OnClick="SaveAsync">Save</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@(HasUnsavedIndexConfiguration || isSaving || selected.Documents.Count == 0 || selected.Index.State == KnowledgeStoreIndexState.Indexing)" OnClick="ReindexAsync">Reindex</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" StartIcon="@Icons.Material.Filled.Search" OnClick="@(() => showSearch = !showSearch)" aria-expanded="@(showSearch ? "true" : "false")">@(showSearch ? "Hide test search" : "Test search")</MudButton>
                     <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                         <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="DeleteAsync">Delete store</MudMenuItem>
                     </MudMenu>
                 </MudStack>
 
-                <MudDivider />
-
-                <AppSection Title="General">
-                    <MudGrid Spacing="1">
-                        <MudItem xs="12" md="5">
-                            <MudTextField @bind-Value="selected.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                        <MudItem xs="12" md="7">
-                            <MudTextField @bind-Value="selected.Description" Label="Description" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                    </MudGrid>
-                </AppSection>
-
-                <MudDivider />
-
-                <AppSection Title="Index configuration">
-                    <MudGrid Spacing="1">
-                        <MudItem xs="12" md="4">
-                            <MudSelect T="KnowledgeEmbeddingProvider" Label="Embedding provider" @bind-Value="selected.Configuration.Provider" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
-                                <MudSelectItem Value="@KnowledgeEmbeddingProvider.Embedded">Built-in model (CPU)</MudSelectItem>
-                                <MudSelectItem Value="@KnowledgeEmbeddingProvider.Ollama">Ollama</MudSelectItem>
-                            </MudSelect>
-                        </MudItem>
-                        @if (selected.Configuration.Provider == KnowledgeEmbeddingProvider.Ollama)
-                        {
-                            <MudItem xs="12" md="8">
-                                <ServerModelPicker Value="GetEmbeddingSelection()"
-                                                   ValueChanged="OnEmbeddingSelectionChanged"
-                                                   ShowClearButton="false"
-                                                   ServerTypeFilter="ServerType.Ollama" AllowManualModelName="true"
-                                                   UseDefaultsWhenUnset="false" DeferModelDiscovery="true"
-                                                   SelectVariant="Variant.Outlined"
-                                                   SelectMargin="Margin.Dense"
-                                                   FillAvailableWidth="true" />
-                                <EmbeddingModelHint Provider="selected.Configuration.Provider" />
-                            </MudItem>
-                        }
-                        else
-                        {
-                            <MudItem xs="12" md="8">
-                                <EmbeddedModelPicker @bind-Value="selected.Configuration.EmbeddedModel" />
-                                <EmbeddingModelHint Provider="selected.Configuration.Provider" ModelName="@selected.Configuration.EmbeddedModel" />
-                            </MudItem>
-                        }
-                        <MudItem xs="6" md="4">
-                            <MudNumericField Class="app-numeric-field" Label="Chunk size (bytes)" @bind-Value="selected.Configuration.MaxChunkBytes" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                        <MudItem xs="6" md="4">
-                            <MudNumericField Class="app-numeric-field" Label="Elements per chunk" @bind-Value="selected.Configuration.MaxChunkElements" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                    </MudGrid>
-                </AppSection>
-
                 @if (!string.IsNullOrWhiteSpace(selected.Index.LastError))
                 {
                     <MudAlert Severity="Severity.Error" Dense="true">@selected.Index.LastError</MudAlert>
                 }
+                else if (!showSearch && KnowledgeSearchPresentation.UnavailableReason(selected) is { } readiness)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@readiness</MudText>
+                }
 
-                <MudDivider />
+                @if (showSearch)
+                {
+                    <AppSection Title="Test search">
+                        <KnowledgeSearchPanel @key="selected.Id" Store="@selected" HasUnsavedIndexConfiguration="@HasUnsavedIndexConfiguration" />
+                    </AppSection>
+                }
 
                 <AppSection Title="Documents">
 
@@ -201,6 +158,58 @@
                         </PagerContent>
                     </MudTable>
                 </AppSection>
+
+                <AppSection Title="General">
+                    <MudGrid Spacing="1">
+                        <MudItem xs="12" md="5">
+                            <MudTextField @bind-Value="draftName" Immediate="true" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" md="7">
+                            <MudTextField @bind-Value="draftDescription" Immediate="true" Label="Description" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                    </MudGrid>
+                </AppSection>
+
+                <MudExpansionPanels Dense="true" Outlined="true" Elevation="0" @key="selected.Id">
+                    <MudExpansionPanel Text="Advanced index settings" KeepContentAlive="true">
+                        <MudGrid Spacing="1">
+                            <MudItem xs="12" md="4">
+                                <MudSelect T="KnowledgeEmbeddingProvider" Label="Embedding provider" @bind-Value="draftConfiguration.Provider" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                                    <MudSelectItem Value="@KnowledgeEmbeddingProvider.Embedded">Built-in model (CPU)</MudSelectItem>
+                                    <MudSelectItem Value="@KnowledgeEmbeddingProvider.Ollama">Ollama</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            @if (draftConfiguration.Provider == KnowledgeEmbeddingProvider.Ollama)
+                            {
+                                <MudItem xs="12" md="8">
+                                    <ServerModelPicker Value="GetEmbeddingSelection()"
+                                                       ValueChanged="OnEmbeddingSelectionChanged"
+                                                       ShowClearButton="false"
+                                                       ServerTypeFilter="ServerType.Ollama" AllowManualModelName="true"
+                                                       UseDefaultsWhenUnset="false" DeferModelDiscovery="true"
+                                                       SelectVariant="Variant.Outlined"
+                                                       SelectMargin="Margin.Dense"
+                                                       FillAvailableWidth="true" />
+                                    <EmbeddingModelHint Provider="draftConfiguration.Provider" />
+                                </MudItem>
+                            }
+                            else
+                            {
+                                <MudItem xs="12" md="8">
+                                    <EmbeddedModelPicker @bind-Value="draftConfiguration.EmbeddedModel" />
+                                    <EmbeddingModelHint Provider="draftConfiguration.Provider" ModelName="@draftConfiguration.EmbeddedModel" />
+                                </MudItem>
+                            }
+                            <MudItem xs="6" md="4">
+                                <MudNumericField Class="app-numeric-field" Label="Chunk size (bytes)" @bind-Value="draftConfiguration.MaxChunkBytes" Immediate="true" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" md="4">
+                                <MudNumericField Class="app-numeric-field" Label="Elements per chunk" @bind-Value="draftConfiguration.MaxChunkElements" Immediate="true" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudExpansionPanel>
+                </MudExpansionPanels>
+
             </MudStack>
         }
     </MudItem>
@@ -217,6 +226,20 @@
     private string storeSearch = string.Empty;
     private string documentSearch = string.Empty;
     private readonly CancellationTokenSource refreshCancellation = new();
+    private bool showSearch;
+    private bool isSaving;
+    private string draftName = string.Empty;
+    private string? draftDescription;
+    private KnowledgeStoreIndexConfiguration draftConfiguration = new();
+    private bool HasUnsavedIndexConfiguration => selected is not null &&
+        (draftConfiguration.Provider != selected.Configuration.Provider ||
+         draftConfiguration.EmbeddedModel != selected.Configuration.EmbeddedModel ||
+         draftConfiguration.ServerId != selected.Configuration.ServerId ||
+         draftConfiguration.Model != selected.Configuration.Model ||
+         draftConfiguration.MaxChunkBytes != selected.Configuration.MaxChunkBytes ||
+         draftConfiguration.MaxChunkElements != selected.Configuration.MaxChunkElements);
+    private bool HasUnsavedChanges => selected is not null &&
+        (draftName != selected.Name || draftDescription != selected.Description || HasUnsavedIndexConfiguration);
 
     private List<KnowledgeStore> FilteredStores => stores
         .Where(store => string.IsNullOrWhiteSpace(storeSearch) || store.Name.Contains(storeSearch, StringComparison.OrdinalIgnoreCase))
@@ -235,13 +258,26 @@
     private async Task ReloadAsync()
     {
         stores = (await Stores.GetAllAsync()).OrderBy(x => x.Name).ToList();
+        var previousId = selected?.Id;
+        var keepDraft = HasUnsavedChanges;
         selected = selectedStoreId is Guid id ? stores.FirstOrDefault(x => x.Id == id) : null;
+        if (previousId != selected?.Id || !keepDraft)
+            LoadDraft();
+        if (previousId != selected?.Id)
+        {
+            showSearch = false;
+            documentSearch = string.Empty;
+        }
     }
 
     private void Select(Guid id)
     {
+        if (selected?.Id == id)
+            return;
         selectedStoreId = id;
         selected = stores.First(x => x.Id == id);
+        LoadDraft();
+        showSearch = false;
         documentSearch = string.Empty;
     }
 
@@ -252,17 +288,23 @@
         await ReloadAsync();
     }
 
-    private ServerModelSelection GetEmbeddingSelection() => selected is null
-        ? new(null, null)
-        : new(selected.Configuration.ServerId == Guid.Empty ? null : selected.Configuration.ServerId,
-            string.IsNullOrWhiteSpace(selected.Configuration.Model) ? null : selected.Configuration.Model);
+    private void LoadDraft()
+    {
+        draftName = selected?.Name ?? string.Empty;
+        draftDescription = selected?.Description;
+        draftConfiguration = selected?.Configuration.Clone() ?? new();
+    }
+
+    private ServerModelSelection GetEmbeddingSelection() =>
+        new(draftConfiguration.ServerId == Guid.Empty ? null : draftConfiguration.ServerId,
+            string.IsNullOrWhiteSpace(draftConfiguration.Model) ? null : draftConfiguration.Model);
 
     private Task OnEmbeddingSelectionChanged(ServerModelSelection selection)
     {
         if (selected is not null)
         {
-            selected.Configuration.ServerId = selection.ServerId ?? Guid.Empty;
-            selected.Configuration.Model = selection.ModelName ?? string.Empty;
+            draftConfiguration.ServerId = selection.ServerId ?? Guid.Empty;
+            draftConfiguration.Model = selection.ModelName ?? string.Empty;
         }
 
         return Task.CompletedTask;
@@ -270,21 +312,61 @@
 
     private async Task SaveAsync()
     {
-        if (selected is null) return;
-        if (selected.Configuration.Provider == KnowledgeEmbeddingProvider.Ollama &&
-            (selected.Configuration.ServerId == Guid.Empty || string.IsNullOrWhiteSpace(selected.Configuration.Model)))
+        if (selected is null || isSaving || !HasUnsavedChanges) return;
+        if (string.IsNullOrWhiteSpace(draftName))
+        {
+            Snackbar.Add("Enter a knowledge store name.", Severity.Error);
+            return;
+        }
+        if (draftConfiguration.Provider == KnowledgeEmbeddingProvider.Ollama &&
+            (draftConfiguration.ServerId == Guid.Empty || string.IsNullOrWhiteSpace(draftConfiguration.Model)))
         {
             Snackbar.Add("Select an embedding server and model.", Severity.Error);
             return;
         }
 
-        await Stores.UpdateAsync(selected);
-        Snackbar.Add("Knowledge Store saved.", Severity.Success);
+        // Index progress refreshes independently of user edits. Merge only the
+        // editable fields into the latest data rather than saving stale documents.
+        var id = selected.Id;
+        var name = draftName.Trim();
+        var description = draftDescription?.Trim();
+        var configuration = draftConfiguration.Clone();
+        isSaving = true;
+        try
+        {
+            var current = await Stores.GetAsync(id);
+            if (current is null)
+                throw new InvalidOperationException("The selected knowledge store no longer exists.");
+            current.Name = name;
+            current.Description = description;
+            current.Configuration.Provider = configuration.Provider;
+            current.Configuration.EmbeddedModel = configuration.EmbeddedModel;
+            current.Configuration.ServerId = configuration.ServerId;
+            current.Configuration.Model = configuration.Model;
+            current.Configuration.MaxChunkBytes = configuration.MaxChunkBytes;
+            current.Configuration.MaxChunkElements = configuration.MaxChunkElements;
+            await Stores.UpdateAsync(current);
+            if (selected?.Id == id)
+            {
+                selected = current;
+                LoadDraft();
+            }
+            await ReloadAsync();
+            Snackbar.Add("Knowledge Store saved.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            isSaving = false;
+        }
     }
 
     private async Task ReindexAsync()
     {
-        if (selected is null) return;
+        if (selected is null || HasUnsavedIndexConfiguration || selected.Documents.Count == 0 || selected.Index.State == KnowledgeStoreIndexState.Indexing) return;
         await Stores.RequestReindexAsync(selected.Id);
         await ReloadAsync();
         Snackbar.Add("Reindexing requested.", Severity.Info);
@@ -404,7 +486,7 @@
         return unit == 0 ? $"{size:0} {units[unit]}" : $"{size:0.#} {units[unit]}";
     }
 
-    private string GetDocumentSummary(KnowledgeStore store) => $"{store.Documents.Count} {GetDocumentCountLabel(store.Documents.Count)} · {FormatFileSize(store.Documents.Sum(document => document.Size))} · {GetStoreIndexStatus(store)}";
+    private string GetDocumentSummary(KnowledgeStore store) => $"{store.Documents.Count} {GetDocumentCountLabel(store.Documents.Count)} · {FormatFileSize(store.Documents.Sum(document => document.Size))}";
     private static string GetDocumentCountLabel(int count) => count == 1 ? "file" : "files";
     private bool IsUploadingFor(Guid storeId) => activeUpload?.StoreId == storeId;
     private double GetUploadPercentage() => activeUpload is null || activeUpload.TotalFiles == 0 ? 0 : activeUpload.CompletedFiles * 100d / activeUpload.TotalFiles;
