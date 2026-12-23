@@ -6,7 +6,7 @@ using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
-using ChatClient.Infrastructure.Services.TaskSessions;
+using ChatClient.Infrastructure.Services.WorkflowState;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -19,8 +19,8 @@ public sealed class OrchestrationWorkflowSessionBootstrapperTests
     {
         var workflowStateBinding = new McpServerSessionBinding
         {
-            ServerId = BuiltInTaskSessionMcpServerTools.Descriptor.Id,
-            ServerName = BuiltInTaskSessionMcpServerTools.Descriptor.Name,
+            ServerId = BuiltInWorkflowStateMcpServerTools.Descriptor.Id,
+            ServerName = BuiltInWorkflowStateMcpServerTools.Descriptor.Name,
             SelectedTools = ["session_get_document"],
             SelectAllTools = false
         };
@@ -57,7 +57,7 @@ public sealed class OrchestrationWorkflowSessionBootstrapperTests
             ],
             ParticipantIds = ["advocate"]
         };
-        var store = CreateTaskSessionStore();
+        var store = CreateWorkflowStateStore();
         var bootstrapper = new OrchestrationWorkflowSessionBootstrapper(
             NullLogger<OrchestrationWorkflowSessionBootstrapper>.Instance,
             new WorkflowSessionState(store),
@@ -78,16 +78,16 @@ public sealed class OrchestrationWorkflowSessionBootstrapperTests
 
         var boundRuntimeAgent = Assert.IsType<MaterializedLlmParticipantSource>(
             Assert.Single(result.Request.Participants).Source).Agent;
-        Assert.Equal(result.SessionId, GetWorkflowStateBinding(boundRuntimeAgent).Parameters[TaskSessionStore.SessionIdParameter]);
-        Assert.False(workflowStateBinding.Parameters.ContainsKey(TaskSessionStore.SessionIdParameter));
-        Assert.False(unrelatedBinding.Parameters.ContainsKey(TaskSessionStore.SessionIdParameter));
+        Assert.Equal(result.SessionId, GetWorkflowStateBinding(boundRuntimeAgent).Parameters[WorkflowStateStore.SessionIdParameter]);
+        Assert.False(workflowStateBinding.Parameters.ContainsKey(WorkflowStateStore.SessionIdParameter));
+        Assert.False(unrelatedBinding.Parameters.ContainsKey(WorkflowStateStore.SessionIdParameter));
     }
 
     private static McpServerSessionBinding GetWorkflowStateBinding(AgentTemplateDefinition agent) =>
         Assert.Single(agent.McpServerBindings, binding =>
-            binding.ServerId == BuiltInTaskSessionMcpServerTools.Descriptor.Id);
+            binding.ServerId == BuiltInWorkflowStateMcpServerTools.Descriptor.Id);
 
-    private static TaskSessionStore CreateTaskSessionStore()
+    private static WorkflowStateStore CreateWorkflowStateStore()
     {
         var tempDirectory = Path.Combine(
             Path.GetTempPath(),
@@ -95,9 +95,9 @@ public sealed class OrchestrationWorkflowSessionBootstrapperTests
             Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDirectory);
         var binding = new McpServerSessionBinding();
-        binding.Parameters[TaskSessionStore.DatabaseFileParameter] = Path.Combine(tempDirectory, "task-sessions.db");
-        return new TaskSessionStore(
+        binding.Parameters[WorkflowStateStore.DatabaseFileParameter] = Path.Combine(tempDirectory, "workflow-state.db");
+        return new WorkflowStateStore(
             new McpServerSessionContext(binding),
-            new SqliteTaskSessionRepository());
+            new SqliteWorkflowStateRepository());
     }
 }

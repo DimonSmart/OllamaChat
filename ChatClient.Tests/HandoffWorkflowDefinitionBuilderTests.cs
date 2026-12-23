@@ -21,10 +21,10 @@ public sealed class HandoffWorkflowDefinitionBuilderTests
                 .Role("Router")
                 .Summary("Routes the conversation.")
                 .UseDraft(CreateDraft("Triage", "triage"))
-                .Capability("task-session-store", "Task session store", capability => capability
+                .Capability("workflow-state-store", "Workflow state store", capability => capability
                     .Purpose("Read workflow state.")
                     .Availability(AgentWorkflowCapabilityAvailability.Available)
-                    .AvailabilityNote("Built-in task session MCP server is available.")))
+                    .AvailabilityNote("Built-in workflow state MCP server is available.")))
             .Agent("specialist", agent => agent
                 .Role("Specialist")
                 .Summary("Handles the main work.")
@@ -51,7 +51,7 @@ public sealed class HandoffWorkflowDefinitionBuilderTests
 
         var triage = Assert.Single(workflow.Agents, static agent => agent.Id == "triage");
         Assert.Equal("Router", triage.Role);
-        Assert.Contains(triage.CapabilityRequirements, static requirement => requirement.Key == "task-session-store");
+        Assert.Contains(triage.CapabilityRequirements, static requirement => requirement.Key == "workflow-state-store");
 
         Assert.Contains(workflow.Handoffs, static handoff =>
             handoff.FromAgentId == "triage" &&

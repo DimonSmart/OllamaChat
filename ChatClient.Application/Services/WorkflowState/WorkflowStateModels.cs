@@ -1,8 +1,8 @@
-namespace ChatClient.Application.Services.TaskSessions;
+namespace ChatClient.Application.Services.WorkflowState;
 
-public sealed record TaskSessionContextInfo(string DatabaseFile);
+public sealed record WorkflowStateContextInfo(string DatabaseFile);
 
-public sealed record TaskSessionSnapshot(
+public sealed record WorkflowStateSnapshot(
     string SessionId,
     string? Title,
     string? Description,
@@ -10,18 +10,18 @@ public sealed record TaskSessionSnapshot(
     string Status,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
-    IReadOnlyList<TaskSessionDocumentInfo> Documents,
-    IReadOnlyList<TaskSessionParameterInfo> Parameters,
-    IReadOnlyList<TaskSessionSummaryInfo> Summaries);
+    IReadOnlyList<WorkflowStateDocumentInfo> Documents,
+    IReadOnlyList<WorkflowStateParameterInfo> Parameters,
+    IReadOnlyList<WorkflowStateSummaryInfo> Summaries);
 
-public sealed record TaskSessionDocumentInfo(
+public sealed record WorkflowStateDocumentInfo(
     string Kind,
     string? Title,
     string? Source,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc);
 
-public sealed record TaskSessionDocumentSnapshot(
+public sealed record WorkflowStateDocumentSnapshot(
     string SessionId,
     string Kind,
     string? Title,
@@ -30,13 +30,13 @@ public sealed record TaskSessionDocumentSnapshot(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc);
 
-public sealed record TaskSessionParameterInfo(
+public sealed record WorkflowStateParameterInfo(
     string Key,
     string ValueKind,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc);
 
-public sealed record TaskSessionParameterSnapshot(
+public sealed record WorkflowStateParameterSnapshot(
     string SessionId,
     string Key,
     string ValueKind,
@@ -44,12 +44,12 @@ public sealed record TaskSessionParameterSnapshot(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc);
 
-public sealed record TaskSessionSummaryInfo(
+public sealed record WorkflowStateSummaryInfo(
     string Label,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc);
 
-public sealed record TaskSessionSummarySnapshot(
+public sealed record WorkflowStateSummarySnapshot(
     string SessionId,
     string Label,
     string Markdown,

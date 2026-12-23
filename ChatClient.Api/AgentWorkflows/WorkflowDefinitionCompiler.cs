@@ -21,7 +21,7 @@ public sealed class WorkflowDefinitionCompiler(IWorkflowDefinitionValidator defi
         typeof(Enumerable).Assembly,
         typeof(AgentWorkflowDefinition).Assembly,
         typeof(AgentTemplateBuilder).Assembly,
-        typeof(BuiltInTaskSessionMcpServerTools).Assembly,
+        typeof(BuiltInWorkflowStateMcpServerTools).Assembly,
         typeof(AgentTemplateDefinition).Assembly
     ];
 

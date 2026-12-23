@@ -11,7 +11,7 @@ var workflow = WorkflowDefinitionBuilder
         .UseDraft(
             AgentTemplateBuilder
                 .New("Interview Coach Triage", "triage")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools("session_get"))
                 .WithInstructions(
@@ -35,17 +35,17 @@ Routing rules:
 Never conduct the interview yourself.
 Be brief, predictable, and explicit about who is taking over next.")
                 .Build())
-        .Capability("task-session-store", "Task session store", capability => capability
+        .Capability("workflow-state-store", "Workflow state store", capability => capability
             .Purpose("Read-only access to current phase and stored inputs so routing stays deterministic across turns.")
             .Availability(AgentWorkflowCapabilityAvailability.Available)
-            .AvailabilityNote("A generic task session MCP server is available for shared workflow state.")))
+            .AvailabilityNote("A generic workflow state MCP server is available for shared workflow state.")))
     .Agent("receptionist", agent => agent
         .Role("Start-input validation and session setup")
         .Summary("Verifies that the required workflow inputs are already attached to the shared session, then marks intake complete and hands over to the behavioural interviewer.")
         .UseDraft(
             AgentTemplateBuilder
                 .New("Interview Coach Receptionist", "receptionist")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools(
                         "session_get",
@@ -60,7 +60,7 @@ Required workflow start inputs:
 - Job Description (kind: job_description)
 
 Responsibilities:
-- The shared task session already exists before chat starts. Read it with session_get before deciding whether intake is complete.
+- The shared workflow state already exists before chat starts. Read it with session_get before deciding whether intake is complete.
 - The workflow start form already collected the required inputs before chat began.
 - Verify that the required documents are present by inspecting session_get and session_get_document.
 - Set the workflow phase with session_set_phase when intake becomes complete.
@@ -70,17 +70,17 @@ Responsibilities:
 
 Do not conduct the interview yourself. Do not summarize the whole session. Stay in the intake role.")
                 .Build())
-        .Capability("task-session-store", "Task session store", capability => capability
+        .Capability("workflow-state-store", "Workflow state store", capability => capability
             .Purpose("Persistent shared state for workflow inputs, transcript turns, phase, and summary.")
             .Availability(AgentWorkflowCapabilityAvailability.Available)
-            .AvailabilityNote("A generic task session MCP server is available for shared workflow state.")))
+            .AvailabilityNote("A generic workflow state MCP server is available for shared workflow state.")))
     .Agent("behavioural", agent => agent
         .Role("Behavioural interviewer")
         .Summary("Runs the behavioural phase, keeps transcript state, and hands over when the user is ready for technical questions.")
         .UseDraft(
             AgentTemplateBuilder
                 .New("Interview Coach Behavioural Interviewer", "behavioural")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools(
                         "session_get",
@@ -102,17 +102,17 @@ Responsibilities:
 
 Do not restart intake and do not generate the final summary.")
                 .Build())
-        .Capability("task-session-store", "Task session store", capability => capability
+        .Capability("workflow-state-store", "Workflow state store", capability => capability
             .Purpose("Persistent transcript and phase state across turns.")
             .Availability(AgentWorkflowCapabilityAvailability.Available)
-            .AvailabilityNote("A generic task session MCP server is available for shared workflow state.")))
+            .AvailabilityNote("A generic workflow state MCP server is available for shared workflow state.")))
     .Agent("technical", agent => agent
         .Role("Technical interviewer")
         .Summary("Runs role-specific technical questions, appends transcript state, and hands over to the summarizer.")
         .UseDraft(
             AgentTemplateBuilder
                 .New("Interview Coach Technical Interviewer", "technical")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools(
                         "session_get",
@@ -134,17 +134,17 @@ Responsibilities:
 
 Do not redo behavioural intake and do not produce the final report yourself.")
                 .Build())
-        .Capability("task-session-store", "Task session store", capability => capability
+        .Capability("workflow-state-store", "Workflow state store", capability => capability
             .Purpose("Persistent transcript and phase state across turns.")
             .Availability(AgentWorkflowCapabilityAvailability.Available)
-            .AvailabilityNote("A generic task session MCP server is available for shared workflow state.")))
+            .AvailabilityNote("A generic workflow state MCP server is available for shared workflow state.")))
     .Agent("summarizer", agent => agent
         .Role("Wrap-up and summary")
         .Summary("Builds the final interview summary, marks the interview complete, and can return control to triage for a new request.")
         .UseDraft(
             AgentTemplateBuilder
                 .New("Interview Coach Summarizer", "summarizer")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools(
                         "session_get",
@@ -164,10 +164,10 @@ Responsibilities:
 
 Do not continue the interview phase yourself and do not restart intake.")
                 .Build())
-        .Capability("task-session-store", "Task session store", capability => capability
+        .Capability("workflow-state-store", "Workflow state store", capability => capability
             .Purpose("Read/write access to the transcript and final summary.")
             .Availability(AgentWorkflowCapabilityAvailability.Available)
-            .AvailabilityNote("A generic task session MCP server is available for shared workflow state.")))
+            .AvailabilityNote("A generic workflow state MCP server is available for shared workflow state.")))
     .UseHandoff(handoff => handoff
         .StartWith("triage")
         .Handoff("triage", "receptionist", "start / intake")

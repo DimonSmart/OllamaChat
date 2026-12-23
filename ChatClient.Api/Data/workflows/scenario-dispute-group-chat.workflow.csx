@@ -32,7 +32,7 @@ var workflow = WorkflowDefinitionBuilder
         .UseDraft(
             AgentTemplateBuilder
                 .New("Scenario Dispute Host", "host")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools(
                         "session_get_document",
@@ -56,7 +56,7 @@ You speak only in the opening turn. Do not summarize the debate.")
         .UseDraft(
             AgentTemplateBuilder
                 .New("Participant A Advocate", "participant_a")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools(
                         "session_get_document",
@@ -81,7 +81,7 @@ Speak to the other participants, not the user. Do not ask the user for input or 
         .UseDraft(
             AgentTemplateBuilder
                 .New("Participant B Advocate", "participant_b")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools(
                         "session_get_document",
@@ -106,7 +106,7 @@ Speak to the other participants, not the user. Do not ask the user for input or 
         .UseDraft(
             AgentTemplateBuilder
                 .New("Scenario Dispute Judge", "judge")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools(
                         "session_get_document",

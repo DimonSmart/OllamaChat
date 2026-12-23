@@ -7,7 +7,7 @@ public static class BuiltInMcpServerCatalog
         BuiltInTimeServerTools.Descriptor,
         BuiltInMathServerTools.Descriptor,
         BuiltInUserProfileMcpServerTools.Descriptor,
-        BuiltInTaskSessionMcpServerTools.Descriptor,
+        BuiltInWorkflowStateMcpServerTools.Descriptor,
         BuiltInChatManagementMcpServerTools.Descriptor,
         BuiltInUserInteractionMcpServerTools.Descriptor
     ];

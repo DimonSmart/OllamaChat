@@ -22,12 +22,7 @@ public sealed class WorkflowDefinitionSeeder(
     {
         var existing = (await _repository.GetAllAsync()).ToList();
         var seeded = await LoadSeedWorkflowsAsync();
-        if (seeded.Count == 0)
-        {
-            return;
-        }
-
-        var hasChanges = false;
+        var hasChanges = RenameWorkflowStateReferences(existing);
 
         foreach (var workflow in seeded)
         {
@@ -53,12 +48,7 @@ public sealed class WorkflowDefinitionSeeder(
     {
         var existing = (await _repository.GetAllAsync()).ToList();
         var seeded = await LoadSeedWorkflowsAsync();
-        if (seeded.Count == 0)
-        {
-            return;
-        }
-
-        var hasChanges = false;
+        var hasChanges = RenameWorkflowStateReferences(existing);
 
         foreach (var workflow in seeded)
         {
@@ -79,6 +69,30 @@ public sealed class WorkflowDefinitionSeeder(
         {
             await _repository.SaveAllAsync(existing);
         }
+    }
+
+    private static bool RenameWorkflowStateReferences(IEnumerable<SavedWorkflowDefinition> workflows)
+    {
+        var changed = false;
+        foreach (var workflow in workflows)
+        {
+            // Saved workflows store C# source. Update the old built-in reference in place
+            // rather than keeping a second proxy type or resetting customized definitions.
+            var source = workflow.SourceCode
+                .Replace("BuiltInTaskSessionMcpServerTools", "BuiltInWorkflowStateMcpServerTools", StringComparison.Ordinal)
+                .Replace("task-session-store", "workflow-state-store", StringComparison.Ordinal)
+                .Replace("Task session store", "Workflow state store", StringComparison.Ordinal)
+                .Replace("A generic task session MCP server", "A generic workflow state MCP server", StringComparison.Ordinal)
+                .Replace("The shared task session", "The shared workflow state", StringComparison.Ordinal);
+            if (string.Equals(source, workflow.SourceCode, StringComparison.Ordinal))
+                continue;
+
+            workflow.SourceCode = source;
+            workflow.UpdatedAt = DateTime.UtcNow;
+            changed = true;
+        }
+
+        return changed;
     }
 
     private async Task<List<SavedWorkflowDefinition>> LoadSeedWorkflowsAsync()

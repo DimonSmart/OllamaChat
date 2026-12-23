@@ -1,17 +1,26 @@
 using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Domain.Models;
-using ChatClient.Infrastructure.Services.TaskSessions;
+using ChatClient.Infrastructure.Services.WorkflowState;
 using ModelContextProtocol.Client;
 using System.Text.Json;
 
 namespace ChatClient.Tests;
 
-public sealed class TaskSessionMcpServerIntegrationTests
+public sealed class WorkflowStateMcpServerIntegrationTests
 {
     [Fact]
-    public async Task TaskSessionServer_ExposesExpectedTools_AndRoundTripsState()
+    public void WorkflowStateServer_KeepsExistingMcpIdentity()
     {
-        await using var fixture = new TaskSessionMcpFixture();
+        var descriptor = BuiltInWorkflowStateMcpServerTools.Descriptor;
+        Assert.Equal(Guid.Parse("c6f1b7d3-f90b-4dc7-b416-4435af0c1b82"), descriptor.Id);
+        Assert.Equal("built-in-workflow-state", descriptor.Key);
+        Assert.Equal("Built-in Workflow State MCP Server", descriptor.Name);
+    }
+
+    [Fact]
+    public async Task WorkflowStateServer_ExposesExpectedTools_AndRoundTripsState()
+    {
+        await using var fixture = new WorkflowStateMcpFixture();
         var sessionId = await fixture.InitializeWorkflowRunAsync();
         var client = await fixture.CreateClientAsync(sessionId);
         var tools = (await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken)).ToList();
@@ -81,9 +90,9 @@ public sealed class TaskSessionMcpServerIntegrationTests
     }
 
     [Fact]
-    public async Task TaskSessionServer_UsesBoundSessionId_WhenToolArgumentIsOmitted()
+    public async Task WorkflowStateServer_UsesBoundSessionId_WhenToolArgumentIsOmitted()
     {
-        await using var fixture = new TaskSessionMcpFixture();
+        await using var fixture = new WorkflowStateMcpFixture();
         var sessionId = await fixture.InitializeWorkflowRunAsync();
 
         var boundClient = await fixture.CreateClientAsync(sessionId);
@@ -154,18 +163,18 @@ public sealed class TaskSessionMcpServerIntegrationTests
         return false;
     }
 
-    private sealed class TaskSessionMcpFixture : IAsyncDisposable
+    private sealed class WorkflowStateMcpFixture : IAsyncDisposable
     {
         private readonly DirectoryInfo _root = Directory.CreateDirectory(
-            Path.Combine(Path.GetTempPath(), "task-session-mcp", Guid.NewGuid().ToString("N")));
+            Path.Combine(Path.GetTempPath(), "workflow-state-mcp", Guid.NewGuid().ToString("N")));
         private readonly BuiltInMcpTestHost _host = new();
 
-        public string DatabaseFilePath => Path.Combine(_root.FullName, "task-sessions.db");
+        public string DatabaseFilePath => Path.Combine(_root.FullName, "workflow-state.db");
 
         public async Task<string> InitializeWorkflowRunAsync()
         {
             var sessionId = Guid.NewGuid().ToString("N");
-            var repository = new SqliteTaskSessionRepository();
+            var repository = new SqliteWorkflowStateRepository();
             await repository.CreateSessionAsync(
                 DatabaseFilePath,
                 sessionId,
@@ -194,11 +203,11 @@ public sealed class TaskSessionMcpServerIntegrationTests
         {
             var binding = new McpServerSessionBinding
             {
-                ServerId = BuiltInTaskSessionMcpServerTools.Descriptor.Id,
+                ServerId = BuiltInWorkflowStateMcpServerTools.Descriptor.Id,
                 Parameters = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
                 {
-                    [TaskSessionStore.DatabaseFileParameter] = DatabaseFilePath,
-                    [TaskSessionStore.SessionIdParameter] = sessionId
+                    [WorkflowStateStore.DatabaseFileParameter] = DatabaseFilePath,
+                    [WorkflowStateStore.SessionIdParameter] = sessionId
                 }
             };
 

@@ -1,26 +1,26 @@
-namespace ChatClient.Application.Services.TaskSessions;
+namespace ChatClient.Application.Services.WorkflowState;
 
-public interface ITaskSessionRepository
+public interface IWorkflowStateRepository
 {
-    Task<TaskSessionSnapshot> CreateSessionAsync(
+    Task<WorkflowStateSnapshot> CreateSessionAsync(
         string databaseFilePath,
         string sessionId,
         string? title,
         string? description,
         CancellationToken cancellationToken = default);
 
-    Task<TaskSessionSnapshot> GetSessionAsync(
+    Task<WorkflowStateSnapshot> GetSessionAsync(
         string databaseFilePath,
         string sessionId,
         CancellationToken cancellationToken = default);
 
-    Task<TaskSessionSnapshot> SetPhaseAsync(
+    Task<WorkflowStateSnapshot> SetPhaseAsync(
         string databaseFilePath,
         string sessionId,
         string phase,
         CancellationToken cancellationToken = default);
 
-    Task<TaskSessionDocumentSnapshot> UpsertDocumentAsync(
+    Task<WorkflowStateDocumentSnapshot> UpsertDocumentAsync(
         string databaseFilePath,
         string sessionId,
         string kind,
@@ -29,13 +29,13 @@ public interface ITaskSessionRepository
         string? source,
         CancellationToken cancellationToken = default);
 
-    Task<TaskSessionDocumentSnapshot> GetDocumentAsync(
+    Task<WorkflowStateDocumentSnapshot> GetDocumentAsync(
         string databaseFilePath,
         string sessionId,
         string kind,
         CancellationToken cancellationToken = default);
 
-    Task<TaskSessionParameterSnapshot> UpsertParameterAsync(
+    Task<WorkflowStateParameterSnapshot> UpsertParameterAsync(
         string databaseFilePath,
         string sessionId,
         string key,
@@ -43,26 +43,26 @@ public interface ITaskSessionRepository
         string value,
         CancellationToken cancellationToken = default);
 
-    Task<TaskSessionParameterSnapshot> GetParameterAsync(
+    Task<WorkflowStateParameterSnapshot> GetParameterAsync(
         string databaseFilePath,
         string sessionId,
         string key,
         CancellationToken cancellationToken = default);
 
-    Task<TaskSessionSummarySnapshot> SaveSummaryAsync(
+    Task<WorkflowStateSummarySnapshot> SaveSummaryAsync(
         string databaseFilePath,
         string sessionId,
         string label,
         string markdown,
         CancellationToken cancellationToken = default);
 
-    Task<TaskSessionSummarySnapshot> GetSummaryAsync(
+    Task<WorkflowStateSummarySnapshot> GetSummaryAsync(
         string databaseFilePath,
         string sessionId,
         string label,
         CancellationToken cancellationToken = default);
 
-    Task<TaskSessionSummarySnapshot?> TryGetSummaryAsync(
+    Task<WorkflowStateSummarySnapshot?> TryGetSummaryAsync(
         string databaseFilePath,
         string sessionId,
         string label,

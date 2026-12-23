@@ -24,10 +24,10 @@ public sealed class WorkflowSessionParticipantBinder : IWorkflowSessionParticipa
         var runtimeAgent = source.Clone();
         foreach (var binding in runtimeAgent.McpServerBindings)
         {
-            if (string.Equals(binding.ServerName, BuiltInTaskSessionMcpServerTools.Descriptor.Name, StringComparison.OrdinalIgnoreCase) ||
-                binding.ServerId == BuiltInTaskSessionMcpServerTools.Descriptor.Id)
+            if (string.Equals(binding.ServerName, BuiltInWorkflowStateMcpServerTools.Descriptor.Name, StringComparison.OrdinalIgnoreCase) ||
+                binding.ServerId == BuiltInWorkflowStateMcpServerTools.Descriptor.Id)
             {
-                binding.Parameters[TaskSessionStore.SessionIdParameter] = sessionId;
+                binding.Parameters[WorkflowStateStore.SessionIdParameter] = sessionId;
             }
         }
 

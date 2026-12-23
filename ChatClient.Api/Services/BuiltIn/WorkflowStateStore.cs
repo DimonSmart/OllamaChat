@@ -1,22 +1,23 @@
-using ChatClient.Application.Services.TaskSessions;
+using ChatClient.Application.Services.WorkflowState;
 
 namespace ChatClient.Api.Services.BuiltIn;
 
-public sealed class TaskSessionStore(
+public sealed class WorkflowStateStore(
     McpServerSessionContext sessionContext,
-    ITaskSessionRepository repository)
+    IWorkflowStateRepository repository)
 {
     public const string DatabaseFileParameter = "databaseFile";
     public const string SessionIdParameter = "sessionId";
+    // Storage filename is retained so a terminology-only refactor does not orphan existing workflow runs.
     private const string DefaultDatabaseFile = "UserData/task-sessions.db";
 
-    public TaskSessionContextInfo GetContext()
+    public WorkflowStateContextInfo GetContext()
     {
         var storage = ResolveStorage();
-        return new TaskSessionContextInfo(storage.DatabaseFilePath);
+        return new WorkflowStateContextInfo(storage.DatabaseFilePath);
     }
 
-    public Task<TaskSessionSnapshot> CreateSessionAsync(
+    public Task<WorkflowStateSnapshot> CreateSessionAsync(
         string? title,
         string? description,
         CancellationToken cancellationToken)
@@ -30,7 +31,7 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    public Task<TaskSessionSnapshot> GetSessionAsync(
+    public Task<WorkflowStateSnapshot> GetSessionAsync(
         string? sessionId,
         CancellationToken cancellationToken)
     {
@@ -41,7 +42,7 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    public Task<TaskSessionSnapshot> SetPhaseAsync(
+    public Task<WorkflowStateSnapshot> SetPhaseAsync(
         string? sessionId,
         string phase,
         CancellationToken cancellationToken)
@@ -54,7 +55,7 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    public Task<TaskSessionDocumentSnapshot> AttachDocumentAsync(
+    public Task<WorkflowStateDocumentSnapshot> AttachDocumentAsync(
         string? sessionId,
         string kind,
         string markdown,
@@ -73,7 +74,7 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    public Task<TaskSessionDocumentSnapshot> GetDocumentAsync(
+    public Task<WorkflowStateDocumentSnapshot> GetDocumentAsync(
         string? sessionId,
         string kind,
         CancellationToken cancellationToken)
@@ -86,7 +87,7 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    public Task<TaskSessionParameterSnapshot> SetParameterAsync(
+    public Task<WorkflowStateParameterSnapshot> SetParameterAsync(
         string? sessionId,
         string key,
         string valueKind,
@@ -103,7 +104,7 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    public Task<TaskSessionParameterSnapshot> GetParameterAsync(
+    public Task<WorkflowStateParameterSnapshot> GetParameterAsync(
         string? sessionId,
         string key,
         CancellationToken cancellationToken)
@@ -116,7 +117,7 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    public Task<TaskSessionSummarySnapshot> SaveSummaryAsync(
+    public Task<WorkflowStateSummarySnapshot> SaveSummaryAsync(
         string? sessionId,
         string label,
         string markdown,
@@ -131,7 +132,7 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    public Task<TaskSessionSummarySnapshot> GetSummaryAsync(
+    public Task<WorkflowStateSummarySnapshot> GetSummaryAsync(
         string? sessionId,
         string label,
         CancellationToken cancellationToken)
@@ -144,7 +145,7 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    public Task<TaskSessionSummarySnapshot?> TryGetSummaryAsync(
+    public Task<WorkflowStateSummarySnapshot?> TryGetSummaryAsync(
         string? sessionId,
         string label,
         CancellationToken cancellationToken)
@@ -157,14 +158,14 @@ public sealed class TaskSessionStore(
             cancellationToken);
     }
 
-    private TaskSessionStorage ResolveStorage()
+    private WorkflowStateStorage ResolveStorage()
     {
         var configuredPath = sessionContext.Binding?.Parameters.TryGetValue(DatabaseFileParameter, out var databaseFile) == true &&
                              !string.IsNullOrWhiteSpace(databaseFile)
             ? databaseFile
             : DefaultDatabaseFile;
 
-        return new TaskSessionStorage(Path.GetFullPath(
+        return new WorkflowStateStorage(Path.GetFullPath(
             Path.IsPathRooted(configuredPath)
                 ? configuredPath!
                 : Path.Combine(AppContext.BaseDirectory, configuredPath!)));
@@ -195,5 +196,5 @@ public sealed class TaskSessionStore(
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private sealed record TaskSessionStorage(string DatabaseFilePath);
+    private sealed record WorkflowStateStorage(string DatabaseFilePath);
 }

@@ -20,7 +20,7 @@ public interface IWorkflowSessionState
         CancellationToken cancellationToken = default);
 }
 
-public sealed class WorkflowSessionState(TaskSessionStore taskSessionStore) : IWorkflowSessionState
+public sealed class WorkflowSessionState(WorkflowStateStore workflowStateStore) : IWorkflowSessionState
 {
     public async Task<string> CreateAsync(
         WorkflowSessionInitialization initialization,
@@ -28,17 +28,17 @@ public sealed class WorkflowSessionState(TaskSessionStore taskSessionStore) : IW
     {
         ArgumentNullException.ThrowIfNull(initialization);
 
-        var session = await taskSessionStore.CreateSessionAsync(
+        var session = await workflowStateStore.CreateSessionAsync(
             initialization.Title,
             initialization.Description,
             cancellationToken);
-        await taskSessionStore.SetPhaseAsync(session.SessionId, "intake", cancellationToken);
+        await workflowStateStore.SetPhaseAsync(session.SessionId, "intake", cancellationToken);
 
         foreach (var input in initialization.Inputs)
         {
             if (input.Document is { } document)
             {
-                await taskSessionStore.AttachDocumentAsync(
+                await workflowStateStore.AttachDocumentAsync(
                     session.SessionId, input.Key, document.Markdown, document.Title,
                     document.SourceFile, cancellationToken);
                 continue;
@@ -46,7 +46,7 @@ public sealed class WorkflowSessionState(TaskSessionStore taskSessionStore) : IW
 
             if (input.Parameter is { } parameter)
             {
-                await taskSessionStore.SetParameterAsync(
+                await workflowStateStore.SetParameterAsync(
                     session.SessionId, input.Key, parameter.Kind, parameter.Value, cancellationToken);
             }
         }
@@ -62,7 +62,7 @@ public sealed class WorkflowSessionState(TaskSessionStore taskSessionStore) : IW
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(execution);
 
-        var snapshot = await taskSessionStore.GetSessionAsync(sessionId, cancellationToken);
+        var snapshot = await workflowStateStore.GetSessionAsync(sessionId, cancellationToken);
 
         return (!string.IsNullOrWhiteSpace(execution.CompletionPhase) &&
                 string.Equals(snapshot.Phase, execution.CompletionPhase, StringComparison.OrdinalIgnoreCase)) ||
@@ -79,7 +79,7 @@ public sealed class WorkflowSessionState(TaskSessionStore taskSessionStore) : IW
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
 
-        return (await taskSessionStore.TryGetSummaryAsync(sessionId, label, cancellationToken))?.Markdown;
+        return (await workflowStateStore.TryGetSummaryAsync(sessionId, label, cancellationToken))?.Markdown;
     }
 }
 

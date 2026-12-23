@@ -248,6 +248,57 @@ public sealed class WorkflowDefinitionSeederTests
         }
     }
 
+    [Fact]
+    public async Task SeedAsync_RenamesSavedWorkflowStateReferenceWithoutReplacingCustomizedSource()
+    {
+        var root = Directory.CreateDirectory(
+            Path.Combine(Path.GetTempPath(), "workflow-seeder-tests", Guid.NewGuid().ToString("N")));
+        try
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Storage:RootPath"] = root.FullName
+                }).Build();
+            using var loggerFactory = LoggerFactory.Create(static builder => builder.SetMinimumLevel(LogLevel.Debug));
+            IWorkflowDefinitionRepository repository = new WorkflowDefinitionRepository(configuration,
+                loggerFactory.CreateLogger<WorkflowDefinitionRepository>());
+            var compiler = new WorkflowDefinitionCompiler(new WorkflowDefinitionValidator());
+            var source = await File.ReadAllTextAsync(Path.Combine(GetApiRoot(), "Data", "workflows", "philosopher-battle-group-chat.workflow.csx"));
+            source = "// My customized debate\n" + source;
+            var saved = new SavedWorkflowDefinition
+            {
+                Id = Guid.NewGuid(),
+                Kind = WorkflowDefinitionKinds.GroupChat,
+                WorkflowId = "philosopher-battle-group-chat",
+                DisplayName = "Custom debate",
+                SourceCode = source.Replace("BuiltInWorkflowStateMcpServerTools", "BuiltInTaskSessionMcpServerTools", StringComparison.Ordinal),
+                CreatedAt = DateTime.UtcNow.AddDays(-1),
+                UpdatedAt = DateTime.UtcNow.AddDays(-1)
+            };
+            await repository.SaveAllAsync([saved], cancellationToken: TestContext.Current.CancellationToken);
+            var seeder = new WorkflowDefinitionSeeder(repository, compiler, configuration,
+                new StubHostEnvironment(root.FullName), loggerFactory.CreateLogger<WorkflowDefinitionSeeder>());
+
+            await seeder.SeedAsync();
+            var migrated = Assert.Single(await repository.GetAllAsync(cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(saved.Id, migrated.Id);
+            Assert.Equal(saved.CreatedAt, migrated.CreatedAt);
+            Assert.Equal("Custom debate", migrated.DisplayName);
+            Assert.Equal(source, migrated.SourceCode);
+            Assert.Equal("philosopher-battle-group-chat", (await compiler.CompileAsync(migrated.SourceCode)).WorkflowId);
+
+            await seeder.SeedAsync();
+            var second = Assert.Single(await repository.GetAllAsync(cancellationToken: TestContext.Current.CancellationToken));
+            Assert.Equal(migrated.UpdatedAt, second.UpdatedAt);
+            Assert.Equal(migrated.SourceCode, second.SourceCode);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     private static async Task CreateSeedWorkflowSourcesAsync(string rootPath)
     {
         var workflowDirectory = Directory.CreateDirectory(Path.Combine(rootPath, "Data", "workflows"));

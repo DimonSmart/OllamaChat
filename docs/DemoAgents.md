@@ -15,7 +15,7 @@ The Philosopher Battle workflow keeps Kant and Nietzsche (stable agent IDs). Soc
 
 ## Built-in MCP servers
 
-Keep the seven distinct in-process capabilities: Web, Time, Math, User Profile, Task Session, Chat Management, and User Interaction. Task Session is used by shipped workflows; Chat Management demonstrates inter-chat orchestration; User Interaction demonstrates elicitation. The others demonstrate ordinary retrieval, computation and explicit preferences. They use the same MCP connection mechanism as external tools. Users select tools explicitly. A clean install does not register uninstalled external executables or remote MCP endpoints. Existing external registrations remain user configuration.
+Keep the seven distinct in-process capabilities: Web, Time, Math, User Profile, Workflow State, Chat Management, and User Interaction. Workflow State is used by shipped workflows; Chat Management demonstrates inter-chat orchestration; User Interaction demonstrates elicitation. The others demonstrate ordinary retrieval, computation and explicit preferences. They use the same MCP connection mechanism as external tools. Users select tools explicitly. A clean install does not register uninstalled external executables or remote MCP endpoints. Existing external registrations remain user configuration.
 
 ## Existing installations
 

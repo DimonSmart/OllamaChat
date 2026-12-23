@@ -4,9 +4,9 @@ using ChatClient.Api.Services;
 using ChatClient.Api.Services.AgentRuntime;
 using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Application.Services.Agentic;
-using ChatClient.Application.Services.TaskSessions;
+using ChatClient.Application.Services.WorkflowState;
 using ChatClient.Domain.Models;
-using ChatClient.Infrastructure.Services.TaskSessions;
+using ChatClient.Infrastructure.Services.WorkflowState;
 using Moq;
 
 namespace ChatClient.Tests;
@@ -16,7 +16,7 @@ public sealed class WorkflowSessionStateTests
     [Fact]
     public async Task CreateAsync_PersistsIntakeInputsAndDocumentMetadata()
     {
-        var store = CreatePersistentTaskSessionStore();
+        var store = CreatePersistentWorkflowStateStore();
         var state = new WorkflowSessionState(store);
 
         var sessionId = await state.CreateAsync(new WorkflowSessionInitialization(
@@ -137,40 +137,40 @@ public sealed class WorkflowSessionStateTests
     }
 
     [Fact]
-    public void WorkflowExecutionEngine_DoesNotDependOnTaskSessionStore()
+    public void WorkflowExecutionEngine_DoesNotDependOnWorkflowStateStore()
     {
         var constructorParameters = typeof(WorkflowExecutionEngine)
             .GetConstructors()
             .Single()
             .GetParameters();
 
-        Assert.DoesNotContain(constructorParameters, parameter => parameter.ParameterType == typeof(TaskSessionStore));
+        Assert.DoesNotContain(constructorParameters, parameter => parameter.ParameterType == typeof(WorkflowStateStore));
         Assert.Contains(constructorParameters, parameter => parameter.ParameterType == typeof(IWorkflowSessionState));
     }
 
     private static WorkflowSessionState CreateState(string? phase, string? summaryLabel)
     {
-        var repository = new Mock<ITaskSessionRepository>();
+        var repository = new Mock<IWorkflowStateRepository>();
         repository.Setup(store => store.GetSessionAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TaskSessionSnapshot(
+            .ReturnsAsync(new WorkflowStateSnapshot(
                 "session", null, null, phase, "active", DateTime.UtcNow, DateTime.UtcNow,
                 [], [],
                 string.IsNullOrWhiteSpace(summaryLabel)
                     ? []
-                    : [new TaskSessionSummaryInfo(summaryLabel, DateTime.UtcNow, DateTime.UtcNow)]));
+                    : [new WorkflowStateSummaryInfo(summaryLabel, DateTime.UtcNow, DateTime.UtcNow)]));
 
         return new WorkflowSessionState(
-            new TaskSessionStore(new McpServerSessionContext(null), repository.Object));
+            new WorkflowStateStore(new McpServerSessionContext(null), repository.Object));
     }
 
-    private static TaskSessionStore CreatePersistentTaskSessionStore()
+    private static WorkflowStateStore CreatePersistentWorkflowStateStore()
     {
-        var databasePath = Path.Combine(Path.GetTempPath(), "OllamaChat.Tests", Guid.NewGuid().ToString("N"), "task-sessions.db");
+        var databasePath = Path.Combine(Path.GetTempPath(), "OllamaChat.Tests", Guid.NewGuid().ToString("N"), "workflow-state.db");
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
         var binding = new McpServerSessionBinding();
-        binding.Parameters[TaskSessionStore.DatabaseFileParameter] = databasePath;
-        return new TaskSessionStore(new McpServerSessionContext(binding), new SqliteTaskSessionRepository());
+        binding.Parameters[WorkflowStateStore.DatabaseFileParameter] = databasePath;
+        return new WorkflowStateStore(new McpServerSessionContext(binding), new SqliteWorkflowStateRepository());
     }
 
     private sealed class StubWorkflowSessionState : IWorkflowSessionState

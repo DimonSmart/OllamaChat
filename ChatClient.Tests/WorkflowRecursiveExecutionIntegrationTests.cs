@@ -9,7 +9,7 @@ using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
-using ChatClient.Application.Services.TaskSessions;
+using ChatClient.Application.Services.WorkflowState;
 using ChatClient.Domain.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Runtime.CompilerServices;
@@ -511,13 +511,13 @@ public sealed class WorkflowExecutionPipelineIntegrationTests
             IWorkflowParticipantInvoker participantInvoker)
         {
             var binding = new McpServerSessionBinding();
-            binding.Parameters[TaskSessionStore.DatabaseFileParameter] = "headless-recursive-in-memory";
-            var taskSessionStore = new TaskSessionStore(
+            binding.Parameters[WorkflowStateStore.DatabaseFileParameter] = "headless-recursive-in-memory";
+            var workflowStateStore = new WorkflowStateStore(
                 new McpServerSessionContext(binding),
-                new InMemoryTaskSessionRepository());
+                new InMemoryWorkflowStateRepository());
             var bootstrapper = new OrchestrationWorkflowSessionBootstrapper(
                 NullLogger<OrchestrationWorkflowSessionBootstrapper>.Instance,
-                new WorkflowSessionState(taskSessionStore),
+                new WorkflowSessionState(workflowStateStore),
                 new WorkflowSessionParticipantBinder(),
                 new WorkflowDefinitionValidator(),
                 new WorkflowDocumentIntakeService(),
@@ -537,7 +537,7 @@ public sealed class WorkflowExecutionPipelineIntegrationTests
             var turnCoordinator = new OrchestrationWorkflowTurnCoordinator(
                 NullLogger<OrchestrationWorkflowTurnCoordinator>.Instance,
                 new WorkflowExecutionPolicy());
-            var executionState = new WorkflowSessionState(taskSessionStore);
+            var executionState = new WorkflowSessionState(workflowStateStore);
             return new WorkflowExecutionEngine(
                 bootstrapper,
                 turnCoordinator,
@@ -776,59 +776,59 @@ public sealed class WorkflowExecutionPipelineIntegrationTests
             throw new NotSupportedException("Pipeline integration tests use referenced saved agents.");
     }
 
-    private sealed class InMemoryTaskSessionRepository : ITaskSessionRepository
+    private sealed class InMemoryWorkflowStateRepository : IWorkflowStateRepository
     {
         private readonly Dictionary<string, Session> _sessions = [];
 
-        public Task<TaskSessionSnapshot> CreateSessionAsync(string databaseFilePath, string sessionId, string? title, string? description, CancellationToken cancellationToken = default)
+        public Task<WorkflowStateSnapshot> CreateSessionAsync(string databaseFilePath, string sessionId, string? title, string? description, CancellationToken cancellationToken = default)
         {
             var session = new Session(sessionId, title, description);
             _sessions[sessionId] = session;
             return Task.FromResult(session.ToSnapshot());
         }
 
-        public Task<TaskSessionSnapshot> GetSessionAsync(string databaseFilePath, string sessionId, CancellationToken cancellationToken = default) =>
+        public Task<WorkflowStateSnapshot> GetSessionAsync(string databaseFilePath, string sessionId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_sessions[sessionId].ToSnapshot());
 
-        public Task<TaskSessionSnapshot> SetPhaseAsync(string databaseFilePath, string sessionId, string phase, CancellationToken cancellationToken = default)
+        public Task<WorkflowStateSnapshot> SetPhaseAsync(string databaseFilePath, string sessionId, string phase, CancellationToken cancellationToken = default)
         {
             _sessions[sessionId].Phase = phase;
             return Task.FromResult(_sessions[sessionId].ToSnapshot());
         }
 
-        public Task<TaskSessionDocumentSnapshot> UpsertDocumentAsync(string databaseFilePath, string sessionId, string kind, string markdown, string? title, string? source, CancellationToken cancellationToken = default) =>
+        public Task<WorkflowStateDocumentSnapshot> UpsertDocumentAsync(string databaseFilePath, string sessionId, string kind, string markdown, string? title, string? source, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<TaskSessionDocumentSnapshot> GetDocumentAsync(string databaseFilePath, string sessionId, string kind, CancellationToken cancellationToken = default) =>
+        public Task<WorkflowStateDocumentSnapshot> GetDocumentAsync(string databaseFilePath, string sessionId, string kind, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<TaskSessionParameterSnapshot> UpsertParameterAsync(string databaseFilePath, string sessionId, string key, string valueKind, string value, CancellationToken cancellationToken = default) =>
+        public Task<WorkflowStateParameterSnapshot> UpsertParameterAsync(string databaseFilePath, string sessionId, string key, string valueKind, string value, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<TaskSessionParameterSnapshot> GetParameterAsync(string databaseFilePath, string sessionId, string key, CancellationToken cancellationToken = default) =>
+        public Task<WorkflowStateParameterSnapshot> GetParameterAsync(string databaseFilePath, string sessionId, string key, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<TaskSessionSummarySnapshot> SaveSummaryAsync(string databaseFilePath, string sessionId, string label, string markdown, CancellationToken cancellationToken = default)
+        public Task<WorkflowStateSummarySnapshot> SaveSummaryAsync(string databaseFilePath, string sessionId, string label, string markdown, CancellationToken cancellationToken = default)
         {
             var session = _sessions[sessionId];
-            var summary = new TaskSessionSummarySnapshot(sessionId, label, markdown, DateTime.UtcNow, DateTime.UtcNow);
+            var summary = new WorkflowStateSummarySnapshot(sessionId, label, markdown, DateTime.UtcNow, DateTime.UtcNow);
             session.Summaries[label] = summary;
             return Task.FromResult(summary);
         }
 
-        public Task<TaskSessionSummarySnapshot> GetSummaryAsync(string databaseFilePath, string sessionId, string label, CancellationToken cancellationToken = default) =>
+        public Task<WorkflowStateSummarySnapshot> GetSummaryAsync(string databaseFilePath, string sessionId, string label, CancellationToken cancellationToken = default) =>
             Task.FromResult(_sessions[sessionId].Summaries[label]);
 
-        public Task<TaskSessionSummarySnapshot?> TryGetSummaryAsync(string databaseFilePath, string sessionId, string label, CancellationToken cancellationToken = default) =>
+        public Task<WorkflowStateSummarySnapshot?> TryGetSummaryAsync(string databaseFilePath, string sessionId, string label, CancellationToken cancellationToken = default) =>
             Task.FromResult(_sessions[sessionId].Summaries.GetValueOrDefault(label));
 
         private sealed class Session(string id, string? title, string? description)
         {
             public string? Phase { get; set; }
 
-            public Dictionary<string, TaskSessionSummarySnapshot> Summaries { get; } = [];
+            public Dictionary<string, WorkflowStateSummarySnapshot> Summaries { get; } = [];
 
-            public TaskSessionSnapshot ToSnapshot() => new(
+            public WorkflowStateSnapshot ToSnapshot() => new(
                 id,
                 title,
                 description,
@@ -838,7 +838,7 @@ public sealed class WorkflowExecutionPipelineIntegrationTests
                 DateTime.UtcNow,
                 [],
                 [],
-                Summaries.Values.Select(static summary => new TaskSessionSummaryInfo(summary.Label, summary.CreatedAtUtc, summary.UpdatedAtUtc)).ToList());
+                Summaries.Values.Select(static summary => new WorkflowStateSummaryInfo(summary.Label, summary.CreatedAtUtc, summary.UpdatedAtUtc)).ToList());
         }
     }
 }

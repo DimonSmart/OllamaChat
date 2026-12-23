@@ -1,12 +1,13 @@
-using ChatClient.Application.Services.TaskSessions;
+using ChatClient.Application.Services.WorkflowState;
 using Microsoft.Data.Sqlite;
 using System.Globalization;
 
-namespace ChatClient.Infrastructure.Services.TaskSessions;
+namespace ChatClient.Infrastructure.Services.WorkflowState;
 
-public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
+// Existing SQLite table names are a storage contract, not the public feature name.
+public sealed class SqliteWorkflowStateRepository : IWorkflowStateRepository
 {
-    public async Task<TaskSessionSnapshot> CreateSessionAsync(
+    public async Task<WorkflowStateSnapshot> CreateSessionAsync(
         string databaseFilePath,
         string sessionId,
         string? title,
@@ -34,7 +35,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         return await GetSessionAsync(normalizedDatabaseFilePath, normalizedSessionId, cancellationToken);
     }
 
-    public async Task<TaskSessionSnapshot> GetSessionAsync(
+    public async Task<WorkflowStateSnapshot> GetSessionAsync(
         string databaseFilePath,
         string sessionId,
         CancellationToken cancellationToken = default)
@@ -62,7 +63,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         var documents = await ListDocumentInfoAsync(connection, normalizedSessionId, cancellationToken);
         var parameters = await ListParameterInfoAsync(connection, normalizedSessionId, cancellationToken);
         var summaries = await ListSummaryInfoAsync(connection, normalizedSessionId, cancellationToken);
-        return new TaskSessionSnapshot(
+        return new WorkflowStateSnapshot(
             SessionId: reader.GetString(0),
             Title: ReadNullableString(reader, 1),
             Description: ReadNullableString(reader, 2),
@@ -75,7 +76,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             Summaries: summaries);
     }
 
-    public async Task<TaskSessionSnapshot> SetPhaseAsync(
+    public async Task<WorkflowStateSnapshot> SetPhaseAsync(
         string databaseFilePath,
         string sessionId,
         string phase,
@@ -104,7 +105,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         return await GetSessionAsync(normalizedDatabaseFilePath, normalizedSessionId, cancellationToken);
     }
 
-    public async Task<TaskSessionDocumentSnapshot> UpsertDocumentAsync(
+    public async Task<WorkflowStateDocumentSnapshot> UpsertDocumentAsync(
         string databaseFilePath,
         string sessionId,
         string kind,
@@ -145,7 +146,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         return await GetDocumentAsync(normalizedDatabaseFilePath, normalizedSessionId, normalizedKind, cancellationToken);
     }
 
-    public async Task<TaskSessionDocumentSnapshot> GetDocumentAsync(
+    public async Task<WorkflowStateDocumentSnapshot> GetDocumentAsync(
         string databaseFilePath,
         string sessionId,
         string kind,
@@ -174,7 +175,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             throw new InvalidOperationException("document_not_found");
         }
 
-        return new TaskSessionDocumentSnapshot(
+        return new WorkflowStateDocumentSnapshot(
             SessionId: reader.GetString(0),
             Kind: reader.GetString(1),
             Title: ReadNullableString(reader, 2),
@@ -184,7 +185,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             UpdatedAtUtc: ReadDateTime(reader, 6));
     }
 
-    public async Task<TaskSessionParameterSnapshot> UpsertParameterAsync(
+    public async Task<WorkflowStateParameterSnapshot> UpsertParameterAsync(
         string databaseFilePath,
         string sessionId,
         string key,
@@ -223,7 +224,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         return await GetParameterAsync(normalizedDatabaseFilePath, normalizedSessionId, normalizedKey, cancellationToken);
     }
 
-    public async Task<TaskSessionParameterSnapshot> GetParameterAsync(
+    public async Task<WorkflowStateParameterSnapshot> GetParameterAsync(
         string databaseFilePath,
         string sessionId,
         string key,
@@ -252,7 +253,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             throw new InvalidOperationException("parameter_not_found");
         }
 
-        return new TaskSessionParameterSnapshot(
+        return new WorkflowStateParameterSnapshot(
             SessionId: reader.GetString(0),
             Key: reader.GetString(1),
             ValueKind: reader.GetString(2),
@@ -261,7 +262,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             UpdatedAtUtc: ReadDateTime(reader, 5));
     }
 
-    public async Task<TaskSessionSummarySnapshot> SaveSummaryAsync(
+    public async Task<WorkflowStateSummarySnapshot> SaveSummaryAsync(
         string databaseFilePath,
         string sessionId,
         string label,
@@ -297,7 +298,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         command.Parameters.AddWithValue("$updatedAtUtc", now.ToString("O"));
         await command.ExecuteNonQueryAsync(cancellationToken);
 
-        return new TaskSessionSummarySnapshot(
+        return new WorkflowStateSummarySnapshot(
             SessionId: normalizedSessionId,
             Label: normalizedLabel,
             Markdown: normalizedMarkdown,
@@ -305,7 +306,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             UpdatedAtUtc: now);
     }
 
-    public async Task<TaskSessionSummarySnapshot> GetSummaryAsync(
+    public async Task<WorkflowStateSummarySnapshot> GetSummaryAsync(
         string databaseFilePath,
         string sessionId,
         string label,
@@ -315,7 +316,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             ?? throw new InvalidOperationException("summary_not_found");
     }
 
-    public async Task<TaskSessionSummarySnapshot?> TryGetSummaryAsync(
+    public async Task<WorkflowStateSummarySnapshot?> TryGetSummaryAsync(
         string databaseFilePath,
         string sessionId,
         string label,
@@ -342,7 +343,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         if (!await reader.ReadAsync(cancellationToken))
             return null;
 
-        return new TaskSessionSummarySnapshot(
+        return new WorkflowStateSummarySnapshot(
             SessionId: reader.GetString(0),
             Label: reader.GetString(1),
             Markdown: reader.GetString(2),
@@ -446,7 +447,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         }
     }
 
-    private static async Task<IReadOnlyList<TaskSessionDocumentInfo>> ListDocumentInfoAsync(
+    private static async Task<IReadOnlyList<WorkflowStateDocumentInfo>> ListDocumentInfoAsync(
         SqliteConnection connection,
         string sessionId,
         CancellationToken cancellationToken)
@@ -461,11 +462,11 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             """;
         command.Parameters.AddWithValue("$sessionId", sessionId);
 
-        List<TaskSessionDocumentInfo> documents = [];
+        List<WorkflowStateDocumentInfo> documents = [];
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            documents.Add(new TaskSessionDocumentInfo(
+            documents.Add(new WorkflowStateDocumentInfo(
                 Kind: reader.GetString(0),
                 Title: ReadNullableString(reader, 1),
                 Source: ReadNullableString(reader, 2),
@@ -476,7 +477,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         return documents;
     }
 
-    private static async Task<IReadOnlyList<TaskSessionParameterInfo>> ListParameterInfoAsync(
+    private static async Task<IReadOnlyList<WorkflowStateParameterInfo>> ListParameterInfoAsync(
         SqliteConnection connection,
         string sessionId,
         CancellationToken cancellationToken)
@@ -491,11 +492,11 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             """;
         command.Parameters.AddWithValue("$sessionId", sessionId);
 
-        List<TaskSessionParameterInfo> parameters = [];
+        List<WorkflowStateParameterInfo> parameters = [];
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            parameters.Add(new TaskSessionParameterInfo(
+            parameters.Add(new WorkflowStateParameterInfo(
                 Key: reader.GetString(0),
                 ValueKind: reader.GetString(1),
                 CreatedAtUtc: ReadDateTime(reader, 2),
@@ -505,7 +506,7 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
         return parameters;
     }
 
-    private static async Task<IReadOnlyList<TaskSessionSummaryInfo>> ListSummaryInfoAsync(
+    private static async Task<IReadOnlyList<WorkflowStateSummaryInfo>> ListSummaryInfoAsync(
         SqliteConnection connection,
         string sessionId,
         CancellationToken cancellationToken)
@@ -520,11 +521,11 @@ public sealed class SqliteTaskSessionRepository : ITaskSessionRepository
             """;
         command.Parameters.AddWithValue("$sessionId", sessionId);
 
-        List<TaskSessionSummaryInfo> summaries = [];
+        List<WorkflowStateSummaryInfo> summaries = [];
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            summaries.Add(new TaskSessionSummaryInfo(
+            summaries.Add(new WorkflowStateSummaryInfo(
                 Label: reader.GetString(0),
                 CreatedAtUtc: ReadDateTime(reader, 1),
                 UpdatedAtUtc: ReadDateTime(reader, 2)));

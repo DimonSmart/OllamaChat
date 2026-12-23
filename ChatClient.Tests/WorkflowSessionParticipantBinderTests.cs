@@ -2,7 +2,7 @@ using ChatClient.Api.Services.AgentRuntime;
 using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
-using ChatClient.Application.Services.TaskSessions;
+using ChatClient.Application.Services.WorkflowState;
 using ChatClient.Domain.Models;
 
 namespace ChatClient.Tests;
@@ -14,7 +14,7 @@ public sealed class WorkflowSessionParticipantBinderTests
     {
         var workflowBinding = new McpServerSessionBinding
         {
-            ServerId = BuiltInTaskSessionMcpServerTools.Descriptor.Id
+            ServerId = BuiltInWorkflowStateMcpServerTools.Descriptor.Id
         };
         var unrelatedBinding = new McpServerSessionBinding { ServerName = "Unrelated MCP Server" };
         unrelatedBinding.Parameters["scope"] = "unrelated";
@@ -28,13 +28,13 @@ public sealed class WorkflowSessionParticipantBinderTests
 
         var boundAgent = Assert.IsType<MaterializedLlmParticipantSource>(bound.Source).Agent;
         Assert.NotSame(sourceAgent, boundAgent);
-        Assert.Equal("session-42", GetWorkflowStateBinding(boundAgent).Parameters[TaskSessionStore.SessionIdParameter]);
+        Assert.Equal("session-42", GetWorkflowStateBinding(boundAgent).Parameters[WorkflowStateStore.SessionIdParameter]);
         var boundUnrelatedBinding = Assert.Single(boundAgent.McpServerBindings, binding =>
             string.Equals(binding.ServerName, unrelatedBinding.ServerName, StringComparison.Ordinal));
         Assert.Equal("unrelated", boundUnrelatedBinding.Parameters["scope"]);
-        Assert.False(boundUnrelatedBinding.Parameters.ContainsKey(TaskSessionStore.SessionIdParameter));
-        Assert.False(unrelatedBinding.Parameters.ContainsKey(TaskSessionStore.SessionIdParameter));
-        Assert.False(workflowBinding.Parameters.ContainsKey(TaskSessionStore.SessionIdParameter));
+        Assert.False(boundUnrelatedBinding.Parameters.ContainsKey(WorkflowStateStore.SessionIdParameter));
+        Assert.False(unrelatedBinding.Parameters.ContainsKey(WorkflowStateStore.SessionIdParameter));
+        Assert.False(workflowBinding.Parameters.ContainsKey(WorkflowStateStore.SessionIdParameter));
     }
 
     [Fact]
@@ -63,5 +63,5 @@ public sealed class WorkflowSessionParticipantBinderTests
 
     private static McpServerSessionBinding GetWorkflowStateBinding(AgentTemplateDefinition agent) =>
         Assert.Single(agent.McpServerBindings, binding =>
-            binding.ServerId == BuiltInTaskSessionMcpServerTools.Descriptor.Id);
+            binding.ServerId == BuiltInWorkflowStateMcpServerTools.Descriptor.Id);
 }

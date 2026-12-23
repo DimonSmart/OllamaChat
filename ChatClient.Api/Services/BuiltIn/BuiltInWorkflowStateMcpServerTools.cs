@@ -7,19 +7,19 @@ using System.Text.Json;
 namespace ChatClient.Api.Services.BuiltIn;
 
 [McpServerToolType]
-public sealed class BuiltInTaskSessionMcpServerTools
+public sealed class BuiltInWorkflowStateMcpServerTools
 {
     public static IBuiltInMcpServerDescriptor Descriptor { get; } = new BuiltInMcpServerDescriptor(
         id: Guid.Parse("c6f1b7d3-f90b-4dc7-b416-4435af0c1b82"),
         key: "built-in-workflow-state",
         name: "Built-in Workflow State MCP Server",
         description: "Provides workflow inputs, documents, parameters, phase, and named outputs without duplicating conversation history.",
-        toolType: typeof(BuiltInTaskSessionMcpServerTools),
+        toolType: typeof(BuiltInWorkflowStateMcpServerTools),
         overrideDefinitions:
         [
             new McpOverrideDefinition
             {
-                Key = TaskSessionStore.DatabaseFileParameter,
+                Key = WorkflowStateStore.DatabaseFileParameter,
                 Label = "Database File",
                 Description = "Absolute or relative path to the SQLite database used by this workflow-state attachment.",
                 Kind = "string",
@@ -28,8 +28,8 @@ public sealed class BuiltInTaskSessionMcpServerTools
             },
             new McpOverrideDefinition
             {
-                Key = TaskSessionStore.SessionIdParameter,
-                Label = "Session Id",
+                Key = WorkflowStateStore.SessionIdParameter,
+                Label = "Workflow run ID",
                 Description = "Optional default workflow-run id. When configured, session tools can omit the sessionId argument.",
                 Kind = "string",
                 Required = false,
@@ -40,7 +40,7 @@ public sealed class BuiltInTaskSessionMcpServerTools
     [McpServerTool(Name = "session_get", ReadOnly = true, UseStructuredContent = true)]
     [Description("Returns the current workflow-run snapshot including phase and document, parameter, and output inventories.")]
     public static async Task<object> GetSessionAsync(
-        TaskSessionStore store,
+        WorkflowStateStore store,
         [Description("Workflow-run id. Omit when the MCP binding defines the sessionId parameter.")] string? sessionId = null,
         CancellationToken cancellationToken = default)
     {
@@ -57,7 +57,7 @@ public sealed class BuiltInTaskSessionMcpServerTools
     [McpServerTool(Name = "session_set_phase", UseStructuredContent = true)]
     [Description("Updates the current workflow-run phase label.")]
     public static async Task<object> SetPhaseAsync(
-        TaskSessionStore store,
+        WorkflowStateStore store,
         [Description("New workflow phase label, for example intake, behavioural, technical, summary.")] string phase,
         [Description("Workflow-run id. Omit when the MCP binding defines the sessionId parameter.")] string? sessionId = null,
         CancellationToken cancellationToken = default)
@@ -75,7 +75,7 @@ public sealed class BuiltInTaskSessionMcpServerTools
     [McpServerTool(Name = "session_get_document", ReadOnly = true, UseStructuredContent = true)]
     [Description("Returns one launch document stored under the specified semantic kind for the workflow run.")]
     public static async Task<object> GetDocumentAsync(
-        TaskSessionStore store,
+        WorkflowStateStore store,
         [Description("Semantic kind of the document to retrieve.")] string kind,
         [Description("Workflow-run id. Omit when the MCP binding defines the sessionId parameter.")] string? sessionId = null,
         CancellationToken cancellationToken = default)
@@ -93,7 +93,7 @@ public sealed class BuiltInTaskSessionMcpServerTools
     [McpServerTool(Name = "session_get_parameter", ReadOnly = true, UseStructuredContent = true)]
     [Description("Returns one launch parameter by key from the workflow run.")]
     public static async Task<object> GetParameterAsync(
-        TaskSessionStore store,
+        WorkflowStateStore store,
         [Description("Parameter key to retrieve.")] string key,
         [Description("Workflow-run id. Omit when the MCP binding defines the sessionId parameter.")] string? sessionId = null,
         CancellationToken cancellationToken = default)
@@ -111,7 +111,7 @@ public sealed class BuiltInTaskSessionMcpServerTools
     [McpServerTool(Name = "session_save_summary", UseStructuredContent = true)]
     [Description("Stores or replaces one named Markdown output for the workflow run, for example final, verdict, or review.")]
     public static async Task<object> SaveSummaryAsync(
-        TaskSessionStore store,
+        WorkflowStateStore store,
         [Description("Summary label, for example final.")] string label,
         [Description("Markdown summary content to store.")] string markdown,
         [Description("Workflow-run id. Omit when the MCP binding defines the sessionId parameter.")] string? sessionId = null,

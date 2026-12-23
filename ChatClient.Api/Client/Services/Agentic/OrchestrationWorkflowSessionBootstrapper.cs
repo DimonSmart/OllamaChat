@@ -349,7 +349,7 @@ public sealed class OrchestrationWorkflowSessionBootstrapper(
             WorkflowStartInputKind.Boolean => "boolean",
             WorkflowStartInputKind.Json => "json",
             WorkflowStartInputKind.MarkdownDocument => throw new InvalidOperationException(
-                "Document inputs must be stored as task session documents."),
+                "Document inputs must be stored as workflow state documents."),
             _ => throw new InvalidOperationException(
                 $"Unsupported workflow start input kind '{kind}'.")
         };

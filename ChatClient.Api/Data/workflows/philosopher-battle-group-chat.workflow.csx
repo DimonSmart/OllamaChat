@@ -20,7 +20,7 @@ var workflow = WorkflowDefinitionBuilder
         .UseDraft(
             AgentTemplateBuilder
                 .New("Debate Host", "host")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools("session_get_parameter"))
                 .WithInstructions(
@@ -58,7 +58,7 @@ You speak only in the opening turn. Do not summarize the debate.")
         .UseDraft(
             AgentTemplateBuilder
                 .New("Debate Judge", "judge")
-                .WithBinding(BuiltInTaskSessionMcpServerTools.Descriptor.Name, binding => binding
+                .WithBinding(BuiltInWorkflowStateMcpServerTools.Descriptor.Name, binding => binding
                     .Enabled()
                     .OnlyTools(
                         "session_get_parameter",
