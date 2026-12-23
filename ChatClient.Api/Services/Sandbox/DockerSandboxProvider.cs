@@ -148,7 +148,7 @@ public sealed class DockerSandboxProvider(
         {
             var psi = new System.Diagnostics.ProcessStartInfo
             {
-                FileName = "docker",
+                FileName = ResolveDockerBinaryPath(),
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -168,6 +168,10 @@ public sealed class DockerSandboxProvider(
                 string.IsNullOrWhiteSpace(error)
                     ? "Docker was found, but the Docker daemon is not available."
                     : "Docker was found, but the Docker daemon is not available.");
+        }
+        catch (FileNotFoundException)
+        {
+            return new SandboxProviderAvailability(false, "Docker is not available. Install and start Docker before using this sandbox profile.");
         }
         catch (Win32Exception)
         {
@@ -212,9 +216,26 @@ public sealed class DockerSandboxProvider(
             docker.PidsLimit,
             containerName);
 
-        var executor = new DockerShellExecutor(BuildExecutorOptions(docker, context, user, containerName));
+        var executor = new DockerShellExecutor(ResolveDockerBinaryPath(), BuildExecutorOptions(docker, context, user, containerName));
 
         return Task.FromResult<ISandbox>(new DockerSandbox(context.WorkspacePath, executor));
+    }
+
+    private static string ResolveDockerBinaryPath()
+    {
+        var executable = OperatingSystem.IsWindows() ? "docker.exe" : "docker";
+        foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+                     .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var candidateDirectory = directory.Trim('"');
+            // Never resolve from the agent's current working directory.
+            if (!Path.IsPathFullyQualified(candidateDirectory))
+                continue;
+            var candidate = Path.Combine(candidateDirectory, executable);
+            if (File.Exists(candidate))
+                return candidate;
+        }
+        throw new FileNotFoundException("Docker executable was not found on PATH.");
     }
 
     internal static DockerShellExecutorOptions BuildExecutorOptions(
@@ -241,7 +262,7 @@ public sealed class DockerSandboxProvider(
             ReadOnlyRoot = definition.ReadOnlyRoot,
             Timeout = TimeSpan.FromSeconds(definition.CommandTimeoutSeconds),
             MaxOutputBytes = definition.MaxOutputKb * 1024,
-            ExtraRunArgs =
+            UnsafeExtraRunArgs =
             [
                 "--cpus",
                 definition.CpuLimit.ToString(CultureInfo.InvariantCulture),

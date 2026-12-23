@@ -66,6 +66,6 @@ public sealed class DockerSandboxProviderTests
                 "--label",
                 "ollamachat.profile-id=11111111-1111-1111-1111-111111111111"
             ],
-            options.ExtraRunArgs);
+            options.UnsafeExtraRunArgs);
     }
 }
