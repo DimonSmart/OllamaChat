@@ -12,7 +12,7 @@ public sealed class BuiltInChatContextMcpServerTools
     public static IBuiltInMcpServerDescriptor Descriptor { get; } = new BuiltInMcpServerDescriptor(
         Guid.Parse("47d229a5-43bc-4f41-9f60-de3093659a19"),
         "built-in-chat-context", "Built-in Chat Context MCP Server",
-        "Mark and rewind the calling direct chat's model context. User instructions and external actions are protected.",
+        "Mark and rewind the calling direct chat's model context. Newer input is reported; rewind is an explicit choice and does not undo external actions.",
         typeof(BuiltInChatContextMcpServerTools));
 
     [McpServerTool(Name = "mark", UseStructuredContent = true)]
@@ -22,12 +22,12 @@ public sealed class BuiltInChatContextMcpServerTools
         Apply(manager, identity, runtime => runtime.RequestContextOperation(ChatContextOperationKind.Mark, name));
 
     [McpServerTool(Name = "rewind", UseStructuredContent = true)]
-    [Description("Return the model context to a mark after this turn ends. Does not undo tools, schedules or other external effects. Fails if newer user instructions exist. End the turn after requesting.")]
+    [Description("Return the model context to a mark after this turn ends. Does not undo tools, schedules or other external effects. Newer messages may be omitted from model context; inspect list_marks first and keep important instructions. Concurrent input after the request prevents application. End the turn after requesting.")]
     public static CallToolResult Rewind(ChatManager manager, ChatSessionIdentity identity, string name) =>
         Apply(manager, identity, runtime => runtime.RequestContextOperation(ChatContextOperationKind.Rewind, name));
 
     [McpServerTool(Name = "list_marks", ReadOnly = true, UseStructuredContent = true)]
-    [Description("List marks for this chat and whether each can be rewound. Does not return private session snapshots.")]
+    [Description("List marks for this chat and whether input arrived after each mark. Does not return private session snapshots.")]
     public static CallToolResult List(ChatManager manager, ChatSessionIdentity identity)
     {
         try

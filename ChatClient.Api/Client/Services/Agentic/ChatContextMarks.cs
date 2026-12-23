@@ -5,7 +5,7 @@ namespace ChatClient.Api.Client.Services.Agentic;
 
 public enum ChatContextOperationKind { Mark, Rewind }
 public sealed record ChatContextOperation(ChatContextOperationKind Kind, string Name, long InputRevision);
-public sealed record ChatContextMarkInfo(string Name, DateTimeOffset CreatedAtUtc, bool CanRewind);
+public sealed record ChatContextMarkInfo(string Name, DateTimeOffset CreatedAtUtc, bool HasNewerInput);
 
 /// <summary>Owned by the chat lifecycle lock. Never mutates the running framework session.</summary>
 internal sealed class ChatContextMarks
@@ -23,18 +23,16 @@ internal sealed class ChatContextMarks
         if (Pending is not null)
             throw new InvalidOperationException("A context operation is already pending for this turn.");
         if (kind == ChatContextOperationKind.Rewind)
-            GetValidMark(name);
+            GetMark(name);
         else if (!marks.ContainsKey(name) && marks.Count >= MaximumMarks)
             throw new InvalidOperationException("Mark limit reached. Replace an existing named mark.");
         return Pending = new(kind, name, Revision);
     }
 
-    public ChatContextMark GetValidMark(string name)
+    public ChatContextMark GetMark(string name)
     {
         if (!marks.TryGetValue(name, out var mark))
             throw new InvalidOperationException("Mark not found.");
-        if (mark.InputRevision != Revision)
-            throw new InvalidOperationException("A newer user or chat instruction protects this context. Set a new mark.");
         return mark;
     }
 
@@ -50,7 +48,7 @@ internal sealed class ChatContextMarks
 
     public void ClearPending() => Pending = null;
     public IReadOnlyList<ChatContextMarkInfo> List() => marks.Values
-        .Select(m => new ChatContextMarkInfo(m.Name, m.CreatedAtUtc, m.InputRevision == Revision)).ToArray();
+        .Select(m => new ChatContextMarkInfo(m.Name, m.CreatedAtUtc, m.InputRevision != Revision)).ToArray();
     public List<ChatContextMark> Snapshot() => marks.Values.ToList();
 
     public void Restore(long revision, IEnumerable<ChatContextMark>? saved)

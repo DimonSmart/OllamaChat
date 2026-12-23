@@ -61,7 +61,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
             else
             {
                 ChatContextMark mark;
-                lock (_lifecycleLock) mark = _contextMarks.GetValidMark(operation.Name);
+                lock (_lifecycleLock) mark = _contextMarks.GetMark(operation.Name);
                 var restored = await agent.DeserializeSessionAsync(mark.Session, cancellationToken: token);
                 lock (_lifecycleLock)
                 {

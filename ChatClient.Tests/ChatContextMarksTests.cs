@@ -19,7 +19,7 @@ public sealed class ChatContextMarksTests
         {
             var rewind = marks.Request(ChatContextOperationKind.Rewind, "WATCH-BUILD");
             Assert.True(marks.CanCommit(rewind));
-            Assert.Equal(snapshot.GetRawText(), marks.GetValidMark(rewind.Name).Session.GetRawText());
+            Assert.Equal(snapshot.GetRawText(), marks.GetMark(rewind.Name).Session.GetRawText());
             marks.ClearPending();
         }
         Assert.Single(marks.List());
@@ -36,11 +36,13 @@ public sealed class ChatContextMarksTests
         marks.ProtectInput();
         Assert.False(marks.CanCommit(rewind));
         marks.ClearPending();
-        Assert.Throws<InvalidOperationException>(() => marks.Request(ChatContextOperationKind.Rewind, "watch"));
+        Assert.True(Assert.Single(marks.List()).HasNewerInput);
+        Assert.NotNull(marks.Request(ChatContextOperationKind.Rewind, "watch"));
+        marks.ClearPending();
         marks.CommitMark(marks.Request(ChatContextOperationKind.Mark, "watch"), JsonSerializer.SerializeToElement(new { step = 2 }));
         marks.ClearPending();
-        Assert.True(Assert.Single(marks.List()).CanRewind);
-        Assert.Equal(2, marks.GetValidMark("watch").Session.GetProperty("step").GetInt32());
+        Assert.False(Assert.Single(marks.List()).HasNewerInput);
+        Assert.Equal(2, marks.GetMark("watch").Session.GetProperty("step").GetInt32());
     }
 
     [Fact]
@@ -54,7 +56,7 @@ public sealed class ChatContextMarksTests
         var persisted = JsonSerializer.Deserialize<SavedChatDocument>(JsonSerializer.Serialize(saved))!;
         var restored = new ChatContextMarks();
         restored.Restore(persisted.ContextInputRevision, persisted.ContextMarks);
-        Assert.False(Assert.Single(restored.List()).CanRewind);
+        Assert.True(Assert.Single(restored.List()).HasNewerInput);
     }
 
     [Fact]
