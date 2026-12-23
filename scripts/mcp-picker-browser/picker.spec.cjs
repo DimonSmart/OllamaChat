@@ -52,6 +52,9 @@ test('flat MCP picker with stable bounds, 20 servers, 50 tools, separate connect
   await expect(status(first)).toHaveText('All tools');
   expect(fs.existsSync(discoveryLog) ? fs.readFileSync(discoveryLog, 'utf8') : '').toBe('');
   const before = await panel(page).boundingBox();
+  const searchBounds = await panel(page).getByRole('textbox', { name: 'Search servers and tools' }).boundingBox();
+  const filterBounds = await panel(page).locator('.mcp-bindings-picker__filters').boundingBox();
+  expect(filterBounds.y - searchBounds.y - searchBounds.height).toBeLessThan(32);
   await expand(first, 'Demo MCP 01');
   await expect(first.locator('.mcp-tool-row')).toHaveCount(50);
   await expect(status(first)).toHaveText('All tools');

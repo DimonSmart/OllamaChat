@@ -10,6 +10,9 @@
     padding: var(--app-control-gap);
     min-width: 0;
 }
+/* MudTextField otherwise inherits flex:1 and consumes unused menu height.
+   Keep the search row compact; allocate the remaining height to the scrolling servers. */
+.mcp-bindings-picker__popover ::deep > .mud-input-control { flex: 0 0 auto; }
 .mcp-bindings-picker__filters, .mcp-bindings-picker__footer {
     display: flex;
     flex-wrap: wrap;
