@@ -9,21 +9,11 @@ public sealed class KnowledgeIndexProgressTracker : IKnowledgeIndexProgressTrack
     public KnowledgeDocumentIndexProgress? Get(Guid storeId, Guid documentId) =>
         _progress.GetValueOrDefault((storeId, documentId));
 
-    public void Begin(Guid storeId, Guid documentId, int totalChunks)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(totalChunks);
-        _progress[(storeId, documentId)] = new KnowledgeDocumentIndexProgress(storeId, documentId, 0, totalChunks);
-    }
+    public void Begin(Guid storeId, Guid documentId) =>
+        _progress[(storeId, documentId)] = new(storeId, documentId, false);
 
-    public void Report(Guid storeId, Guid documentId, int processedChunks)
-    {
-        var key = (storeId, documentId);
-        _progress.AddOrUpdate(key,
-            _ => throw new InvalidOperationException("Indexing progress was not started."),
-            (_, progress) => progress with { ProcessedChunks = Math.Clamp(processedChunks, 0, progress.TotalChunks) });
-    }
-
-    public void Complete(Guid storeId, Guid documentId) => _progress.TryRemove((storeId, documentId), out _);
+    public void Complete(Guid storeId, Guid documentId) =>
+        _progress[(storeId, documentId)] = new(storeId, documentId, true);
 
     public void ClearStore(Guid storeId)
     {

@@ -19,7 +19,6 @@ public static class FilePathConstants
     public const string DefaultScheduledTasksFile = "UserData/scheduled_tasks.json";
     public const string DefaultWorkspacesFile = "UserData/workspaces.json";
     public const string DefaultUserSettingsFile = "UserData/user_settings.json";
-    public const string DefaultKnowledgeVectorDatabaseFile = "UserData/knowledge-stores/knowledge.sqlite";
     public const string DefaultWebSearchCacheDirectory = "UserData/web_search_cache";
     public const string DefaultVoiceInputDirectory = "UserData/voice-input";
     public const string DefaultAgentFileMemoryDirectory = "UserData/agent-file-memory";

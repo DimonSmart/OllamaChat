@@ -12,14 +12,14 @@ public sealed class KnowledgeIndexProgressTrackerTests
         var firstDocumentId = Guid.NewGuid();
         var secondDocumentId = Guid.NewGuid();
 
-        tracker.Begin(storeId, firstDocumentId, 4);
-        tracker.Report(storeId, firstDocumentId, 2);
-        tracker.Begin(storeId, secondDocumentId, 1);
-
-        Assert.Equal(2, tracker.Get(storeId, firstDocumentId)!.ProcessedChunks);
+        tracker.Begin(storeId, firstDocumentId);
+        tracker.Begin(storeId, secondDocumentId);
+        Assert.False(tracker.Get(storeId, firstDocumentId)!.Completed);
         tracker.Complete(storeId, firstDocumentId);
-        Assert.Null(tracker.Get(storeId, firstDocumentId));
+        Assert.True(tracker.Get(storeId, firstDocumentId)!.Completed);
+        Assert.False(tracker.Get(storeId, secondDocumentId)!.Completed);
         tracker.ClearStore(storeId);
+        Assert.Null(tracker.Get(storeId, firstDocumentId));
         Assert.Null(tracker.Get(storeId, secondDocumentId));
     }
 }

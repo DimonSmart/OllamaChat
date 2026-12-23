@@ -42,34 +42,6 @@ public class ModelSelectionHelperTests
             ModelSelectionHelper.GetEffectiveModel(configured, ui, "test"));
     }
 
-    [Fact]
-    public void GetEffectiveEmbeddingModel_EmbeddingModelValid_ReturnsEmbeddingModel()
-    {
-        var embeddingModel = new ServerModelSelection(Guid.NewGuid(), "embedding-model");
-        var defaultModel = new ServerModelSelection(Guid.NewGuid(), "default-model");
 
-        var result = ModelSelectionHelper.GetEffectiveEmbeddingModel(
-            embeddingModel,
-            defaultModel,
-            "embedding");
-
-        Assert.Equal(embeddingModel.ServerId, result.ServerId);
-        Assert.Equal(embeddingModel.ModelName, result.ModelName);
-    }
-
-    [Fact]
-    public void GetEffectiveEmbeddingModel_EmbeddingModelInvalid_ReturnsDefaultModel()
-    {
-        var embeddingModel = new ServerModelSelection(Guid.Empty, string.Empty);
-        var defaultModel = new ServerModelSelection(Guid.NewGuid(), "default-model");
-
-        var result = ModelSelectionHelper.GetEffectiveEmbeddingModel(
-            embeddingModel,
-            defaultModel,
-            "embedding");
-
-        Assert.Equal(defaultModel.ServerId, result.ServerId);
-        Assert.Equal(defaultModel.ModelName, result.ModelName);
-    }
 }
 

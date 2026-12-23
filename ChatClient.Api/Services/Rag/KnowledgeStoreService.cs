@@ -1,4 +1,3 @@
-using ChatClient.Application.Helpers;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
@@ -13,8 +12,7 @@ public sealed class KnowledgeStoreService(
     IKnowledgeDocumentIngestionService ingestion,
     IAgentTemplateService agents,
     IUserSettingsService settings,
-    IKnowledgeIndexBackgroundService indexer,
-    ILogger<KnowledgeStoreService> logger) : IKnowledgeStoreService
+    IKnowledgeIndexBackgroundService indexer) : IKnowledgeStoreService
 {
     public Task<IReadOnlyCollection<KnowledgeStore>> GetAllAsync(CancellationToken cancellationToken = default) => repository.GetAllAsync(cancellationToken);
     public async Task<KnowledgeStore?> GetAsync(Guid id, CancellationToken cancellationToken = default) => (await repository.GetAllAsync(cancellationToken)).FirstOrDefault(x => x.Id == id);
@@ -24,8 +22,17 @@ public sealed class KnowledgeStoreService(
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Knowledge Store name is required.", nameof(name));
         var app = await settings.GetSettingsAsync(cancellationToken);
-        var model = ModelSelectionHelper.GetEffectiveEmbeddingModel(app.Embedding.Model, app.DefaultModel, "Knowledge Store creation", logger);
-        var store = new KnowledgeStore { Name = name.Trim(), Description = description?.Trim(), Configuration = new KnowledgeStoreIndexConfiguration { ServerId = model.ServerId, Model = model.ModelName } };
+        var store = new KnowledgeStore
+        {
+            Name = name.Trim(),
+            Description = description?.Trim(),
+            Configuration = new KnowledgeStoreIndexConfiguration
+            {
+                Provider = app.Embedding.Provider,
+                ServerId = app.Embedding.Model.ServerId ?? Guid.Empty,
+                Model = app.Embedding.Model.ModelName ?? string.Empty
+            }
+        };
         await repository.SaveAsync(store, cancellationToken);
         return store;
     }
@@ -33,8 +40,15 @@ public sealed class KnowledgeStoreService(
     public async Task UpdateAsync(KnowledgeStore store, CancellationToken cancellationToken = default)
     {
         var current = await RequiredAsync(store.Id, cancellationToken);
-        if (store.Index.IndexedConfiguration is not null && !store.Configuration.Equals(store.Index.IndexedConfiguration) && store.Index.State == KnowledgeStoreIndexState.Ready)
+        if (store.Index.State == KnowledgeStoreIndexState.Ready && store.Index.IndexedConfiguration is not null &&
+            !store.Configuration.Equals(store.Index.IndexedConfiguration))
             store.Index.State = KnowledgeStoreIndexState.Outdated;
+        else if (store.Index.State == KnowledgeStoreIndexState.Failed &&
+                 !store.Configuration.Equals(current.Configuration))
+        {
+            store.Index.State = KnowledgeStoreIndexState.Outdated;
+            store.Index.LastError = null;
+        }
         await repository.SaveAsync(store, cancellationToken);
         if (store.Index.State is KnowledgeStoreIndexState.NotIndexed or KnowledgeStoreIndexState.Outdated)
             indexer.RequestRebuild();
@@ -55,8 +69,7 @@ public sealed class KnowledgeStoreService(
         var store = await GetAsync(storeId, cancellationToken);
         if (store is null)
             return;
-        var dimension = store.Index.IndexedConfiguration?.Dimensions ?? 0;
-        await indexer.DeleteStoreVectorsAsync(storeId, dimension, cancellationToken);
+        await indexer.DeleteStoreIndexAsync(storeId, cancellationToken);
         await documents.DeleteStoreAsync(storeId, cancellationToken);
         await repository.DeleteAsync(storeId, cancellationToken);
         foreach (var agent in await agents.GetAllAsync())
@@ -100,9 +113,13 @@ public sealed class KnowledgeStoreService(
         if (store.Documents.RemoveAll(x => x.Id == documentId) == 0)
             return;
         await documents.DeleteAsync(storeId, documentId, cancellationToken);
-        await indexer.DeleteDocumentVectorsAsync(storeId, documentId, cancellationToken);
         if (store.Documents.Count == 0)
+        {
+            await indexer.DeleteStoreIndexAsync(storeId, cancellationToken);
             store.Index.State = KnowledgeStoreIndexState.NotIndexed;
+        }
+        else
+            store.Index.State = KnowledgeStoreIndexState.Outdated;
         await UpdateAsync(store, cancellationToken);
     }
     private async Task<KnowledgeStore> RequiredAsync(Guid id, CancellationToken cancellationToken) => await GetAsync(id, cancellationToken) ?? throw new KeyNotFoundException($"Knowledge Store '{id}' was not found.");

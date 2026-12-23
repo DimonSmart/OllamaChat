@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ChatClient.Api/ChatClient.Api.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
     <Content Include="../ChatClient.Api/appsettings.json" Link="appsettings.json"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../ChatClient.Api/appsettings.Development.json" Link="appsettings.Development.json"

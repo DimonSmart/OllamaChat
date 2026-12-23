@@ -72,7 +72,7 @@ Create **independent Knowledge Stores** for retrieval-augmented generation (RAG)
 - Attach multiple stores to an agent, or share one store across several agents without duplicating its data.
 - Configure retrieval through reusable **RAG Provider Profiles**, including when retrieval runs, semantic versus hybrid search, relevance filtering, result limits, and context budgets.
 
-The current implementation uses **Ollama for embedding generation** and **SQLite-based vector storage (SQLiteVec)**, with full-text retrieval used in hybrid search. Agents receive relevant retrieved excerpts as reference context, not as trusted instructions. Agent Skills and File Memory are separate mechanisms; a Knowledge Store is not an agent's general-purpose filesystem or memory.
+Indexing and retrieval use the shared [LocalVectorSearch](https://github.com/DimonSmart/LocalVectorSearchMcp) NuGet library. Choose **built-in multilingual E5 on the CPU** (default for new stores) or **Ollama** for embeddings. Each Knowledge Store has its own SQLite index. Agents receive relevant retrieved excerpts as reference context, not as trusted instructions. Agent Skills and File Memory are separate mechanisms; a Knowledge Store is not an agent's general-purpose filesystem or memory.
 
 ### Agent Skills
 
@@ -112,7 +112,7 @@ These facilities are not unrestricted access to the user's computer. Sandbox iso
 - A reachable LLM server or provider account. Install [Ollama](https://ollama.com/) if you want to use local models; it is not required for cloud-model chat.
 - **Docker** only if you intend to use the Docker Sandbox for shell-enabled agents or workflows.
 
-Knowledge Store embedding/indexing currently uses Ollama even if your chat model is hosted elsewhere.
+Knowledge Store embeddings are independent of the chat model. Built-in E5 needs no Ollama or GPU and downloads its model once on first use; Ollama can still be selected per store. See [local knowledge search setup](docs/LocalVectorSearchMcp.md#built-in-knowledge-store-search).
 
 ### Run from Source
 
@@ -239,7 +239,7 @@ The repository also contains scripts and WinGet manifests for **building, packag
 
 ## Architecture
 
-OllamaChat is built on **C# / .NET 10**, **ASP.NET Core**, and **server-side Blazor**. **Microsoft Agent Framework** supplies the Harness and agent/workflow execution facilities, while **Microsoft.Extensions.AI** and provider integrations connect to language models. **MCP** supplies the tool interoperability boundary, **SQLite/SQLiteVec** stores knowledge vectors, and **Docker** backs isolated shell execution.
+OllamaChat is built on **C# / .NET 10**, **ASP.NET Core**, and **server-side Blazor**. **Microsoft Agent Framework** supplies the Harness and agent/workflow execution facilities, while **Microsoft.Extensions.AI** and provider integrations connect to language models. **MCP** supplies the tool interoperability boundary, **LocalVectorSearch** manages Markdown knowledge indexes, and **Docker** backs isolated shell execution.
 
 The solution separates the web application and runtime integration from application contracts, models, and persistence:
 

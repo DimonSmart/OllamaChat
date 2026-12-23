@@ -6,7 +6,8 @@ namespace ChatClient.Infrastructure.Repositories;
 
 public sealed class KnowledgeDocumentStorage(IConfiguration configuration) : IKnowledgeDocumentStorage
 {
-    private readonly string _root = StoragePathResolver.ResolveUserPath(configuration, configuration["KnowledgeStores:DocumentsPath"], "UserData/knowledge-stores");
+    private readonly string _root = GetRoot(configuration);
+    public static string GetRoot(IConfiguration configuration) => StoragePathResolver.ResolveUserPath(configuration, configuration["KnowledgeStores:DocumentsPath"], "UserData/knowledge-stores");
     public Task<string?> ReadCanonicalMarkdownAsync(Guid storeId, Guid documentId, CancellationToken cancellationToken = default)
     {
         var path = MarkdownPathFor(storeId, documentId);

@@ -1,24 +1,68 @@
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
-using Microsoft.Extensions.AI;
+using DimonSmart.LocalVectorSearch.Embeddings;
+using DimonSmart.LocalVectorSearchMcp.Core.Embeddings;
 
 namespace ChatClient.Api.Services.Rag;
+
+public interface IKnowledgeEmbeddingProviderResolver
+{
+    Task<IEmbeddingProvider> ResolveAsync(KnowledgeStoreIndexConfiguration configuration, CancellationToken cancellationToken = default);
+}
 
 public sealed class EmbeddingGeneratorResolver(
     ILlmServerConfigService servers,
     IOllamaClientService ollama,
-    ILogger<EmbeddingGeneratorResolver> logger) : IEmbeddingGeneratorResolver
+    EmbeddedEmbeddingProvider embedded) : IKnowledgeEmbeddingProviderResolver
 {
-    public async Task<IEmbeddingGenerator<string, Embedding<float>>> ResolveAsync(
-        ServerModel model,
+    public async Task<IEmbeddingProvider> ResolveAsync(
+        KnowledgeStoreIndexConfiguration configuration,
         CancellationToken cancellationToken = default)
     {
-        var server = await servers.GetByIdAsync(model.ServerId)
-            ?? throw new InvalidOperationException($"Embedding server '{model.ServerId}' was not found for model '{model.ModelName}'.");
+        if (configuration.Provider == KnowledgeEmbeddingProvider.Embedded)
+            return embedded;
+        if (configuration.Provider != KnowledgeEmbeddingProvider.Ollama)
+            throw new NotSupportedException("Unsupported embedding provider.");
+        if (configuration.ServerId == Guid.Empty || string.IsNullOrWhiteSpace(configuration.Model))
+            throw new InvalidOperationException("Select an Ollama embedding server and model in Knowledge Store settings.");
+        var server = await servers.GetByIdAsync(configuration.ServerId)
+            ?? throw new InvalidOperationException("The selected Ollama embedding server was not found. Configure it in LLM Servers.");
         if (server.ServerType != ServerType.Ollama)
-            throw new NotSupportedException($"Embedding generation is not supported for server type '{server.ServerType}'. Server '{model.ServerId}', model '{model.ModelName}'.");
+            throw new NotSupportedException($"Embedding generation is not supported for server type '{server.ServerType}'. Select an Ollama server.");
+        return new OllamaKnowledgeEmbeddingProvider(ollama, new ServerModel(configuration.ServerId, configuration.Model));
+    }
 
-        logger.LogInformation("Resolved Ollama embedding generator for server {ServerId} and model {ModelName}", model.ServerId, model.ModelName);
-        return new OllamaEmbeddingGenerator(ollama, model);
+    private sealed class OllamaKnowledgeEmbeddingProvider(IOllamaClientService ollama, ServerModel model) : IEmbeddingProvider
+    {
+        public async Task<IReadOnlyList<EmbeddingVector>> EmbedBatchAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken)
+        {
+            var result = new List<EmbeddingVector>(texts.Count);
+            foreach (var text in texts)
+            {
+                try
+                {
+                    var vector = await ollama.GenerateEmbeddingAsync(text, model, cancellationToken);
+                    if (vector is not { Length: > 0 })
+                        throw new EmbeddingProviderException("Ollama returned an empty embedding.");
+                    result.Add(new EmbeddingVector(Normalize(vector)));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException and not EmbeddingProviderException)
+                {
+                    throw new EmbeddingProviderException("Ollama embedding generation failed. Check the server and selected embedding model.", ex);
+                }
+            }
+            return result;
+        }
+    }
+
+    internal static float[] Normalize(ReadOnlyMemory<float> vector)
+    {
+        var values = vector.ToArray();
+        var norm = Math.Sqrt(values.Sum(value => (double)value * value));
+        if (!double.IsFinite(norm) || norm <= 0)
+            throw new EmbeddingProviderException("Embedding provider returned an invalid vector.");
+        for (var i = 0; i < values.Length; i++)
+            values[i] = (float)(values[i] / norm);
+        return values;
     }
 }

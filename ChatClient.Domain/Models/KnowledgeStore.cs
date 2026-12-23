@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ChatClient.Domain.Models;
 
 public sealed class KnowledgeStore
@@ -10,22 +12,26 @@ public sealed class KnowledgeStore
     public List<KnowledgeDocument> Documents { get; set; } = [];
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum KnowledgeEmbeddingProvider { Ollama, Embedded }
+
 public sealed class KnowledgeStoreIndexConfiguration : IEquatable<KnowledgeStoreIndexConfiguration>
 {
-    public const string CurrentIngestionVersion = "markdown-hybrid-v4";
+    public const string CurrentIngestionVersion = "local-vector-search-v1";
+    public KnowledgeEmbeddingProvider Provider { get; set; }
     public Guid ServerId { get; set; }
     public string Model { get; set; } = string.Empty;
     public int Dimensions { get; set; }
-    public int MaxTokensPerChunk { get; set; } = 512;
-    public int OverlapTokens { get; set; } = 64;
+    public int MaxChunkBytes { get; set; } = 1600;
+    public int MaxChunkElements { get; set; } = 20;
     public string IngestionVersion { get; set; } = CurrentIngestionVersion;
 
     public bool Equals(KnowledgeStoreIndexConfiguration? other) => other is not null &&
-        ServerId == other.ServerId && Model == other.Model && Dimensions == other.Dimensions &&
-        MaxTokensPerChunk == other.MaxTokensPerChunk && OverlapTokens == other.OverlapTokens &&
+        Provider == other.Provider && ServerId == other.ServerId && Model == other.Model && Dimensions == other.Dimensions &&
+        MaxChunkBytes == other.MaxChunkBytes && MaxChunkElements == other.MaxChunkElements &&
         IngestionVersion == other.IngestionVersion;
     public override bool Equals(object? obj) => Equals(obj as KnowledgeStoreIndexConfiguration);
-    public override int GetHashCode() => HashCode.Combine(ServerId, Model, Dimensions, MaxTokensPerChunk, OverlapTokens, IngestionVersion);
+    public override int GetHashCode() => HashCode.Combine(Provider, ServerId, Model, Dimensions, MaxChunkBytes, MaxChunkElements, IngestionVersion);
     public KnowledgeStoreIndexConfiguration Clone() => (KnowledgeStoreIndexConfiguration)MemberwiseClone();
 }
 

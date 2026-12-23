@@ -4,17 +4,11 @@ namespace ChatClient.Application.Services;
 
 public interface IKnowledgeIndex
 {
-    Task ReplaceDocumentAsync(KnowledgeDocumentIndexBatch batch, CancellationToken cancellationToken = default);
+    Task<KnowledgeStoreIndexConfiguration> ReindexAsync(KnowledgeStore store, bool force, CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<RagSearchResult>> SearchVectorAsync(
+    Task<IReadOnlyList<KnowledgeSearchCandidate>> SearchAsync(
         KnowledgeVectorSearchRequest request,
         CancellationToken cancellationToken = default);
 
-    Task DeleteStoreAsync(Guid knowledgeStoreId, int embeddingDimension, CancellationToken cancellationToken = default);
-
-    Task DeleteDocumentAsync(
-        Guid knowledgeStoreId,
-        Guid documentId,
-        int embeddingDimension,
-        CancellationToken cancellationToken = default);
+    Task DeleteStoreAsync(Guid knowledgeStoreId, CancellationToken cancellationToken = default);
 }

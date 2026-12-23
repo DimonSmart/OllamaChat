@@ -1,4 +1,23 @@
-# Optional Markdown MCP server
+# LocalVectorSearch integration
+
+## Built-in Knowledge Store search
+
+OllamaChat uses DimonSmart.LocalVectorSearch 0.1.7 directly, without starting an MCP server. Each Knowledge Store indexes only its retained canonical Markdown. Existing sources and store metadata are retained; the legacy derived vector database is not used or migrated. Rebuild any old store with the new backend.
+
+New stores default to built-in E5-small on CPU; select Ollama with an explicit embedding model if desired. Set the default for new stores under Application Settings → Retrieval. E5 model assets are downloaded lazily and reused across stores. For an offline installation, configure the application:
+
+```json
+{
+  "KnowledgeEmbeddings": {
+    "AllowModelDownload": false,
+    "ModelDirectory": "D:/Models/e5"
+  }
+}
+```
+
+The directory must contain the pinned model_quantized.onnx and sentencepiece.bpe.model described in the [library documentation](https://github.com/DimonSmart/LocalVectorSearchMcp/blob/main/docs/configuration.md#embedded-semantic-search-without-ollama). This does not affect chat model selection.
+
+## Optional Markdown MCP server
 
 [LocalVectorSearchMcp](https://github.com/DimonSmart/LocalVectorSearchMcp) provides structural Markdown reading, navigation, search and editing. OllamaChat does not install or start it unless explicitly configured as an external MCP server.
 
