@@ -286,3 +286,5 @@ button.chat-related-link {
     text-decoration: underline;
     padding: 0 0.25rem 0 0;
 }
+button.mcp-call-summary { justify-content: flex-start; }
+button.mcp-call-technical { display: block; margin-bottom: 0.25rem; }
