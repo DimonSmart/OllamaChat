@@ -1,5 +1,6 @@
 @page "/chats"
 @using ChatClient.Api.Client.Components
+@using ChatClient.Api.Client.ViewModels
 @using ChatClient.Application.Services
 @using ChatClient.Application.Services.Agentic
 @using ChatClient.Domain.Models
@@ -14,7 +15,24 @@
 
 <AppPage Title="Chats" Layout="AppPageLayout.Form">
     <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search chats" Placeholder="Search chats" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Disabled="@IsOpeningChat" />
-    @if (_loading)
+    @if (_restorePreview is { } preview)
+    {
+        <MudStack Spacing="1">
+            <MudText Typo="Typo.h6">@preview.Title</MudText>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" role="status">
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+                <MudText Typo="Typo.caption">@_openStatus</MudText>
+            </MudStack>
+            <div class="saved-chat-restore-transcript" role="region" aria-label="Saved conversation (read only)" tabindex="0">
+                @foreach (var message in _restoreMessages)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@(message.AgentName ?? message.Role.ToString())</MudText>
+                    <div class="app-markdown mb-3">@((MarkupString)message.HtmlContent)</div>
+                }
+            </div>
+        </MudStack>
+    }
+    else if (_loading)
     {
         <AppLoadingState Message="Loading saved chats..." />
     }
@@ -80,6 +98,8 @@
     private bool _deleting;
     private Guid? _openingChatId;
     private string? _openStatus;
+    private SavedChatDocument? _restorePreview;
+    private IReadOnlyList<AppChatMessageViewModel> _restoreMessages = [];
     private bool IsOpeningChat => _openingChatId is not null;
     private IReadOnlyList<SavedChatSummary> FilteredChats => _chats.Where(chat =>
         string.IsNullOrWhiteSpace(_search) ||
@@ -151,6 +171,13 @@
 
             var chat = await SavedChatService.GetAsync(id) ?? throw new InvalidOperationException("Saved chat file is invalid.");
             Logger.LogInformation("Saved chat loaded. ChatId={ChatId}, ElapsedMs={ElapsedMs}", id, Stopwatch.GetElapsedTime(openStartedAt).TotalMilliseconds);
+            // Show the persisted conversation without waiting for the runtime, but
+            // do not select/register the session until all restore checks succeed.
+            _restoreMessages = chat.Messages.Where(message => message.Role != AppChatRole.System)
+                .Select(AppChatMessageViewModel.CreateFromDomainModel).ToArray();
+            _restorePreview = chat;
+            _openStatus = "Restoring agent...";
+            await InvokeAsync(StateHasChanged);
             var progress = new Progress<ChatSessionRestoreProgress>(value =>
             {
                 _openStatus = value.Message;
@@ -158,6 +185,8 @@
             });
             var session = await ChatManager.RestoreAsync(chat, progress: progress);
             ChatSelection.Select(session);
+            Logger.LogInformation("Saved chat runtime ready; navigating. ChatId={ChatId}, ElapsedMs={ElapsedMs}", id,
+                Stopwatch.GetElapsedTime(openStartedAt).TotalMilliseconds);
             Navigation.NavigateTo("/chat");
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -165,6 +194,8 @@
         {
             _openingChatId = null;
             _openStatus = null;
+            _restorePreview = null;
+            _restoreMessages = [];
         }
     }
 }

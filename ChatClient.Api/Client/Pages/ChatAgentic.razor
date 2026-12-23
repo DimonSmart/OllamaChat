@@ -336,7 +336,6 @@
     [CascadingParameter(Name = "UiModelSelectionContext")]
     public UiModelSelectionContext ModelSelectionContext { get; set; } = null!;
 
-    private ServerModel? effectiveModel;
     private ChatDraft launchDraft = new();
     private IReadOnlyCollection<LlmServerConfig> llmServers = [];
     private string GetRuntimeModelLabel(ServerModel? model) => model is null ? "No model" : $"{llmServers.FirstOrDefault(server => server.Id == model.ServerId)?.Name ?? model.ServerId.ToString()} · {model.ModelName}";
@@ -344,14 +343,7 @@
     private bool CanStartChat => launchValidation.CanLaunch && !isValidatingLaunch && !isStartingChat;
 
     private IReadOnlyCollection<AgentExecutionSpec> DisplayedAgents =>
-        selectedDefinition is null && SelectedSession?.Runtime.HasActiveSession == true
-            ? ChatService.Agents.Select(static agent =>
-            {
-                var displayAgent = agent.Clone();
-                displayAgent.AgentName = "Active session";
-                return displayAgent;
-            }).ToList()
-            : SelectedSession?.Runtime.Agents ?? [];
+        SelectedSession?.Runtime.Agents ?? [];
 
     protected override bool CanSendMessages => SelectedSession?.Runtime.HasActiveSession == true;
 
@@ -360,44 +352,41 @@
 
     protected override async Task LoadAgentsAsync()
     {
-        catalogItems = (await AgentDefinitionCatalog.GetAllAsync()).ToList();
         llmServers = await LlmServerConfigService.GetAllAsync();
-        sandboxProfiles = (await SandboxProfileService.GetAllAsync())
-            .OrderBy(static profile => profile.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (SelectedSession?.Runtime.ActiveSession is { } activeSession)
-        {
-            selectedDefinition = catalogItems.FirstOrDefault(item => item.Reference == activeSession.RuntimeReference);
-            if (selectedDefinition is null)
-            {
-                Logger.LogWarning(
-                    "The active chat session definition {RuntimeReference} is no longer available in the catalog.",
-                    activeSession.RuntimeReference);
-            }
-
-            RestoreActiveSession(activeSession);
-            chatStarted = true;
-            isLLMAnswering = ChatService.IsAnswering;
+        if (SelectedSession?.Runtime.HasActiveSession == true)
             return;
-        }
 
+        await LoadLaunchCatalogAsync();
+    }
+
+    private async Task LoadLaunchCatalogAsync()
+    {
+        // The launch form is the only consumer of the complete catalog. In
+        // particular, reopening a saved chat must not resolve every workflow.
+        if (catalogItems.Count == 0)
+        {
+            catalogItems = (await AgentDefinitionCatalog.GetAllAsync()).ToList();
+            sandboxProfiles = (await SandboxProfileService.GetAllAsync())
+                .OrderBy(static profile => profile.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        if (SelectedSession is not null)
+            return;
         SetSelectedDefinition(GetDefaultDefinition());
         await RefreshLaunchValidationAsync();
     }
 
     protected override async Task OnChatResetCoreAsync()
     {
+        // Invalidate a launch validation that was running when a chat was selected.
+        Interlocked.Increment(ref validationVersion);
+        isValidatingLaunch = false;
         if (SelectedSession is not null)
-            pendingParentChatId = null;
-
-        if (SelectedSession?.Runtime.ActiveSession is { } activeSession)
         {
-            selectedDefinition = catalogItems.FirstOrDefault(item => item.Reference == activeSession.RuntimeReference);
-            RestoreActiveSession(activeSession);
+            pendingParentChatId = null;
             return;
         }
-        SetSelectedDefinition(GetDefaultDefinition());
-        await RefreshLaunchValidationAsync();
+        await LoadLaunchCatalogAsync();
     }
 
     protected override async Task OnParametersSetCoreAsync()
@@ -406,7 +395,8 @@
             return;
 
         previousUiModelSelection = UiModelSelection;
-        await RefreshLaunchValidationAsync();
+        if (SelectedSession is null)
+            await RefreshLaunchValidationAsync();
     }
 
     protected override async Task LoadUserSettingsAsync()
@@ -454,7 +444,6 @@
                 Snackbar.Add(startError, Severity.Error);
                 return;
             }
-            effectiveModel = resolved.DefaultModel;
 
             var chatConfiguration = new AppChatConfiguration(resolved.DefaultModel?.ModelName ?? string.Empty, []);
             var request = new ChatEngineSessionStartRequest
@@ -590,25 +579,6 @@
     private AgentDefinitionDescriptor? GetDefaultDefinition() =>
         catalogItems.FirstOrDefault(item =>
             string.Equals(item.Name, DefaultAgentName, StringComparison.OrdinalIgnoreCase)) ?? catalogItems.FirstOrDefault();
-
-    private void RestoreActiveSession(ActiveChatSessionInfo activeSession)
-    {
-        inputDefinitions = selectedDefinition?.Inputs ?? [];
-        inputValues.Clear();
-        foreach (var input in activeSession.Inputs)
-        {
-            inputValues[input.Key] = input.Value;
-        }
-
-        mcpServerBindings = activeSession.Overrides.McpServerBindings?
-            .Select(static binding => binding.Clone())
-            .ToList() ?? [];
-        fileAccessWorkspace = activeSession.Overrides.WorkspacePath ?? string.Empty;
-        savedWorkspaceId = null;
-        savedWorkspaceName = null;
-        sandboxProfileId = activeSession.Overrides.SandboxProfileId;
-        effectiveModel = activeSession.Model;
-    }
 
     private static string GetKindLabel(AgentDefinitionDescriptor item) =>
         item.RuntimeKind == AgentRuntimeKind.WorkflowAgent ? "workflow" : "agent";

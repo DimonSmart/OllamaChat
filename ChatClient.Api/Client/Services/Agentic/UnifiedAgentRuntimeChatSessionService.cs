@@ -1012,9 +1012,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         progress?.Report(new ChatSessionRestoreProgress(
             ChatSessionRestoreStage.ResolvingDefinition,
             "Resolving agent configuration..."));
-        var validation = await resolver.ValidateAsync(reference, resolutionRequest, cancellationToken);
-        if (!validation.CanLaunch)
-            throw new InvalidOperationException(string.Join(" ", validation.Problems.Select(static problem => problem.Message)));
+        // ResolveAsync already validates the same definition and launch request.
+        // Do not validate twice (including remote model discovery).
         var resolved = await resolver.ResolveAsync(reference, resolutionRequest, cancellationToken);
         if (!resolved.Validation.CanLaunch)
             throw new InvalidOperationException(string.Join(" ", resolved.Validation.Problems.Select(static problem => problem.Message)));

@@ -419,9 +419,14 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var saved = Assert.IsType<SavedChatDocument>(checkpoint);
         Assert.NotNull(saved.NativeSession);
         var modelCallsBeforeRestore = fixture.ChatClient.Requests.Count;
+        fixture.Resolver.Invocations.Clear();
 
         await fixture.Service.RestoreSavedChatAsync(saved, TestContext.Current.CancellationToken);
 
+        fixture.Resolver.Verify(value => value.ResolveAsync(It.IsAny<AgentDefinitionReference>(),
+            It.IsAny<AgentSessionDefinitionRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Resolver.Verify(value => value.ValidateAsync(It.IsAny<AgentDefinitionReference>(),
+            It.IsAny<AgentSessionDefinitionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
         Assert.Equal(modelCallsBeforeRestore, fixture.ChatClient.Requests.Count);
         await fixture.Service.SendAsync("after restore", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains(fixture.ChatClient.Requests[^1].Messages,
@@ -2189,7 +2194,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             }
         };
 
-        return new DirectFixture(service, request, chatClient);
+        return new DirectFixture(service, request, chatClient, resolver);
     }
 
     private static string CurrentUserText(IReadOnlyList<ChatMessage> messages) =>
@@ -2253,7 +2258,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     private sealed record DirectFixture(
         UnifiedAgentRuntimeChatSessionService Service,
         ChatEngineSessionStartRequest Request,
-        RecordingChatClient ChatClient);
+        RecordingChatClient ChatClient,
+        Mock<IAgentSessionDefinitionResolver> Resolver);
 
 #pragma warning disable MAAI001
     private sealed class FileMemoryHarnessFixture : IAsyncDisposable

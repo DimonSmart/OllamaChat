@@ -1,0 +1,6 @@
+/* The saved transcript is read-only until runtime restoration succeeds. */
+.saved-chat-restore-transcript {
+    max-height: 65vh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}
