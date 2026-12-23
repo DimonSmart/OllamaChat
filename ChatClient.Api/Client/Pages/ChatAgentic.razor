@@ -75,7 +75,7 @@
         <MudCard Class="ma-auto app-form-card chat-launch-card" Elevation="0">
             <MudCardContent>
                 <MudText Typo="Typo.h5" Class="mb-3">New chat</MudText>
-                @if (catalogItems.Count == 0)
+                @if (catalogItems.Count == 0 && selectedDefinition is null && loadingCatalog)
                 {
                     <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
                     <MudText>Loading agents...</MudText>
@@ -99,7 +99,7 @@
                                                   Name="@(item => item.Name)" Description="@(item => item.Description)"
                                                   Hierarchical="@(item => item.Reference.Kind == AgentDefinitionKind.SavedAgent)"
                                                   Label="Agent or workflow" SelectedLabel="@(selectedDefinition is null ? null : GetSelectedDefinitionLabel())"
-                                                  OnSelected="OnDefinitionChanged" />
+                                                  OnSelected="OnDefinitionChanged" OnOpening="EnsureFullCatalogAsync" Loading="loadingCatalog" />
                         }
 
                         @if (inputDefinitions.Count > 0)
@@ -330,6 +330,7 @@
 
 
     private List<AgentDefinitionDescriptor> catalogItems = new();
+    private bool fullCatalogLoaded, loadingCatalog;
     private AgentDefinitionDescriptor? selectedDefinition { get; set; }
     private IReadOnlyList<AgentInputDefinition> inputDefinitions = [];
     private readonly Dictionary<string, string> inputValues = new(StringComparer.OrdinalIgnoreCase);
@@ -396,7 +397,7 @@
     protected override async Task LoadAgentsAsync()
     {
         llmServers = await LlmServerConfigService.GetAllAsync();
-        if (SelectedSession?.Runtime.HasActiveSession == true || RequestedChatId is not null)
+        if (SelectedSession?.Runtime.HasActiveSession == true || RequestedChatId is not null || RequestedAgentId is not null || RequestedWorkflowId is not null)
             return;
 
         await LoadLaunchCatalogAsync();
@@ -404,20 +405,53 @@
 
     private async Task LoadLaunchCatalogAsync(AgentDefinitionReference? requested = null)
     {
-        // The launch form is the only consumer of the complete catalog. In
-        // particular, reopening a saved chat must not resolve every workflow.
-        if (catalogItems.Count == 0)
+        if (SelectedSession is not null) return;
+        // A direct launch resolves just the chosen definition. Compiling every
+        // saved workflow before showing the chat is expensive and unnecessary.
+        if (sandboxProfiles.Count == 0)
+            sandboxProfiles = (await SandboxProfileService.GetAllAsync())
+                .OrderBy(static profile => profile.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+        AgentDefinitionDescriptor? descriptor;
+        if (requested is not null)
+        {
+            descriptor = await AgentDefinitionCatalog.FindAsync(requested);
+        }
+        else if (fullCatalogLoaded)
+        {
+            descriptor = GetDefaultDefinition();
+        }
+        else
+        {
+            var agents = await AgentService.GetAllAsync();
+            var defaultAgent = agents.FirstOrDefault(agent =>
+                string.Equals(agent.AgentName, DefaultAgentName, StringComparison.OrdinalIgnoreCase)) ?? agents.FirstOrDefault();
+            descriptor = defaultAgent is null ? null : await AgentDefinitionCatalog.FindAsync(
+                new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, defaultAgent.Id.ToString("D")));
+            if (descriptor is null && agents.Count == 0)
+            {
+                await EnsureFullCatalogAsync();
+                descriptor = GetDefaultDefinition();
+            }
+        }
+
+        if (descriptor is not null && !fullCatalogLoaded) catalogItems = [descriptor];
+        SetSelectedDefinition(descriptor);
+        await RefreshLaunchValidationAsync();
+    }
+
+    private async Task EnsureFullCatalogAsync()
+    {
+        if (fullCatalogLoaded || loadingCatalog) return;
+        loadingCatalog = true;
+        await InvokeAsync(StateHasChanged);
+        try
         {
             catalogItems = (await AgentDefinitionCatalog.GetAllAsync()).ToList();
-            sandboxProfiles = (await SandboxProfileService.GetAllAsync())
-                .OrderBy(static profile => profile.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            fullCatalogLoaded = true;
         }
-        if (SelectedSession is not null)
-            return;
-        SetSelectedDefinition(requested is null ? GetDefaultDefinition() : catalogItems.FirstOrDefault(item =>
-            AgentDefinitionReferenceComparer.Instance.Equals(item.Reference, requested)));
-        await RefreshLaunchValidationAsync();
+        catch (Exception ex) { Snackbar.Add($"Could not load agent catalog: {ex.Message}", Severity.Error); }
+        finally { loadingCatalog = false; }
     }
 
     protected override async Task OnChatResetCoreAsync()

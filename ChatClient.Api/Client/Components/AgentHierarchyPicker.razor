@@ -16,6 +16,7 @@
     @if (open)
     {
         <div class="agent-picker-panel">
+            @if (Loading) { <MudProgressLinear Indeterminate="true" Color="Color.Primary" /> }
             <MudTextField T="string" @bind-Value="search" Immediate="true" Margin="Margin.Dense"
                           Label="Search agents" Placeholder="Name or description..." />
             <AgentHierarchyList TItem="TItem" Items="Items" Name="Name" Description="Description"
@@ -35,14 +36,17 @@
     [Parameter] public bool Clearable { get; set; }
     [Parameter] public EventCallback<TItem> OnSelected { get; set; }
     [Parameter] public EventCallback OnClear { get; set; }
+    [Parameter] public EventCallback OnOpening { get; set; }
+    [Parameter] public bool Loading { get; set; }
 
     private bool open;
     private string search = string.Empty;
 
-    private void Toggle()
+    private async Task Toggle()
     {
         open = !open;
         search = string.Empty;
+        if (open) await OnOpening.InvokeAsync();
     }
 
     private async Task SelectAsync(TItem item)
