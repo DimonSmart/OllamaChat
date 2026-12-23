@@ -155,6 +155,60 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public async Task ChatWakeup_WaitsForUserTurnAndCoalescesDuplicateFiring()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var identity = new ChatSessionIdentity();
+        var fixture = CreateDirectFixture(sessionIdentity: identity);
+        fixture.ChatClient.BlockFirstCall = true;
+        await using var provider = CreateManagerProvider((identity, fixture));
+        await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+        var chat = await manager.CreateAsync(fixture.Request, token);
+        var savedChats = new Mock<ISavedChatService>();
+        savedChats.Setup(x => x.IsAutoSaveEnabledAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var root = Path.GetTempPath();
+        savedChats.Setup(x => x.GetAsync(root, chat.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SavedChatDocument { Id = chat.Id, StorageRoot = root });
+        var id = Guid.NewGuid();
+        var delivery = new ScheduledChatDelivery(chat.Id, root, "check build");
+        var tasks = new List<ScheduledTaskDefinition> { new() { Id = id, Name = "check", ChatDelivery = delivery } };
+        var journaled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var repository = new Mock<ChatClient.Application.Repositories.IScheduledTaskRepository>();
+        repository.Setup(x => x.UpdateAsync(It.IsAny<Func<List<ScheduledTaskDefinition>, bool>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<List<ScheduledTaskDefinition>, bool> callback, CancellationToken _) =>
+            {
+                var result = callback(tasks);
+                journaled.TrySetResult();
+                return Task.FromResult(result);
+            });
+        var state = new ChatClient.Api.Services.Scheduling.ScheduledTaskRuntimeState();
+        state.Set(id, new() { Enabled = true, Generation = 1, Revision = 1, ChatDelivery = delivery, Name = "check" });
+        var dispatcher = new ChatClient.Api.Services.Scheduling.ChatWakeupDispatcher(manager, savedChats.Object,
+            repository.Object, state, TimeProvider.System, NullLogger<ChatClient.Api.Services.Scheduling.ChatWakeupDispatcher>.Instance);
+        try
+        {
+            var human = manager.SendAsync(chat.Id, "first user request", cancellationToken: token);
+            await fixture.ChatClient.FirstCallStarted.Task.WaitAsync(token);
+            Assert.True(dispatcher.Enqueue(id, 1, DateTimeOffset.UtcNow));
+            Assert.False(dispatcher.Enqueue(id, 1, DateTimeOffset.UtcNow));
+            Assert.Single(fixture.ChatClient.Requests);
+            fixture.ChatClient.ReleaseFirstCall.TrySetResult();
+            Assert.Equal(ChatSendResult.Completed, await human);
+            await journaled.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.Equal(2, fixture.ChatClient.Requests.Count);
+            Assert.Contains(fixture.ChatClient.Requests[1].Messages, m => m.Text == "first user request");
+            Assert.Contains(fixture.ChatClient.Requests[1].Messages, m => m.Text?.Contains("check build") == true);
+            Assert.Equal("Completed", Assert.Single(tasks[0].ChatRunHistory).Status);
+            Assert.Contains(chat.Runtime.Messages, m => m.AgentId == $"timer:{id:D}");
+        }
+        finally
+        {
+            fixture.ChatClient.ReleaseFirstCall.TrySetResult();
+            await dispatcher.StopAsync(token);
+        }
+    }
+
+    [Fact]
     public async Task Steering_DeliversDuringSameRun_AndPreservesHistoryNextTurn()
     {
         var fixture = CreateDirectFixture();

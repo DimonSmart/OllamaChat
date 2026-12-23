@@ -46,6 +46,11 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
                     throw new InvalidOperationException("Context operation is no longer safe.");
             }
             EnsureNoIncompleteBackgroundTasks(agent, session, "marked or rewound");
+            // Native Steering can retain an undelivered message at a turn boundary.
+            // Never replace a session which still contains accepted input awaiting the model.
+            if (agent.GetService<MessageInjectingChatClient>() is { } injector &&
+                (await injector.GetPendingMessagesAsync(session, token)).Count != 0)
+                throw new InvalidOperationException("The native session has undelivered input.");
 
             if (operation.Kind == ChatContextOperationKind.Mark)
             {

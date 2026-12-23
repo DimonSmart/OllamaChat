@@ -43,6 +43,8 @@ internal sealed class ChatContextMarks
     {
         if (operation.Kind != ChatContextOperationKind.Mark || !CanCommit(operation))
             throw new InvalidOperationException("Mark became stale.");
+        if (snapshot.ValueKind != JsonValueKind.Object || snapshot.GetRawText().Length > 16 * 1024 * 1024)
+            throw new InvalidOperationException("The native mark snapshot is invalid or too large.");
         marks[operation.Name] = new(operation.Name, Revision, DateTimeOffset.UtcNow, snapshot.Clone());
     }
 

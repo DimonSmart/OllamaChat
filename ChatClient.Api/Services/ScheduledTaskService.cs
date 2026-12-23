@@ -80,6 +80,7 @@ public sealed class ScheduledTaskService(
                     }
                     var actual = await scheduler.GetTrigger(ScheduledTaskTriggerFactory.TriggerKey(task.Id), cancellationToken);
                     var next = actual?.NextFireTimeUtc;
+                    if (state is not null) state.NextFireUtc = next;
                     if (actual is not null && next.HasValue)
                         result.Add(new(task, ScheduledTaskStatus.Active, state?.LastFiredUtc, next, null));
                     else if (nextPossible is null)
@@ -335,6 +336,7 @@ public sealed class ScheduledTaskService(
             Generation = newGeneration || previous is null
                 ? Interlocked.Increment(ref _nextGeneration) : previous.Generation,
             LastFiredUtc = previous?.LastFiredUtc,
+            NextFireUtc = newGeneration ? null : previous?.NextFireUtc,
             Error = previous?.Error
         };
 
@@ -345,6 +347,7 @@ public sealed class ScheduledTaskService(
         try
         {
             // Exactly one Job and one Trigger per ID. Deletion is idempotent.
+            state.NextFireUtc = null;
             await scheduler.DeleteJob(ScheduledTaskTriggerFactory.JobKey(task.Id), cancellationToken);
             if (task.Enabled)
             {
@@ -358,6 +361,7 @@ public sealed class ScheduledTaskService(
                         .UsingJobData("Generation", state.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture))
                         .Build();
                     await scheduler.ScheduleJob(job, trigger, cancellationToken: cancellationToken);
+                    state.NextFireUtc = trigger.GetFireTimeAfter(now);
                 }
             }
             state.Error = null;

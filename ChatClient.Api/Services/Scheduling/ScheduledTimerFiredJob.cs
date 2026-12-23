@@ -19,7 +19,7 @@ public sealed class ScheduledTimerFiredJob(
                 !long.TryParse(data.GetString("Generation"), out var generation))
                 return;
             var actual = clock.GetUtcNow();
-            var (valid, name) = await runtime.TryRecordAsync(id, generation, actual, cancellationToken);
+            var (valid, name) = await runtime.TryRecordAsync(id, generation, actual, cancellationToken, context.NextFireTimeUtc);
             if (!valid)
                 return;
             wakeups?.Enqueue(id, generation, actual);

@@ -12,6 +12,8 @@ public sealed class ChatWakeupDispatcher(
 {
     private readonly object gate = new();
     private readonly Dictionary<Guid, Task> inFlight = [];
+    private readonly Dictionary<Guid, long> deliveringRevision = [];
+    private readonly Dictionary<Guid, (long Generation, DateTimeOffset FiredAt)> deferred = [];
     private readonly CancellationTokenSource stopping = new();
     public event Action? Changed;
 
@@ -27,10 +29,23 @@ public sealed class ChatWakeupDispatcher(
     {
         lock (gate)
         {
-            if (stopping.IsCancellationRequested || inFlight.ContainsKey(id) || inFlight.Count >= 64 ||
+            if (stopping.IsCancellationRequested ||
                 state.Get(id) is not { Enabled: true, ChatDelivery: { } delivery } current ||
                 current.Generation != generation)
                 return false;
+            if (inFlight.ContainsKey(id))
+            {
+                // A rescheduled one-shot may become due before the old turn completes.
+                // Keep that newer definition; same-revision ticks remain coalesced.
+                if (deliveringRevision[id] != current.Revision)
+                {
+                    deferred[id] = (generation, firedAt);
+                    return true;
+                }
+                return false;
+            }
+            if (inFlight.Count >= 64) return false;
+            deliveringRevision[id] = current.Revision;
             inFlight[id] = Task.Run(() => DeliverAsync(id, generation, current.Revision, delivery, firedAt, stopping.Token));
         }
         NotifyChanged();
@@ -123,7 +138,14 @@ public sealed class ChatWakeupDispatcher(
                 finally { state.Gate.Release(); }
             }
             catch (Exception ex) { logger.LogError(ex, "Could not journal chat wakeup {TimerId}", id); }
-            lock (gate) inFlight.Remove(id);
+            (long Generation, DateTimeOffset FiredAt)? next = null;
+            lock (gate)
+            {
+                inFlight.Remove(id);
+                deliveringRevision.Remove(id);
+                if (deferred.Remove(id, out var item)) next = item;
+            }
+            if (next is { } queued) Enqueue(id, queued.Generation, queued.FiredAt);
             NotifyChanged();
         }
     }
