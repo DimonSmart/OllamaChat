@@ -3,8 +3,16 @@
     class ChatMessageScroll extends HTMLElement {
         connectedCallback() {
             this.followTail = true;
+            this.lastScrollTop = this.scrollTop;
             this.onScroll = () => {
-                this.followTail = this.scrollHeight - this.clientHeight - this.scrollTop <= 24;
+                const top = this.scrollTop;
+                const atEnd = this.scrollHeight - this.clientHeight - top <= 24;
+                // Content can grow between a programmatic scroll and its queued
+                // scroll event. Do not interpret that unchanged position as
+                // the user scrolling up. Only an actual upward movement pauses.
+                if (atEnd) this.followTail = true;
+                else if (top < this.lastScrollTop - 1) this.followTail = false;
+                this.lastScrollTop = top;
             };
             this.addEventListener('scroll', this.onScroll, { passive: true });
 
@@ -28,8 +36,10 @@
         }
 
         follow() {
-            if (this.followTail && this.isConnected)
+            if (this.followTail && this.isConnected) {
                 this.scrollTop = this.scrollHeight;
+                this.lastScrollTop = this.scrollTop;
+            }
         }
 
         resume() {
