@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using ChatClient.Domain.Models;
 
 namespace ChatClient.Api.Services.Scheduling;
 
@@ -14,9 +15,15 @@ public sealed class ScheduledTaskRuntimeState
         public bool Enabled { get; init; }
         public long Generation { get; init; }
         public string Name { get; init; } = "";
+        public ScheduledChatDelivery? ChatDelivery { get; init; }
+        public long Revision { get; init; }
+        public DateTimeOffset? OnceAtUtc { get; init; }
         public DateTimeOffset? LastFiredUtc { get; set; }
         public string? Error { get; set; }
     }
+
+    public bool HasFutureChatDelivery(DateTimeOffset now) => _timers.Values.Any(s =>
+        s.Enabled && s.ChatDelivery is not null && (s.OnceAtUtc is null || s.OnceAtUtc > now));
 
     public TimerState? Get(Guid id) => _timers.GetValueOrDefault(id);
     public void Set(Guid id, TimerState state) => _timers[id] = state;

@@ -1,6 +1,6 @@
 namespace ChatClient.Domain.Models;
 
-public enum ScheduleType { Interval, Daily, Weekly, Monthly, Cron }
+public enum ScheduleType { Interval, Daily, Weekly, Monthly, Cron, Once }
 public enum ScheduleIntervalUnit { Minutes, Hours }
 
 public sealed class ScheduleDefinition
@@ -12,6 +12,7 @@ public sealed class ScheduleDefinition
     public int Minute { get; set; }
     public List<DayOfWeek> DaysOfWeek { get; set; } = [];
     public List<int> DaysOfMonth { get; set; } = [];
+    public DateTimeOffset? OnceAtUtc { get; set; }
     public string CronExpression { get; set; } = "0 0 14 ? * MON-FRI";
 }
 
@@ -41,6 +42,9 @@ public static class ScheduledAgentConfigurationValidation
     }
 }
 
+public sealed record ScheduledChatDelivery(Guid ChatId, string StorageRoot, string Prompt, string? ChatTitle = null);
+public sealed record ScheduledChatRun(DateTimeOffset FiredAtUtc, DateTimeOffset CompletedAtUtc, string Status, string? Message);
+
 public sealed class ScheduledTaskDefinition
 {
     public Guid Id { get; set; }
@@ -49,6 +53,8 @@ public sealed class ScheduledTaskDefinition
     public bool Enabled { get; set; } = true;
     public ScheduleDefinition Schedule { get; set; } = new();
     public ScheduledAgentConfiguration? AgentExecution { get; set; }
+    public ScheduledChatDelivery? ChatDelivery { get; set; }
+    public List<ScheduledChatRun> ChatRunHistory { get; set; } = [];
     public string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }

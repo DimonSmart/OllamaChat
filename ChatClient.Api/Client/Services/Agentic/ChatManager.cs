@@ -244,6 +244,24 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
         catch (ObjectDisposedException) when (session.Closing is not null) { return ChatSendResult.NotFound; }
     }
 
+    // The dispatcher acquires the same admission gate as human sends. No model call occurs under the lock.
+    internal Task? TryStartTimerTurn(Guid id, Guid timerId, string text, CancellationToken cancellationToken)
+    {
+        var session = GetSession(id) ?? throw new InvalidOperationException("Chat is not open.");
+        if (!session.Runtime.IsDirectSavedAgent || session.Runtime.RequiresReset)
+            throw new InvalidOperationException("Chat cannot continue autonomously.");
+        lock (session.Gate)
+        {
+            if (session.IsBusy || session.Elicitation.Pending.Count != 0) return null;
+            try
+            {
+                return StartOperationLocked(session,
+                    token => session.Runtime.SendFromTimerAsync(timerId, text, token), cancellationToken);
+            }
+            catch (ChatSessionBusyException) { return null; }
+        }
+    }
+
     public Task RunOnStartAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var session = GetSession(id) ?? throw new KeyNotFoundException("Chat session not found.");

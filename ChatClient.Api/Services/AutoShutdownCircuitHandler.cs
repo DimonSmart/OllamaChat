@@ -8,7 +8,8 @@ namespace ChatClient.Api.Services;
 /// </summary>
 public sealed class AutoShutdownCircuitHandler(
     IHostApplicationLifetime lifetime,
-    ILogger<AutoShutdownCircuitHandler> logger) : CircuitHandler
+    ILogger<AutoShutdownCircuitHandler> logger,
+    ChatClient.Api.Services.Scheduling.ChatWakeupDispatcher? wakeups = null) : CircuitHandler
 {
     private readonly Lock _sync = new();
     private readonly HashSet<string> _connectedCircuitIds = [];
@@ -67,7 +68,7 @@ public sealed class AutoShutdownCircuitHandler(
                 stopApplication = _connectedCircuitIds.Count == 0 && _shutdownSequence == shutdownSequence;
             }
 
-            if (!stopApplication)
+            if (!stopApplication || wakeups?.HasWork == true)
             {
                 return;
             }

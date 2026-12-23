@@ -29,6 +29,16 @@ public class ScheduledTaskTriggerFactoryTests
     }
 
     [Fact]
+    public void OneTimeScheduleHasOnlyOneOccurrenceAndDoesNotCatchUp()
+    {
+        var now = DateTimeOffset.Parse("2027-01-01T00:00:00Z");
+        var at = now.AddMinutes(5);
+        var task = Task(new ScheduleDefinition { Type = ScheduleType.Once, OnceAtUtc = at });
+        Assert.Equal(at, Assert.Single(ScheduledTaskTriggerFactory.Occurrences(Factory.Build(task, now), now)));
+        Assert.Empty(ScheduledTaskTriggerFactory.Occurrences(Factory.Build(task, at.AddMinutes(1)), at.AddMinutes(1)));
+    }
+
+    [Fact]
     public void Interval_StartsAfterFullInterval_AndSkipsMisfires()
     {
         var now = DateTimeOffset.Parse("2027-01-01T00:00:00Z");

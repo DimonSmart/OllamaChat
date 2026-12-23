@@ -163,6 +163,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ScheduledTaskManualRunService>();
         services.AddSingleton<IScheduledTaskManualRunService>(sp => sp.GetRequiredService<ScheduledTaskManualRunService>());
         services.AddHostedService(sp => sp.GetRequiredService<ScheduledTaskManualRunService>());
+        services.AddSingleton<ChatWakeupDispatcher>();
+        services.AddHostedService(sp => sp.GetRequiredService<ChatWakeupDispatcher>());
         services.AddTransient<ScheduledTimerFiredJob>();
         services.AddQuartz();
         services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);

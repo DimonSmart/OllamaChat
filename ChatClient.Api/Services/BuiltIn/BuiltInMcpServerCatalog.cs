@@ -10,6 +10,7 @@ public static class BuiltInMcpServerCatalog
         BuiltInWorkflowStateMcpServerTools.Descriptor,
         BuiltInChatManagementMcpServerTools.Descriptor,
         BuiltInChatContextMcpServerTools.Descriptor,
+        BuiltInScheduledTasksMcpServerTools.Descriptor,
         BuiltInUserInteractionMcpServerTools.Descriptor
     ];
 

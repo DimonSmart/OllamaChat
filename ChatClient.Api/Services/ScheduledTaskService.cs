@@ -115,6 +115,7 @@ public sealed class ScheduledTaskService(
                 item.CreatedAtUtc = now;
                 item.UpdatedAtUtc = now;
                 item.Revision = 1;
+                item.ChatRunHistory = [];
                 items.Add(item);
                 return item;
             }, cancellationToken);
@@ -147,6 +148,7 @@ public sealed class ScheduledTaskService(
                 CheckRevision(original, definition.Revision);
                 var value = Copy(definition);
                 value.Name = value.Name.Trim();
+                value.ChatRunHistory = original.ChatRunHistory ?? [];
                 value.CreatedAtUtc = original.CreatedAtUtc;
                 value.UpdatedAtUtc = now;
                 value.Revision = checked(original.Revision + 1);
@@ -305,6 +307,14 @@ public sealed class ScheduledTaskService(
 
     private void Validate(ScheduledTaskDefinition definition, bool validateAgentExecution = true)
     {
+        if (definition.ChatDelivery is { } delivery)
+        {
+            if (definition.AgentExecution is not null)
+                throw new ArgumentException("Choose either chat delivery or manual agent execution.");
+            if (delivery.ChatId == Guid.Empty || string.IsNullOrWhiteSpace(delivery.StorageRoot) ||
+                string.IsNullOrWhiteSpace(delivery.Prompt) || delivery.Prompt.Length > ScheduledAgentConfigurationValidation.MaximumPromptLength)
+                throw new ArgumentException("A chat delivery requires a valid chat, storage root and prompt.");
+        }
         if (validateAgentExecution && definition.AgentExecution is not null)
             ScheduledAgentConfigurationValidation.Validate(definition.AgentExecution);
         var now = clock.GetUtcNow();
@@ -319,6 +329,9 @@ public sealed class ScheduledTaskService(
         {
             Enabled = definition.Enabled,
             Name = definition.Name,
+            ChatDelivery = definition.ChatDelivery,
+            Revision = definition.Revision,
+            OnceAtUtc = definition.Schedule?.Type == ScheduleType.Once ? definition.Schedule.OnceAtUtc : null,
             Generation = newGeneration || previous is null
                 ? Interlocked.Increment(ref _nextGeneration) : previous.Generation,
             LastFiredUtc = previous?.LastFiredUtc,

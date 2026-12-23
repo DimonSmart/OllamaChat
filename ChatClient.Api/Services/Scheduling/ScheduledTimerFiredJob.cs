@@ -2,12 +2,13 @@ using Quartz;
 
 namespace ChatClient.Api.Services.Scheduling;
 
-/// <summary>Diagnostics only: never invokes an agent, workflow, MCP tool or user code.</summary>
+/// <summary>Records a firing and optionally dispatches a chat delivery without running a model inside Quartz.</summary>
 public sealed class ScheduledTimerFiredJob(
     ScheduledTaskRuntimeState runtime,
     ITimerEventPublisher publisher,
     ILogger<ScheduledTimerFiredJob> logger,
-    TimeProvider clock) : IJob
+    TimeProvider clock,
+    ChatWakeupDispatcher? wakeups = null) : IJob
 {
     public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
     {
@@ -21,7 +22,8 @@ public sealed class ScheduledTimerFiredJob(
             var (valid, name) = await runtime.TryRecordAsync(id, generation, actual, cancellationToken);
             if (!valid)
                 return;
-            publisher.Publish(new TimerFiredEvent(id, name!, actual));
+            wakeups?.Enqueue(id, generation, actual);
+            publisher.Publish(new TimerFiredEvent(id, name!, actual, runtime.Get(id)?.ChatDelivery is not null));
             logger.LogInformation("Scheduled timer fired: Id={Id}, Name={Name}, Scheduled={ScheduledUtc}, Actual={ActualUtc}",
                 id, name, context.ScheduledFireTimeUtc, actual);
         }

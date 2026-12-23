@@ -110,6 +110,15 @@ public sealed class ScheduledTaskTriggerFactory
             .WithIdentity(TriggerKey(definition.Id))
             .ForJob(JobKey(definition.Id));
 
+        if (s.Type == ScheduleType.Once)
+        {
+            if (s.OnceAtUtc is not { } at)
+                throw new ArgumentException("Choose a one-time date and time.");
+            return builder.StartAt(at.ToUniversalTime())
+                .WithSimpleSchedule(x => x.WithRepeatCount(0)
+                    .WithMisfireInstruction(SimpleTriggerMisfireInstruction.NextWithRemainingCount))
+                .Build();
+        }
         if (s.Type == ScheduleType.Interval)
         {
             return builder.StartAt(now.Add(Interval(s)))

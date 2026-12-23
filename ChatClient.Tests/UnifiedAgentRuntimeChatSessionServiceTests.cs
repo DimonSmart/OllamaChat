@@ -103,6 +103,58 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public async Task ContextMark_OneHundredTimerTurnsReuseNativeContextAndPreserveAudit()
+    {
+        var fixture = CreateDirectFixture();
+        var token = TestContext.Current.CancellationToken;
+        await fixture.Service.StartAsync(fixture.Request, token);
+        fixture.ChatClient.OnRequest = _ => fixture.Service.RequestContextOperation(ChatContextOperationKind.Mark, "watch");
+        await fixture.Service.SendAsync("monitor the build", cancellationToken: token);
+        Assert.False(Assert.Single(fixture.Service.ListContextMarks()).HasNewerInput);
+        var timerId = Guid.NewGuid();
+        fixture.ChatClient.OnRequest = _ => fixture.Service.RequestContextOperation(ChatContextOperationKind.Rewind, "watch");
+        for (var i = 0; i < 100; i++)
+            await fixture.Service.SendFromTimerAsync(timerId, $"tick {i}", token);
+        Assert.Equal(101, fixture.ChatClient.Requests.Count);
+        foreach (var request in fixture.ChatClient.Requests.Skip(1))
+        {
+            Assert.Contains(request.Messages, m => m.Text == "monitor the build");
+            Assert.Single(request.Messages, m => m.Role == ChatRole.User && m.Text?.StartsWith("tick ") == true);
+        }
+        Assert.Equal(100, fixture.Service.Messages.Count(m => m.AgentId == $"timer:{timerId:D}"));
+        Assert.Equal(100, fixture.Service.Messages.Count(m => m.Role == AppChatRole.System && m.Content.StartsWith("Context rewound")));
+        await fixture.Service.ResetAsync(token);
+    }
+
+    [Fact]
+    public async Task ContextMark_UserSteeringDuringPendingRewindProtectsInstruction()
+    {
+        var fixture = CreateDirectFixture();
+        var token = TestContext.Current.CancellationToken;
+        await fixture.Service.StartAsync(fixture.Request, token);
+        fixture.ChatClient.OnRequest = _ => fixture.Service.RequestContextOperation(ChatContextOperationKind.Mark, "watch");
+        await fixture.Service.SendAsync("monitor A", cancellationToken: token);
+        fixture.ChatClient.OnRequest = count =>
+        {
+            if (count == 2) fixture.Service.RequestContextOperation(ChatContextOperationKind.Rewind, "watch");
+        };
+        fixture.ChatClient.BlockSecondCall = true;
+        var turn = fixture.Service.SendFromTimerAsync(Guid.NewGuid(), "poll A", token);
+        await fixture.ChatClient.SecondCallStarted.Task.WaitAsync(token);
+        var runId = Assert.IsType<Guid>(fixture.Service.SteeringAvailability.RunId);
+        Assert.True((await fixture.Service.SubmitSteeringAsync("monitor B too", runId, Guid.NewGuid(), token)).Accepted);
+        fixture.ChatClient.ReleaseSecondCall.TrySetResult();
+        await turn;
+        Assert.True(Assert.Single(fixture.Service.ListContextMarks()).HasNewerInput);
+        Assert.Contains(fixture.Service.Messages, m => m.Content.StartsWith("Context operation not applied"));
+        fixture.ChatClient.OnRequest = _ => fixture.Service.RequestContextOperation(ChatContextOperationKind.Mark, "watch");
+        await fixture.Service.SendAsync("continue", cancellationToken: token);
+        Assert.False(Assert.Single(fixture.Service.ListContextMarks()).HasNewerInput);
+        Assert.Contains(fixture.ChatClient.Requests.Last().Messages, m => m.Text == "monitor B too");
+        await fixture.Service.ResetAsync(token);
+    }
+
+    [Fact]
     public async Task Steering_DeliversDuringSameRun_AndPreservesHistoryNextTurn()
     {
         var fixture = CreateDirectFixture();
@@ -2322,6 +2374,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     private sealed class RecordingChatClient : IChatClient
     {
         public List<RecordedChatRequest> Requests { get; } = [];
+        public Action<int>? OnRequest { get; set; }
         public bool BlockFirstCall { get; set; }
         public bool BlockSecondCall { get; set; }
         public TaskCompletionSource SecondCallStarted { get; } =
@@ -2360,6 +2413,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add(new RecordedChatRequest(messages.Select(static message => message.Clone()).ToList(), options));
+            OnRequest?.Invoke(Requests.Count);
             if (Requests.Count == 1)
             {
                 FirstCallStarted.TrySetResult();
