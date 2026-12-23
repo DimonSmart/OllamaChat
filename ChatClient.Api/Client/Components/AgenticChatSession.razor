@@ -442,12 +442,12 @@
         toolApprovalDialogRequestId = null;
     }
 
-    public async Task ScrollToBottomAsync()
+    public async Task ScrollToBottomAsync(bool resume = false)
     {
         try
         {
             if (!disposed)
-                await JSRuntime.InvokeVoidAsync("chatMessageScroll.follow", messagesContainer);
+                await JSRuntime.InvokeVoidAsync(resume ? "chatMessageScroll.resume" : "chatMessageScroll.follow", messagesContainer);
         }
         catch (Exception ex)
         {

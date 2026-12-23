@@ -408,8 +408,13 @@ if (verify) {
       const long = await assertWorkspace(page);
       expect(long.messages.scrollHeight).toBeGreaterThan(long.messages.clientHeight);
 
+      // Sending from an older part of the transcript follows the new turn.
+      // Scrolling back during streaming still intentionally pauses following.
+      await scroll.evaluate(el => { el.scrollTop = 0; });
+      await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeLessThanOrEqual(2);
       await composer.fill('workspace streaming fixture again');
       await page.getByRole('button', { name: 'Send message', exact: true }).click();
+      await assertPinned(scroll);
       await expect(scroll.getByText('Workspace stream part 01', { exact: true })).toHaveCount(2, { timeout: 30000 });
       await scroll.evaluate(el => { el.scrollTop = 0; });
       await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeLessThanOrEqual(2);

@@ -32,6 +32,12 @@
                 this.scrollTop = this.scrollHeight;
         }
 
+        resume() {
+            if (!this.isConnected) return;
+            this.followTail = true;
+            this.follow();
+        }
+
         disconnectedCallback() {
             this.removeEventListener('scroll', this.onScroll);
             this.resizeObserver?.disconnect();
@@ -42,6 +48,7 @@
 
     customElements.define('chat-message-scroll', ChatMessageScroll);
     window.chatMessageScroll = {
-        follow: element => element?.follow()
+        follow: element => element?.follow(),
+        resume: element => element?.resume()
     };
 })();

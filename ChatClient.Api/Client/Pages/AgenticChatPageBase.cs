@@ -263,6 +263,10 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(messageData.text) || session.IsClosing || !session.Runtime.HasActiveSession)
             return;
+        // A deliberate send returns to the current conversation, even if the
+        // user had expanded a previous tool call or scrolled to an old message.
+        if (!disposed && ReferenceEquals(SelectedSession, session) && !session.IsBusy)
+            await ScrollToBottomAsync(resume: true);
         var result = await ChatManager.SendAsync(session.Id, messageData.text.Trim(), messageData.files);
         if (!disposed && result == ChatSendResult.Busy)
             Snackbar.Add("Chat is already running.", Severity.Warning);
@@ -282,7 +286,7 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
             }
 
             if (!disposed && ReferenceEquals(SelectedSession, session))
-                await ScrollToBottomAsync();
+                await ScrollToBottomAsync(resume: true);
             return true;
         }
         catch (Exception ex)
@@ -292,8 +296,8 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         }
     }
 
-    protected Task ScrollToBottomAsync() =>
-        chatSessionView?.ScrollToBottomAsync() ?? Task.CompletedTask;
+    protected Task ScrollToBottomAsync(bool resume = false) =>
+        chatSessionView?.ScrollToBottomAsync(resume) ?? Task.CompletedTask;
 
     protected Task Cancel(ManagedChatSession session) => ChatManager.CancelAsync(session.Id);
 
