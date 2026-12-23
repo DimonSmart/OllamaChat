@@ -47,10 +47,11 @@ public sealed class McpBindingEditorStateTests
     public async Task ServerTransitions_PreserveMetadata_AndExplicitListsNeverGrantFutureTools()
     {
         var (state, catalog, bindings, row) = Setup();
-        Assert.False(McpBindingEditorState.CheckState(row.Binding));
+        Assert.False(McpBindingEditorState.IsActive(row.Binding));
         Assert.Empty(bindings);
-        state.ToggleServer(row);
-        Assert.True(McpBindingEditorState.CheckState(row.Binding));
+        state.SetServerEnabled(row, true);
+        Assert.True(McpBindingEditorState.IsActive(row.Binding));
+        Assert.True(row.Binding.SelectAllTools);
         Assert.Single(bindings);
         row.Binding.Parameters["file"] = "document.md";
         row.Binding.Roots.Add("/root");
@@ -58,18 +59,23 @@ public sealed class McpBindingEditorStateTests
 
         await state.DiscoverAsync(row);
         state.ToggleTool(row, "tool-1", false);
-        Assert.Null(McpBindingEditorState.CheckState(row.Binding));
+        Assert.True(McpBindingEditorState.IsActive(row.Binding));
         Assert.Equal(49, row.Binding.SelectedTools.Count);
         state.ToggleTool(row, "tool-1", true);
         Assert.Equal(50, row.Binding.SelectedTools.Count);
         Assert.False(row.Binding.SelectAllTools);
-        Assert.Null(McpBindingEditorState.CheckState(row.Binding));
-        state.ToggleServer(row);
-        Assert.True(McpBindingEditorState.CheckState(row.Binding));
+        state.SetServerEnabled(row, false);
+        Assert.False(McpBindingEditorState.IsActive(row.Binding));
+        Assert.Equal(50, row.Binding.SelectedTools.Count);
+        state.SetServerEnabled(row, true);
+        Assert.True(McpBindingEditorState.IsActive(row.Binding));
+        Assert.False(row.Binding.SelectAllTools);
+        Assert.Equal(50, row.Binding.SelectedTools.Count);
+        state.AllowAllTools(row);
         Assert.True(row.Binding.SelectAllTools);
         Assert.Empty(row.Binding.SelectedTools);
-        state.ToggleServer(row);
-        Assert.False(McpBindingEditorState.CheckState(row.Binding));
+        state.SetServerEnabled(row, false);
+        Assert.False(McpBindingEditorState.IsActive(row.Binding));
         Assert.Equal("document.md", row.Binding.Parameters["file"]);
         Assert.Equal("/root", Assert.Single(row.Binding.Roots));
         Assert.Equal("Document", row.Binding.DisplayName);
@@ -124,7 +130,7 @@ public sealed class McpBindingEditorStateTests
     {
         var server = Server();
         var (state, catalog, bindings, first) = Setup(server);
-        state.ToggleServer(first);
+        state.SetServerEnabled(first, true);
         first.Binding.DisplayName = "First";
         first.Binding.Parameters["document"] = "one.md";
         var second = state.AddBinding(first);
@@ -151,7 +157,7 @@ public sealed class McpBindingEditorStateTests
         var server = Server();
         server.OverrideDefinitions.Add(new McpOverrideDefinition { Key = "count", Kind = "int", Required = true });
         var (state, catalog, bindings, row) = Setup(server);
-        state.ToggleServer(row);
+        state.SetServerEnabled(row, true);
         Assert.NotNull(McpBindingEditorState.ConfigurationError(row));
         await state.DiscoverAsync(row);
         Assert.Equal(0, catalog.Calls);

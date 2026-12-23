@@ -1,4 +1,5 @@
 using ChatClient.Domain.Models;
+using ChatClient.Api.Services.BuiltIn;
 
 namespace ChatClient.Api.Services;
 
@@ -32,6 +33,34 @@ public static class McpBindingPresentation
 
         return $"{serverName} / {bindingLabel}";
     }
+
+    // Keep the registered identity intact; only the chooser presentation is shortened.
+    public static string ShortPickerServerName(IMcpServerDescriptor server)
+    {
+        var name = server.Name.Trim();
+        const string prefix = "Built-in ";
+        const string suffix = " MCP Server";
+        return server is IBuiltInMcpServerDescriptor &&
+               name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+               name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) &&
+               name.Length > prefix.Length + suffix.Length
+            ? name[prefix.Length..^suffix.Length]
+            : name;
+    }
+
+    public static string PickerToolScope(McpServerSessionBinding binding)
+    {
+        if (!McpBindingEditorState.IsActive(binding))
+            return "Choose tools";
+        if (binding.SelectAllTools)
+            return "All tools";
+        return $"{binding.GetCompatibleSelectedTools().Count} selected";
+    }
+
+    public static string PickerToolScopeDescription(McpServerSessionBinding binding)
+        => !McpBindingEditorState.IsActive(binding) ? "Server disabled. Choose individual tools to enable them."
+            : binding.SelectAllTools ? "All current and future tools are enabled."
+            : "Only selected tools are enabled. Future tools will not be enabled automatically.";
 
     public static string? GetBindingLabel(McpServerSessionBinding? binding)
     {

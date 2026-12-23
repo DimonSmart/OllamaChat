@@ -5,7 +5,7 @@
                   ValueChanged="SetDisplayNameAsync" Margin="Margin.Dense" Variant="Variant.Outlined" Disabled="@Disabled" />
     @if (Server is not null && Server.OverrideDefinitions.Count > 0)
     {
-        <MudText Typo="Typo.subtitle2">Per-Usage Overrides</MudText>
+        <MudText Typo="Typo.subtitle2">Connection parameters</MudText>
         @foreach (var definition in Server.OverrideDefinitions)
         {
             var label = (string.IsNullOrWhiteSpace(definition.Label) ? definition.Key : definition.Label) + (definition.Required ? " *" : "");
@@ -35,7 +35,7 @@
             }
         }
     }
-    <MudText Typo="Typo.subtitle2">Roots</MudText>
+    <MudText Typo="Typo.subtitle2">Roots (file or folder locations)</MudText>
     @for (var index = 0; index < Binding.Roots.Count; index++)
     {
         var i = index;
@@ -49,10 +49,10 @@
     }
     <MudButton Size="Size.Small" Disabled="@Disabled" OnClick="AddRootAsync">Add root</MudButton>
     <div class="mcp-binding-details__actions">
-        <MudButton Size="Size.Small" Disabled="@(Disabled || Server is null)" OnClick="@(() => Add.InvokeAsync())">@(CanRemove ? "Add another binding" : "Add binding")</MudButton>
+        <MudButton Size="Size.Small" Disabled="@(Disabled || Server is null)" OnClick="@(() => Add.InvokeAsync())">@(CanRemove ? "Add another connection" : "Add connection")</MudButton>
         @if (CanRemove)
         {
-            <MudButton Size="Size.Small" Color="Color.Error" Disabled="@Disabled" OnClick="@(() => Remove.InvokeAsync())">Remove binding</MudButton>
+            <MudButton Size="Size.Small" Color="Color.Error" Disabled="@Disabled" OnClick="@(() => Remove.InvokeAsync())">Remove connection</MudButton>
         }
     </div>
 </div>

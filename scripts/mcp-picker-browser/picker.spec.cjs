@@ -13,6 +13,7 @@ const toggle = row => row.locator('.mcp-bindings-picker__row .mud-checkbox').fir
 const tool = (row, name) => row.locator('.mcp-tool-row').filter({ hasText: name });
 const entries = page => panel(page).locator('.mcp-bindings-picker__entry');
 const dialog = page => page.locator('.mud-dialog:visible');
+const connectionDialog = page => dialog(page).filter({ has: page.getByText(/^Connection settings/) });
 
 async function openPicker(page) {
   await expect(dialog(page)).toBeVisible();
@@ -35,7 +36,7 @@ async function expand(row, name) {
   await row.getByRole('button', { name: 'Tools for ' + name }).click();
 }
 
-test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive themes', async ({ page }, testInfo) => {
+test('flat MCP picker with stable bounds, 20 servers, 50 tools, separate connection settings and responsive themes', async ({ page }, testInfo) => {
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors = [];
@@ -46,29 +47,38 @@ test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive
 
   const first = row(page, 'Demo MCP 01');
   const second = row(page, 'Demo MCP 02');
-  await expect(status(first)).toHaveText('Off');
+  await expect(status(first)).toHaveText('Choose tools');
   await toggle(first).click();
   await expect(status(first)).toHaveText('All tools');
   expect(fs.existsSync(discoveryLog) ? fs.readFileSync(discoveryLog, 'utf8') : '').toBe('');
+  const before = await panel(page).boundingBox();
   await expand(first, 'Demo MCP 01');
   await expect(first.locator('.mcp-tool-row')).toHaveCount(50);
-  await expect(status(first)).toHaveText('All · 50');
+  await expect(status(first)).toHaveText('All tools');
   await expand(second, 'Demo MCP 02');
   await expect(second.locator('.mcp-tool-row')).toHaveCount(3);
   await expect(first.locator('.mcp-tool-row')).toHaveCount(50);
+  const after = await panel(page).boundingBox();
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(2);
   expect(fs.readFileSync(discoveryLog, 'utf8').trim().split('\n').sort()).toEqual(['initialize 1', 'initialize 2']);
 
   await tool(first, 'tool_01').locator('.mud-checkbox').click();
-  await expect(status(first)).toHaveText('49/50 explicit');
+  await expect(status(first)).toHaveText('49 selected');
   await panel(page).screenshot({ path: testInfo.outputPath('dark-expanded.png') });
   await tool(first, 'tool_01').locator('.mud-checkbox').click();
-  await expect(status(first)).toHaveText('50/50 explicit');
+  await expect(status(first)).toHaveText('50 selected');
   await toggle(first).click();
-  await expect(status(first)).toHaveText('All · 50');
+  await expect(status(first)).toHaveText('Choose tools');
   await toggle(first).click();
-  await expect(status(first)).toHaveText('Off');
+  await expect(status(first)).toHaveText('50 selected');
+  await first.getByRole('button', { name: 'Allow all tools (including future tools)' }).click();
+  await expect(status(first)).toHaveText('All tools');
+  await expect(first).toContainText('All current and future tools are enabled.');
+  await toggle(first).click();
+  await expect(status(first)).toHaveText('Choose tools');
   await tool(first, 'tool_01').locator('.mud-checkbox').click();
-  await expect(status(first)).toHaveText('1/50 explicit');
+  await expect(status(first)).toHaveText('1 selected');
 
   const search = panel(page).getByRole('textbox', { name: 'Search servers and tools' });
   await search.fill('Demo tool description 01/50');
@@ -84,18 +94,25 @@ test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive
   await search.fill('Demo MCP 03');
   const third = row(page, 'Demo MCP 03');
   await toggle(third).click();
-  await expect(third).toContainText('Required override: Document');
-  const document = third.getByLabel('Document *', { exact: true });
+  await expect(connectionDialog(page)).toBeVisible();
+  await expect(panel(page)).not.toBeVisible();
+  await expect(connectionDialog(page)).toContainText('Required override: Document');
+  const document = connectionDialog(page).getByLabel('Document *', { exact: true });
   await document.fill('demo.md');
   await document.press('Tab');
-  await expect(third).not.toContainText('Required override: Document');
-  await third.getByRole('button', { name: 'Add another binding' }).click();
+  await expect(connectionDialog(page)).not.toContainText('Required override: Document');
+  await connectionDialog(page).getByRole('button', { name: 'Add another connection' }).click();
+  await connectionDialog(page).getByLabel('Display name (optional)', { exact: true }).fill('Another document');
+  await connectionDialog(page).getByLabel('Display name (optional)', { exact: true }).press('Tab');
+  await expect(connectionDialog(page)).toContainText('Another document');
+  await connectionDialog(page).getByRole('button', { name: 'Done' }).click();
+  await expect(connectionDialog(page)).not.toBeVisible();
+  await expect(panel(page)).toBeVisible();
   await expect(entries(page)).toHaveCount(2);
-  const added = entries(page).filter({ hasText: 'Off' });
-  await added.getByLabel('Display name (optional)', { exact: true }).fill('Another document');
-  await added.getByLabel('Display name (optional)', { exact: true }).press('Tab');
-  await expect(panel(page)).toContainText('Another document');
-  await added.getByRole('button', { name: 'Remove binding' }).click();
+  const added = entries(page).filter({ hasText: 'Another document' });
+  await added.getByRole('button', { name: /Settings for/ }).click();
+  await connectionDialog(page).getByRole('button', { name: 'Remove connection' }).click();
+  await expect(connectionDialog(page)).not.toBeVisible();
   await expect(entries(page)).toHaveCount(1);
 
   await search.fill('Demo MCP 20');
@@ -122,7 +139,9 @@ test('hierarchical MCP picker with 20 servers, 50 tools, settings and responsive
   await panel(page).getByRole('textbox', { name: 'Search servers and tools' }).fill('Demo MCP 03');
   await expect(status(row(page, 'Demo MCP 03'))).toHaveText('All tools');
   await row(page, 'Demo MCP 03').getByRole('button', { name: 'Settings for Demo MCP 03' }).click();
-  await expect(row(page, 'Demo MCP 03').getByLabel('Document *', { exact: true })).toHaveValue('demo.md');
+  await expect(connectionDialog(page).getByLabel('Document *', { exact: true })).toHaveValue('demo.md');
+  await connectionDialog(page).getByRole('button', { name: 'Done' }).click();
+  await expect(panel(page)).toBeVisible();
   await panel(page).getByRole('button', { name: 'Done' }).click();
   await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog(page)).not.toBeVisible();

@@ -160,7 +160,7 @@ async function checkPicker(page, theme, w, h, save) {
   await first.getByRole('button', { name: 'Tools for Demo MCP 01' }).click();
   await expect(first.locator('.mcp-tool-row')).toHaveCount(50);
   await first.locator('.mcp-tool-row .mud-checkbox').first().click();
-  await expect(first.locator('.mcp-bindings-picker__state')).toHaveText('49/50 explicit');
+  await expect(first.locator('.mcp-bindings-picker__state')).toHaveText('49 selected');
   await save('mcp-expanded');
   const search = panel(page).getByRole('textbox', { name: 'Search servers and tools' });
   await search.fill('A very long MCP');

@@ -11,7 +11,6 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
         public McpServerSessionBinding Binding { get; } = binding;
         public Guid DiscoveryId { get; } = binding.HasBindingIdentity ? binding.BindingId!.Value : Guid.NewGuid();
         public bool Expanded { get; set; }
-        public bool DetailsOpen { get; set; }
         public IReadOnlyList<AppToolDescriptor>? Tools { get; internal set; }
         public string? Error { get; internal set; }
         public bool Loading { get; internal set; }
@@ -109,7 +108,7 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
             Persist(row);
             return row;
         }
-        var added = new Row(server, NewBinding(server)) { DetailsOpen = true };
+        var added = new Row(server, NewBinding(server));
         Rows.Add(added);
         Persist(added);
         return added;
@@ -127,20 +126,31 @@ public sealed class McpBindingEditorState(IAppToolCatalog catalog) : IDisposable
         binding.Enabled && binding.HasIdentity &&
         (binding.SelectAllTools || binding.GetCompatibleSelectedTools().Count > 0);
 
-    public static bool? CheckState(McpServerSessionBinding binding) =>
-        !IsActive(binding) ? false : binding.SelectAllTools ? true : null;
-
-    public void ToggleServer(Row row)
+    // A server checkbox enables/disables its configured scope. An explicit
+    // allow-list is retained on disable; re-enabling never silently broadens it.
+    public void SetServerEnabled(Row row, bool enabled)
     {
+        if (row.Server is null || IsActive(row.Binding) == enabled)
+            return;
         var binding = row.Binding;
-        if (CheckState(binding) == true)
-            binding.Enabled = false;
-        else
+        if (enabled && !binding.SelectAllTools && binding.GetCompatibleSelectedTools().Count == 0)
         {
-            binding.Enabled = true;
+            // First-time enable (or a previous deselection of the last tool).
             binding.SelectAllTools = true;
             binding.SelectedTools.Clear();
         }
+        binding.Enabled = enabled;
+        Persist(row);
+    }
+
+    // Only the explicit scope control grants future tools.
+    public void AllowAllTools(Row row)
+    {
+        if (row.Server is null)
+            return;
+        row.Binding.Enabled = true;
+        row.Binding.SelectAllTools = true;
+        row.Binding.SelectedTools.Clear();
         Persist(row);
     }
 
