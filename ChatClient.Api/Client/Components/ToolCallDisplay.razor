@@ -1,24 +1,39 @@
 @using Microsoft.AspNetCore.Components
 @using MudBlazor
-@using MudX
 @using ChatClient.Domain.Models
+@using ChatClient.Api.Client.Services
 
-<MudXChatBubble Class="@($"mcp-call {(isExpanded ? "expanded" : "collapsed")}")" OnClick="Toggle">
-    @if (isExpanded)
+<div class="@($"mcp-call {(expanded ? "expanded" : "collapsed")}")" @key="Call.CallId">
+    <button type="button" class="mcp-call-summary" title="@Presentation.Title" aria-expanded="@(expanded ? "true" : "false")" @onclick="() => expanded = !expanded">
+        <MudIcon Icon="@Icons.Material.Filled.Build" Size="Size.Small" Class="mcp-call-tool-icon" />
+        <span class="mcp-call-summary-text">
+            @Presentation.Title
+            @if (!string.IsNullOrWhiteSpace(Presentation.Summary))
+            {
+                <span> · @Presentation.Summary</span>
+            }
+        </span>
+        @if (Call.CompletedAt is { } end)
+        {
+            <span class="mud-text-secondary">@((end - Call.StartedAt).TotalSeconds.ToString("0.#")) s</span>
+        }
+        <MudTooltip Text="@Call.Status.ToString()">
+            <MudIcon Icon="@StatusIcon" Color="@StatusColor" Size="Size.Small" Class="@StatusIconClass" aria-label="@Call.Status.ToString()" />
+        </MudTooltip>
+    </button>
+    @if (expanded)
     {
-        <MudText Typo="Typo.caption" Class="mud-text-secondary mcp-call-header">
-            <strong>@ToolDisplayName</strong> — @Call.Status
-        </MudText>
-        <MudText Typo="Typo.caption" Class="mcp-call-label">Request:</MudText>
-        <pre class="mcp-call-pre">@Call.Arguments</pre>
+    <div class="mcp-call-details">
+        <MudText Typo="Typo.caption" Class="mcp-call-label">Request</MudText>
+        <pre class="mcp-call-pre">@Presentation.Request</pre>
         @if (Call.Status == ToolInvocationStatus.Running)
         {
             <MudProgressLinear Indeterminate="true" Color="Color.Info" />
         }
         else if (Call.Status == ToolInvocationStatus.Succeeded)
         {
-            <MudText Typo="Typo.caption" Class="mcp-call-label">Response:</MudText>
-            <pre class="mcp-call-pre">@Call.Result</pre>
+            <MudText Typo="Typo.caption" Class="mcp-call-label">Result</MudText>
+            <pre class="mcp-call-pre">@Presentation.Response</pre>
         }
         else
         {
@@ -26,30 +41,31 @@
                 @(Call.Status == ToolInvocationStatus.Canceled ? "Canceled" : Call.Error)
             </MudAlert>
         }
+        <button type="button" class="mcp-call-technical" aria-expanded="@(technicalExpanded ? "true" : "false")" @onclick="() => technicalExpanded = !technicalExpanded">Technical details</button>
+        @if (technicalExpanded)
+        {
+            <MudText Typo="Typo.caption">@Call.ServerName · @Call.RegisteredName</MudText>
+            <pre class="mcp-call-pre">@Call.Arguments</pre>
+            <pre class="mcp-call-pre">@Call.Result</pre>
+            <CopyButton Text="@($"{Call.Arguments}\n{Call.Result}")" Tooltip="Copy raw request and result" AriaLabel="Copy raw request and result" />
+        }
+    </div>
     }
-    else
-    {
-        <div class="mcp-call-summary">
-            <MudIcon Icon="@Icons.Material.Filled.Build" Size="Size.Small" Class="mcp-call-tool-icon" />
-            <MudText Typo="Typo.caption" Class="mud-text-secondary font-italic mcp-call-summary-text">
-                @ToolDisplayName
-            </MudText>
-            <MudTooltip Text="@Call.Status.ToString()">
-                <MudIcon Icon="@StatusIcon" Color="@StatusColor" Size="Size.Small" Class="@StatusIconClass" />
-            </MudTooltip>
-        </div>
-    }
-</MudXChatBubble>
+</div>
 
 @code {
-    [Parameter, EditorRequired]
-    public ToolInvocationViewState Call { get; set; } = null!;
-
-    private bool isExpanded;
-    private string ToolDisplayName =>
-        string.Equals(Call.ServerName, "unknown", StringComparison.OrdinalIgnoreCase)
-            ? Call.OriginalName.Replace('_', ' ')
-            : $"{Call.ServerName}.{Call.OriginalName}";
+    [Parameter, EditorRequired] public ToolInvocationViewState Call { get; set; } = null!;
+    private ToolCallPresentation Presentation { get; set; } = null!;
+    private ToolInvocationViewState? renderedCall;
+    private bool expanded;
+    private bool technicalExpanded;
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(renderedCall, Call))
+            return;
+        renderedCall = Call;
+        Presentation = ToolCallPresentation.From(Call);
+    }
 
     private string StatusIcon => Call.Status switch
     {
@@ -71,6 +87,4 @@
         Call.Status == ToolInvocationStatus.Running
             ? "mcp-call-status-icon mcp-call-status-running"
             : "mcp-call-status-icon";
-
-    private void Toggle() => isExpanded = !isExpanded;
 }

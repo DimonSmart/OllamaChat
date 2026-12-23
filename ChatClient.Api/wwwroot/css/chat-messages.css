@@ -170,12 +170,14 @@
     margin: 0;
 }
 
-.tool-call-list > .mcp-call.collapsed {
+.tool-call-list > .mcp-call.collapsed,
+.tool-call-list > .mcp-delegation-group:not([open]) {
     flex: 0 1 auto;
     width: fit-content;
 }
 
-.tool-call-list > .mcp-call.expanded {
+.tool-call-list > .mcp-call.expanded,
+.tool-call-list > .mcp-delegation-group[open] {
     flex: 1 0 100%;
     width: 100%;
 }
@@ -185,11 +187,12 @@
 }
 
 .mcp-call-summary {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: var(--app-space-xs);
     min-width: 0;
     max-width: 100%;
+    padding: 0.3rem 0.5rem;
 }
 
 .mcp-call-summary-text {
@@ -245,3 +248,28 @@
 
 /* MudX owns the bubble root; an isolated rule cannot reach it. */
 .mudx-chat-bubble.rag-retrieval { padding: .15rem .35rem; min-height: 0; }
+
+/* Native disclosure controls keep diagnostics accessible without exposing raw
+   transport data in the conversation. These classes belong to ToolCallDisplay. */
+.mcp-call {
+    background: var(--mud-palette-background-gray, var(--mud-palette-background));
+    border-radius: 4px;
+    font-style: normal;
+}
+.mcp-call-details { padding: 0 0.5rem 0.5rem; cursor: default; }
+.mcp-call-summary, .mcp-call-technical, .mcp-delegation-group > summary {
+    cursor: pointer;
+}
+.mcp-call-technical { margin-top: 0.5rem; }
+.mcp-delegation-group > summary { padding: 0.3rem 0.5rem; }
+.mcp-delegation-group > .mcp-call { margin: 0 0.5rem; }
+
+button.mcp-call-summary, button.mcp-call-technical {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+button.mcp-call-summary { width: 100%; }
+button.mcp-call-technical { text-decoration: underline; }

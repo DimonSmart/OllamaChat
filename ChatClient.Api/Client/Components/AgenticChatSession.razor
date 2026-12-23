@@ -163,9 +163,28 @@
                     if (visibleToolInvocations.Count > 0)
                     {
                         <div class="tool-call-list">
-                            @foreach (var call in visibleToolInvocations)
+                            @for (var index = 0; index < visibleToolInvocations.Count;)
                             {
-                                <ToolCallDisplay Call="@call" />
+                                var call = visibleToolInvocations[index];
+                                if (ToolCallPresentation.IsChatManagement(call))
+                                {
+                                    var group = visibleToolInvocations.Skip(index)
+                                        .TakeWhile(item => ToolCallPresentation.IsChatManagement(item)).ToArray();
+                                    if (group.Length > 1)
+                                    {
+                                        <details class="mcp-call mcp-delegation-group" @key="group[0].CallId">
+                                            <summary>Chat delegation · @group.Length actions · @(group.Count(item => item.Status == ToolInvocationStatus.Succeeded)) completed</summary>
+                                            @foreach (var action in group)
+                                            {
+                                                <ToolCallDisplay @key="action.CallId" Call="@action" />
+                                            }
+                                        </details>
+                                        index += group.Length;
+                                        continue;
+                                    }
+                                }
+                                <ToolCallDisplay @key="call.CallId" Call="@call" />
+                                index++;
                             }
                         </div>
                     }
