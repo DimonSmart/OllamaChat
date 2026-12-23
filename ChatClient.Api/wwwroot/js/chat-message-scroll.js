@@ -3,18 +3,33 @@
     class ChatMessageScroll extends HTMLElement {
         connectedCallback() {
             this.followTail = true;
-            this.lastScrollTop = this.scrollTop;
+            this.userScrollUntil = 0;
+            this.markUserScroll = () => {
+                this.userScrollUntil = performance.now() + 500;
+            };
             this.onScroll = () => {
-                const top = this.scrollTop;
-                const atEnd = this.scrollHeight - this.clientHeight - top <= 24;
-                // Content can grow between a programmatic scroll and its queued
-                // scroll event. Do not interpret that unchanged position as
-                // the user scrolling up. Only an actual upward movement pauses.
+                const atEnd = this.scrollHeight - this.clientHeight - this.scrollTop <= 24;
                 if (atEnd) this.followTail = true;
-                else if (top < this.lastScrollTop - 1) this.followTail = false;
-                this.lastScrollTop = top;
+                // Layout changes and queued events from our own scrolling must
+                // not turn following off. Only an intentional user scroll can.
+                else if (performance.now() <= this.userScrollUntil) this.followTail = false;
+            };
+            this.onScrollKey = event => {
+                if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key))
+                    this.markUserScroll();
+            };
+            this.onScrollbarDrag = event => {
+                const bounds = this.getBoundingClientRect();
+                const scrollbarWidth = this.offsetWidth - this.clientWidth;
+                if (event.buttons && scrollbarWidth > 0 && event.clientX >= bounds.right - scrollbarWidth - 2)
+                    this.markUserScroll();
             };
             this.addEventListener('scroll', this.onScroll, { passive: true });
+            this.addEventListener('wheel', this.markUserScroll, { passive: true });
+            this.addEventListener('touchmove', this.markUserScroll, { passive: true });
+            this.addEventListener('keydown', this.onScrollKey);
+            this.addEventListener('pointerdown', this.onScrollbarDrag);
+            this.addEventListener('pointermove', this.onScrollbarDrag);
 
             this.resizeObserver = new ResizeObserver(() => this.follow());
             this.resizeObserver.observe(this);
@@ -36,20 +51,24 @@
         }
 
         follow() {
-            if (this.followTail && this.isConnected) {
+            if (this.followTail && this.isConnected)
                 this.scrollTop = this.scrollHeight;
-                this.lastScrollTop = this.scrollTop;
-            }
         }
 
         resume() {
             if (!this.isConnected) return;
+            this.userScrollUntil = 0;
             this.followTail = true;
             this.follow();
         }
 
         disconnectedCallback() {
             this.removeEventListener('scroll', this.onScroll);
+            this.removeEventListener('wheel', this.markUserScroll);
+            this.removeEventListener('touchmove', this.markUserScroll);
+            this.removeEventListener('keydown', this.onScrollKey);
+            this.removeEventListener('pointerdown', this.onScrollbarDrag);
+            this.removeEventListener('pointermove', this.onScrollbarDrag);
             this.resizeObserver?.disconnect();
             this.mutationObserver?.disconnect();
             this.content = null;
