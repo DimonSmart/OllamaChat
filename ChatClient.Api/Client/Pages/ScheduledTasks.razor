@@ -148,7 +148,7 @@
     }
 </AppPage>
 
-<AppEditDialog @bind-Visible="showEditor" Options="editOptions" Title="@(creating ? "Create Task" : "Edit Task")" OnCancel="CancelEdit" OnSave="SaveAsync" SaveDisabled="@(busy || previewBusy || previewError is not null)">
+<AppEditDialog @bind-Visible="showEditor" Options="editOptions" Title="@(creating ? "Create Task" : "Edit Task")" OnCancel="CancelEdit" OnSave="SaveAsync" SaveDisabled="@(busy || previewBusy || previewError is not null || string.IsNullOrWhiteSpace(editing.Name))">
         <MudStack Spacing="2">
             @if (!string.IsNullOrEmpty(editorError))
             {

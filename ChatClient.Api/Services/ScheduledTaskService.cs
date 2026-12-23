@@ -288,7 +288,7 @@ public sealed class ScheduledTaskService(
         return Task.Run(async () =>
         {
             var now = clock.GetUtcNow();
-            var candidate = triggers.Build(definition, now);
+            var candidate = triggers.BuildPreview(definition, now);
             var existing = (await repository.GetAllAsync(cancellationToken))
                 .FirstOrDefault(x => x.Id == definition.Id);
             ITrigger trigger = candidate;

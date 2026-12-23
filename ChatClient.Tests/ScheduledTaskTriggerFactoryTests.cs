@@ -17,6 +17,18 @@ public class ScheduledTaskTriggerFactoryTests
     };
 
     [Fact]
+    public void PreviewScheduleBeforeTaskNameDoesNotWeakenSaveValidation()
+    {
+        var now = DateTimeOffset.Parse("2027-01-01T00:00:00Z");
+        var task = Task(new ScheduleDefinition { Type = ScheduleType.Interval, IntervalValue = 15 });
+        task.Name = "";
+        Assert.Equal(now.AddMinutes(15), Factory.BuildPreview(task, now).GetFireTimeAfter(now));
+        Assert.Throws<ArgumentException>(() => Factory.Build(task, now));
+        task.Schedule.IntervalValue = 0;
+        Assert.Throws<ArgumentException>(() => Factory.BuildPreview(task, now));
+    }
+
+    [Fact]
     public void Interval_StartsAfterFullInterval_AndSkipsMisfires()
     {
         var now = DateTimeOffset.Parse("2027-01-01T00:00:00Z");

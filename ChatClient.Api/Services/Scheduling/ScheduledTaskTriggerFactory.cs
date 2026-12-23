@@ -88,11 +88,18 @@ public sealed class ScheduledTaskTriggerFactory
         return text;
     }
 
-    public ITrigger Build(ScheduledTaskDefinition definition, DateTimeOffset now)
+    public ITrigger Build(ScheduledTaskDefinition definition, DateTimeOffset now) =>
+        BuildCore(definition, now, requireName: true);
+
+    // A schedule can be previewed even before the user has named the task.
+    public ITrigger BuildPreview(ScheduledTaskDefinition definition, DateTimeOffset now) =>
+        BuildCore(definition, now, requireName: false);
+
+    private ITrigger BuildCore(ScheduledTaskDefinition definition, DateTimeOffset now, bool requireName)
     {
         if (definition.Id == Guid.Empty)
             throw new ArgumentException("Scheduled task ID must not be empty.");
-        if (string.IsNullOrWhiteSpace(definition.Name))
+        if (requireName && string.IsNullOrWhiteSpace(definition.Name))
             throw new ArgumentException("Name is required.");
         var zone = ResolveTimeZone(definition.TimeZoneId);
         var s = definition.Schedule ?? throw new ArgumentException("Schedule is required.");
