@@ -171,7 +171,7 @@ public sealed class DemoAgentCatalogTests
             NullLogger<McpServerConfigSeeder>.Instance);
         await seeder.SeedAsync();
         Assert.Empty(external);
-        Assert.Equal(7, BuiltInMcpServerCatalog.Definitions.Count);
+        Assert.Equal(8, BuiltInMcpServerCatalog.Definitions.Count);
         var user = new McpServerConfig { Id = Guid.NewGuid(), Name = "My own MCP", Command = "my-own-mcp" };
         external.Add(user);
         await seeder.SeedAsync();

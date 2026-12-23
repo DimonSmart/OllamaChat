@@ -9,6 +9,7 @@ public static class BuiltInMcpServerCatalog
         BuiltInUserProfileMcpServerTools.Descriptor,
         BuiltInWorkflowStateMcpServerTools.Descriptor,
         BuiltInChatManagementMcpServerTools.Descriptor,
+        BuiltInChatContextMcpServerTools.Descriptor,
         BuiltInUserInteractionMcpServerTools.Descriptor
     ];
 

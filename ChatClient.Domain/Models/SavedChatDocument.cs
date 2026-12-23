@@ -15,6 +15,8 @@ public sealed class SavedChatDocument
     [JsonPropertyName("launch")] public SavedChatLaunchSnapshot Launch { get; set; } = new();
     [JsonPropertyName("messages")] public List<AppChatMessage> Messages { get; set; } = [];
     [JsonPropertyName("nativeSession")] public SavedChatNativeSession? NativeSession { get; set; }
+    [JsonPropertyName("contextInputRevision")] public long ContextInputRevision { get; set; }
+    [JsonPropertyName("contextMarks")] public List<ChatContextMark> ContextMarks { get; set; } = [];
     [JsonIgnore] public string? StorageRoot { get; set; }
 }
 

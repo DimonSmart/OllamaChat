@@ -1,0 +1,91 @@
+using ChatClient.Application.Services.AgentRuntime;
+using ChatClient.Domain.Models;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
+
+namespace ChatClient.Api.Client.Services.Agentic;
+
+public sealed partial class UnifiedAgentRuntimeChatSessionService
+{
+    private readonly ChatContextMarks _contextMarks = new();
+
+    public IReadOnlyList<ChatContextMarkInfo> ListContextMarks()
+    {
+        lock (_lifecycleLock) return _contextMarks.List();
+    }
+
+    public ChatContextOperation RequestContextOperation(ChatContextOperationKind kind, string name)
+    {
+        lock (_lifecycleLock)
+        {
+            if (_parameters?.RuntimeReference?.Kind != AgentDefinitionKind.SavedAgent ||
+                _directAgent is null || _directSession is null || _activeSteeringRunId is null ||
+                !IsAnswering || _resetting || RequiresReset || PendingToolApproval is not null || _pendingSteering.Count != 0)
+                throw new InvalidOperationException("A running direct chat with no pending approval is required.");
+            return _contextMarks.Request(kind, name);
+        }
+    }
+
+    // Only the owning turn invokes this after the streaming enumerator and Steering admission close.
+    private async Task FinalizeContextOperationAsync(long generation)
+    {
+        ChatContextOperation? operation;
+        lock (_lifecycleLock) operation = _contextMarks.Pending;
+        if (operation is null) return;
+        string message;
+        try
+        {
+            var agent = _directAgent ?? throw new InvalidOperationException("No direct agent.");
+            var session = _directSession ?? throw new InvalidOperationException("No stable session.");
+            var token = _cancellationTokenSource?.Token ?? CancellationToken.None;
+            token.ThrowIfCancellationRequested();
+            lock (_lifecycleLock)
+            {
+                if (_resetting || RequiresReset || PendingToolApproval is not null ||
+                    !_contextMarks.CanCommit(operation))
+                    throw new InvalidOperationException("Context operation is no longer safe.");
+            }
+            EnsureNoIncompleteBackgroundTasks(agent, session, "marked or rewound");
+
+            if (operation.Kind == ChatContextOperationKind.Mark)
+            {
+                var snapshot = await agent.SerializeSessionAsync(session, cancellationToken: token);
+                lock (_lifecycleLock)
+                {
+                    if (_resetting || generation != _generation || token.IsCancellationRequested)
+                        throw new InvalidOperationException("Context operation was canceled.");
+                    _contextMarks.CommitMark(operation, snapshot);
+                }
+                message = $"Context mark saved: {operation.Name}";
+            }
+            else
+            {
+                ChatContextMark mark;
+                lock (_lifecycleLock) mark = _contextMarks.GetValidMark(operation.Name);
+                var restored = await agent.DeserializeSessionAsync(mark.Session, cancellationToken: token);
+                lock (_lifecycleLock)
+                {
+                    if (_resetting || generation != _generation || token.IsCancellationRequested ||
+                        !_contextMarks.CanCommit(operation))
+                        throw new InvalidOperationException("A newer instruction or cancellation protected the context.");
+                    _directSession = restored;
+                }
+                message = $"Context rewound to {operation.Name}. The transcript and external actions are preserved.";
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Context operation {Kind} {Name} could not be applied.", operation.Kind, operation.Name);
+            message = $"Context operation not applied: {operation.Name}. {ex.Message}";
+        }
+        finally
+        {
+            lock (_lifecycleLock) _contextMarks.ClearPending();
+        }
+        if (generation == Interlocked.Read(ref _generation) && !_resetting)
+        {
+            await AddMessageAsync(new AppChatMessage(message, DateTime.Now, AppChatRole.System, agentName: "Context"));
+            Notify(SessionStateChanged);
+        }
+    }
+}

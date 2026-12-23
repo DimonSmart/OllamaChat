@@ -15,7 +15,7 @@ using System.Text.Json;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
-public sealed class UnifiedAgentRuntimeChatSessionService(
+public sealed partial class UnifiedAgentRuntimeChatSessionService(
     IAgentRunner agentRunner,
     IAgentDefinitionCatalog definitionCatalog,
     IAgentRunContextFactory runContextFactory,
@@ -168,6 +168,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                     }
                 };
                 _pendingSteering.Add(id, message);
+                _contextMarks.ProtectInput();
             }
 
             try
@@ -196,7 +197,9 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
             var accepted = SteeringSubmissionResult.Success(message.Steering!.SteeringId);
             lock (_lifecycleLock)
+            {
                 _steeringSubmissionResults[submissionId] = accepted;
+            }
             await AddMessageAsync(message);
             Notify(SessionStateChanged);
             return accepted;
@@ -573,6 +576,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
             _activeSteeringRunId = null;
             _pendingSteering.Clear();
             _steeringSubmissionResults.Clear();
+            _contextMarks.Restore(0, null);
             _directRuntimeDefinition = null;
             _directAgent = null;
             _directSession = null;
@@ -676,6 +680,12 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         CancellationToken cancellationToken = default) =>
         RunAsync(text, [], includeUserMessage: true, sourceChatId, sourceChatTitle, cancellationToken);
 
+    internal string? SavedStorageRoot => _savedChat?.StorageRoot;
+    internal bool IsDirectSavedAgent => _parameters?.RuntimeReference?.Kind == AgentDefinitionKind.SavedAgent;
+
+    internal Task SendFromTimerAsync(Guid timerId, string text, CancellationToken cancellationToken = default) =>
+        RunAsync(text, [], includeUserMessage: true, null, null, cancellationToken, timerId);
+
     public Task RunOnStartAsync(CancellationToken cancellationToken = default) =>
         RunAsync(null, [], includeUserMessage: false, null, null, cancellationToken);
 
@@ -685,7 +695,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         bool includeUserMessage,
         Guid? sourceChatId,
         string? sourceChatTitle,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? timerId = null)
     {
         if (_parameters is null)
         {
@@ -746,13 +757,15 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
 
             if (includeUserMessage)
             {
+                if (timerId is null)
+                    lock (_lifecycleLock) _contextMarks.ProtectInput();
                 var userMessage = new AppChatMessage(
                     text!,
                     DateTime.Now,
                     AppChatRole.User,
                     files: files,
-                    agentId: sourceChatId is Guid originId ? $"chat:{originId:D}" : null,
-                    agentName: sourceChatId is null ? null :
+                    agentId: timerId is Guid scheduledId ? $"timer:{scheduledId:D}" : sourceChatId is Guid originId ? $"chat:{originId:D}" : null,
+                    agentName: timerId is not null ? "Scheduler" : sourceChatId is null ? null :
                         (string.IsNullOrWhiteSpace(sourceChatTitle) ? "Another chat" : sourceChatTitle.Trim()));
                 await AddMessageAsync(userMessage);
             }
@@ -1153,6 +1166,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
         _sandboxSession = prepared.Sandbox;
         _savedChat = new SavedChatHandle(prepared.Chat.Id, prepared.Chat.StorageRoot!);
         _savedChatPersistenceSuppressed = false;
+        _contextMarks.Restore(prepared.Chat.ContextInputRevision, prepared.Chat.ContextMarks);
         prepared.TransferOwnership();
 
         lock (_messagesGate)
@@ -1467,6 +1481,7 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                     ? "Canceled" : RequiresReset ? "Failed" : "RunCompleted");
             if (generation == Interlocked.Read(ref _generation))
             {
+                await FinalizeContextOperationAsync(generation);
                 await CheckpointCurrentAsync();
                 lock (_lifecycleLock)
                 {
@@ -1964,6 +1979,8 @@ public sealed class UnifiedAgentRuntimeChatSessionService(
                 },
                 Messages = GetMessageSnapshot().Where(static message => !message.IsStreaming).Select(static message => new AppChatMessage(message)).ToList(),
                 NativeSession = nativeSession,
+                ContextInputRevision = _contextMarks.Revision,
+                ContextMarks = _contextMarks.Snapshot(),
                 StorageRoot = handle?.StorageRoot ?? existing?.StorageRoot
             };
             var checkpointed = handle is null
