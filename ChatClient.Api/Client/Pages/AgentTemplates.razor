@@ -7,6 +7,7 @@
 @using ChatClient.Api.Services
 @using ChatClient.Api.Services.Seed
 @using ChatClient.Api.Client.Components
+@inject NavigationManager Navigation
 @inject IAgentTemplateService AgentService
 @inject AgentTemplateSeeder AgentTemplateSeeder
 @inject ISnackbar Snackbar
@@ -23,14 +24,12 @@
 <AppPage Title="Agent Templates">
     <AppCrudToolbar AddText="Add Agent Template" OnAdd="AddNewAgent" AddDisabled="restoringBuiltInAgents" SearchText="@searchString" SearchTextChanged="OnSearch" SearchPlaceholder="Search agent templates...">
         <Actions>
-            <MudButton Variant="Variant.Outlined"
-                       Color="Color.Default"
-                       StartIcon="@Icons.Material.Filled.Restore"
-                       OnClick="ConfirmRestoreBuiltInAgents"
-                       Disabled="@(loading || restoringBuiltInAgents)"
-                       Size="Size.Small">
-                Restore Built-ins
-            </MudButton>
+            <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true"
+                     AriaLabel="Agent template actions" Disabled="@(loading || restoringBuiltInAgents)">
+                <MudMenuItem Icon="@Icons.Material.Filled.Restore" OnClick="ConfirmRestoreBuiltInAgents">
+                    Restore Built-ins
+                </MudMenuItem>
+            </MudMenu>
         </Actions>
     </AppCrudToolbar>
 
@@ -50,22 +49,28 @@
                 <ItemContent Context="row">
                     @{ var agent = row.Item!; }
                     <div class="agent-template-row">
+                        <MudTooltip Text="Start chat with this agent">
+                            <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Primary" Size="Size.Small"
+                                           aria-label="@($"Start chat with {agent.AgentName}")"
+                                           OnClick="@(() => Navigation.NavigateTo($"/chat?agent={agent.Id:D}"))" />
+                        </MudTooltip>
                         <div class="agent-template-description">
                             <MudText Typo="Typo.body2" title="@agent.AgentName">@row.Label</MudText>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@agent.Summary</MudText>
-                            @if (!string.IsNullOrWhiteSpace(agent.Content))
+                            @if (!string.IsNullOrWhiteSpace(agent.Summary))
                             {
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary mud-text-truncate" title="@agent.Content">
-                                    @(agent.Content.Length <= 50 ? agent.Content : agent.Content[..50] + "...")
-                                </MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@agent.Summary</MudText>
                             }
-                        </div>
-                        <div class="agent-template-metadata">
-                            <MudText Typo="Typo.caption" title="Short Name">@(string.IsNullOrEmpty(agent.ShortName) ? "Default" : agent.ShortName)</MudText>
-                            <MudText Typo="Typo.caption" title="@($"Created: {agent.CreatedAt:g}; Updated: {agent.UpdatedAt:g}")">@agent.UpdatedAt.ToString("g")</MudText>
-                            <MudText Typo="Typo.caption" title="Model">@(string.IsNullOrEmpty(GetModelDisplay(agent)) ? "Default" : GetModelDisplay(agent))</MudText>
-                            <MudText Typo="Typo.caption" title="@GetToolingTooltip(agent)">@GetToolingDisplayText(agent)</MudText>
-                            <MudText Typo="Typo.caption" title="Knowledge Stores">@agent.KnowledgeStoreIds.Count stores</MudText>
+                            <div class="agent-template-metadata">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary" title="Model">@(string.IsNullOrEmpty(GetModelDisplay(agent)) ? "Default model" : GetModelDisplay(agent))</MudText>
+                                @if (HasConfiguredMcpBindings(agent))
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary" title="@GetToolingTooltip(agent)">@GetToolingDisplayText(agent)</MudText>
+                                }
+                                @if (agent.KnowledgeStoreIds.Count > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@(agent.KnowledgeStoreIds.Count == 1 ? "1 knowledge store" : $"{agent.KnowledgeStoreIds.Count} knowledge stores")</MudText>
+                                }
+                            </div>
                         </div>
                         <div class="app-table-actions agent-template-actions">
                             <MudTooltip Text="Edit template"><MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
@@ -126,7 +131,7 @@
                     </MudStack>
                 </MudExpansionPanel>
 
-                <MudExpansionPanel Text="Harness" KeepContentAlive="true">
+                <MudExpansionPanel Text="Harness" KeepContentAlive="true" @bind-Expanded="harnessExpanded">
                     <MudStack Spacing="2">
                         <MudGrid Spacing="2">
                             <MudItem xs="12" md="6"><MudSelect T="Guid?" @bind-Value="editingAgent.TodoProviderProfileId" Label="Todo provider" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense"><MudSelectItem T="Guid?" Value="@((Guid?)null)">None</MudSelectItem>@foreach (var profile in todoProviderProfiles) { <MudSelectItem T="Guid?" Value="@((Guid?)profile.Id)">@profile.Name</MudSelectItem> }</MudSelect></MudItem>
@@ -235,6 +240,53 @@
             .ToList();
     }
 
+    [SupplyParameterFromQuery(Name = "edit")] public string? EditAgentQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "skillsProfile")] public string? EditSkillsProfileQuery { get; set; }
+    private string? handledEditAgentQuery;
+    private bool harnessExpanded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.IsNullOrWhiteSpace(EditAgentQuery))
+        {
+            handledEditAgentQuery = null;
+            return;
+        }
+
+        // A contextual link from Plugins/Skills opens the existing editor. The
+        // query is consumed so closing the editor does not reopen it.
+        if (handledEditAgentQuery == EditAgentQuery || loading || loadError is not null)
+            return;
+        handledEditAgentQuery = EditAgentQuery;
+
+        var agent = Guid.TryParse(EditAgentQuery, out var id)
+            ? agents.FirstOrDefault(candidate => candidate.Id == id)
+            : null;
+        if (agent is not null)
+        {
+            await StartEditingAgent(agent);
+            if (!string.IsNullOrWhiteSpace(EditSkillsProfileQuery))
+            {
+                if (Guid.TryParse(EditSkillsProfileQuery, out var profileId) &&
+                    skillsProfiles.Any(profile => profile.Id == profileId))
+                {
+                    editingAgent.SkillsProviderProfileId = profileId;
+                    harnessExpanded = true;
+                }
+                else
+                    Snackbar.Add("That skills profile is no longer available.", Severity.Warning);
+            }
+        }
+        else
+            Snackbar.Add("That agent template is no longer available.", Severity.Warning);
+
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["edit"] = null,
+            ["skillsProfile"] = null
+        }), replace: true);
+    }
+
     private async Task LoadAgents()
     {
         try
@@ -271,6 +323,7 @@
 
     private void AddNewAgent()
     {
+        harnessExpanded = false;
         editingAgent = new AgentTemplateDefinition
         {
             Id = Guid.Empty,
@@ -317,6 +370,7 @@
 
     private async Task StartEditingAgent(AgentTemplateDefinition agent)
     {
+        harnessExpanded = false;
         editingAgent = new AgentTemplateDefinition
         {
             Id = agent.Id,
@@ -511,7 +565,7 @@
         var activeBindings = agent.McpServerBindings.Count(McpBindingEditorState.IsActive);
         if (activeBindings > 0)
         {
-            return activeBindings == 1 ? "1 MCP" : $"{activeBindings} MCP";
+            return activeBindings == 1 ? "1 MCP connection" : $"{activeBindings} MCP connections";
         }
 
         return "\u2212";

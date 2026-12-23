@@ -8,18 +8,17 @@
 @inject IWorkflowDefinitionCompiler WorkflowCompiler
 @inject WorkflowDefinitionSeeder WorkflowDefinitionSeeder
 @inject ISnackbar Snackbar
+@inject NavigationManager Navigation
 
 <AppPage Title="Workflow Definitions">
     <AppCrudToolbar AddText="Add Workflow" OnAdd="AddNewWorkflowAsync" AddDisabled="restoringBuiltInWorkflows" SearchText="@searchString" SearchTextChanged="OnSearch" SearchPlaceholder="Search workflows...">
         <Actions>
-            <MudButton Variant="Variant.Outlined"
-                       Color="Color.Default"
-                       StartIcon="@Icons.Material.Filled.Restore"
-                       OnClick="ConfirmRestoreBuiltInWorkflows"
-                       Disabled="@(loading || restoringBuiltInWorkflows)"
-                       Size="Size.Small">
-                Restore Built-ins
-            </MudButton>
+            <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true"
+                     AriaLabel="Workflow actions" Disabled="@(loading || restoringBuiltInWorkflows)">
+                <MudMenuItem Icon="@Icons.Material.Filled.Restore" OnClick="ConfirmRestoreBuiltInWorkflows">
+                    Restore Built-ins
+                </MudMenuItem>
+            </MudMenu>
         </Actions>
     </AppCrudToolbar>
 
@@ -44,37 +43,25 @@
                 <Columns>
                     <TemplateColumn Title="Name" isEditable="false">
                         <CellTemplate>
-                            <MudStack Spacing="1">
-                                <MudText Typo="Typo.body2">@context.Item.DisplayName</MudText>
-                                @if (!string.IsNullOrWhiteSpace(context.Item.Description))
-                                {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Item.Description</MudText>
-                                }
+                            <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="1">
+                                <MudTooltip Text="Prepare workflow">
+                                    <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Primary" Size="Size.Small"
+                                                   aria-label="@($"Prepare workflow {context.Item.DisplayName}")"
+                                                   OnClick="@(() => Navigation.NavigateTo($"/chat?workflow={context.Item.Id:D}"))" />
+                                </MudTooltip>
+                                <MudStack Spacing="0">
+                                    <MudText Typo="Typo.body2">@context.Item.DisplayName</MudText>
+                                    @if (!string.IsNullOrWhiteSpace(context.Item.Description))
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Item.Description</MudText>
+                                    }
+                                </MudStack>
                             </MudStack>
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="Workflow Id" isEditable="false">
-                        <CellTemplate>
-                            <MudText Typo="Typo.body2">@context.Item.WorkflowId</MudText>
                         </CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn Title="Kind" isEditable="false">
                         <CellTemplate>
-                            <MudChip T="string"
-                                     Size="Size.Small"
-                                     Color="Color.Default"
-                                     Variant="Variant.Outlined">
-                                @context.Item.Kind
-                            </MudChip>
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <PropertyColumn Property="x => x.UpdatedAt" Title="Updated" Format="g" />
-                    <PropertyColumn Property="x => x.CreatedAt" Title="Created" Format="g" />
-                    <TemplateColumn Title="Source" isEditable="false">
-                        <CellTemplate>
-                            <MudText Typo="Typo.body2" Class="mud-text-truncate">
-                                @GetSourcePreview(context.Item.SourceCode)
-                            </MudText>
+                            <MudText Typo="Typo.body2">@GetKindLabel(context.Item.Kind)</MudText>
                         </CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn>
@@ -465,21 +452,13 @@
         };
     }
 
-    private static string GetSourcePreview(string sourceCode)
+    private static string GetKindLabel(string kind) => kind switch
     {
-        if (string.IsNullOrWhiteSpace(sourceCode))
-        {
-            return string.Empty;
-        }
-
-        var firstLine = sourceCode
-            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-            .FirstOrDefault()?
-            .Trim();
-
-        return string.IsNullOrWhiteSpace(firstLine)
-            ? string.Empty
-            : firstLine;
-    }
+        WorkflowDefinitionKinds.GroupChat => "Group chat",
+        WorkflowDefinitionKinds.Concurrent => "Concurrent",
+        WorkflowDefinitionKinds.Sequential => "Sequential",
+        WorkflowDefinitionKinds.Handoff => "Handoff",
+        _ => kind
+    };
 
 }

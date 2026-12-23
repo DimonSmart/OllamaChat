@@ -318,6 +318,10 @@
 @code {
     private const string DefaultAgentName = "Default Assistant";
     [SupplyParameterFromQuery(Name = "open")] public Guid? RequestedChatId { get; set; }
+    [SupplyParameterFromQuery(Name = "agent")] public Guid? RequestedAgentId { get; set; }
+    [SupplyParameterFromQuery(Name = "workflow")] public Guid? RequestedWorkflowId { get; set; }
+    private bool preparingCatalogLaunch;
+
     private Guid? lastRequestedChatId;
     private Guid? openingChatId;
     private SavedChatDocument? previewChat;
@@ -398,7 +402,7 @@
         await LoadLaunchCatalogAsync();
     }
 
-    private async Task LoadLaunchCatalogAsync()
+    private async Task LoadLaunchCatalogAsync(AgentDefinitionReference? requested = null)
     {
         // The launch form is the only consumer of the complete catalog. In
         // particular, reopening a saved chat must not resolve every workflow.
@@ -411,7 +415,8 @@
         }
         if (SelectedSession is not null)
             return;
-        SetSelectedDefinition(GetDefaultDefinition());
+        SetSelectedDefinition(requested is null ? GetDefaultDefinition() : catalogItems.FirstOrDefault(item =>
+            AgentDefinitionReferenceComparer.Instance.Equals(item.Reference, requested)));
         await RefreshLaunchValidationAsync();
     }
 
@@ -425,7 +430,7 @@
             pendingParentChatId = null;
             return;
         }
-        await LoadLaunchCatalogAsync();
+        if (!preparingCatalogLaunch) await LoadLaunchCatalogAsync();
     }
 
     protected override async Task OnParametersSetCoreAsync()
@@ -437,6 +442,33 @@
             return;
         }
         if (RequestedChatId is null) lastRequestedChatId = null;
+        var requested = RequestedAgentId is Guid agentId
+            ? new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, agentId.ToString("D"))
+            : RequestedWorkflowId is Guid workflowId
+                ? new AgentDefinitionReference(AgentDefinitionKind.SavedWorkflow, workflowId.ToString("D"))
+                : null;
+        if (requested is not null && !preparingCatalogLaunch && !isStartingChat)
+        {
+            preparingCatalogLaunch = true;
+            try
+            {
+                ClearPreview();
+                pendingParentChatId = null;
+                parentModel = null;
+                launchDraft = new ChatDraft();
+                ChatSelection.Select(null);
+                AttachSelectedSession();
+                await LoadLaunchCatalogAsync(requested);
+                if (selectedDefinition is null)
+                    startError = "The selected agent or workflow is no longer available. Choose another definition.";
+            }
+            finally
+            {
+                preparingCatalogLaunch = false;
+                NavigationManager.NavigateTo("/chat", replace: true);
+            }
+            return;
+        }
         if (SameSelection(previousUiModelSelection, UiModelSelection))
             return;
 
