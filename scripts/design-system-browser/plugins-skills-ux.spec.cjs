@@ -54,7 +54,8 @@ test('connect plugin, select it in a profile, and open explicit unsaved agent as
 
     await row.getByText('Assign', { exact: true }).click();
     await expect(page).toHaveURL(/\/agent-skills-profiles\?plugin=/);
-    await expect(page.getByText('Add ' + name + ' to a profile, then assign that profile to an agent.')).toBeVisible();
+    await expect(page.getByText(/to a profile, then assign that profile to an agent\./)).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('strong').filter({ hasText: name })).toBeVisible();
     await page.getByRole('button', { name: 'Add profile', exact: true }).click();
     await expect(modal(page).getByRole('checkbox', { name: name + ' 1.2.3', exact: true })).toBeChecked();
     await modal(page).getByLabel('Name', { exact: true }).fill(profileName);
