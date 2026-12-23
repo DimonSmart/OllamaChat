@@ -297,3 +297,58 @@ button.mcp-call-technical { display: block; margin-bottom: 0.25rem; }
     .mudx-chat .chat-message-action { opacity:0; }
     .mudx-chat:hover .chat-message-action, .mudx-chat:focus-within .chat-message-action { opacity:1; }
 }
+
+
+/* Chat-only, quiet message presentation. Names and avatars remain in multi-agent conversations. */
+.chat-messages-container { padding-top:12px; }
+@container (max-width: 860px) {
+    .chat-messages-container { padding-top:44px; }
+}
+.chat-messages-content .chat-message { position:relative; padding-block:8px; }
+.chat-dialog--single .chat-message { grid-template-columns:minmax(0,1fr); column-gap:0; }
+.chat-dialog--single .chat-message > * { grid-column-start:1; }
+.chat-messages-content .chat-message-bubble {
+    border-radius:16px!important;
+    padding:8px 14px!important;
+    color:var(--mud-palette-text-primary);
+}
+.chat-messages-content .mudx-chat-start .chat-message-bubble {
+    background:color-mix(in srgb, var(--mud-palette-surface) 92%, var(--mud-palette-text-primary) 8%);
+}
+.chat-messages-content .mudx-chat-end .chat-message-bubble {
+    background:color-mix(in srgb, var(--mud-palette-surface) 72%, var(--mud-palette-primary) 28%);
+}
+.chat-messages-content .chat-message-bubble::before,
+.chat-messages-content .chat-message-bubble::after { display:none!important; }
+.chat-messages-content .chat-message-time { opacity:0; }
+.chat-message:hover .chat-message-time, .chat-message:focus-within .chat-message-time { opacity:.8; }
+@media (hover:hover) and (pointer:fine) {
+    .chat-dialog--single .chat-message:not(.chat-message-has-steering) > .mudx-chat-header {
+        position:absolute;
+        inset:0 auto auto 0;
+        transform:translateY(-50%);
+        min-height:0;
+        opacity:0;
+        border-radius:10px;
+        z-index:1;
+    }
+    .chat-dialog--single .mudx-chat-end.chat-message:not(.chat-message-has-steering) > .mudx-chat-header {
+        inset:0 0 auto auto;
+    }
+    .chat-dialog--single .chat-message:not(.chat-message-has-steering):hover > .mudx-chat-header,
+    .chat-dialog--single .chat-message:not(.chat-message-has-steering):focus-within > .mudx-chat-header {
+        opacity:1;
+        background:var(--mud-palette-surface);
+    }
+}
+@media (hover:none), (pointer:coarse) {
+    .chat-messages-content .chat-message-time { opacity:.8; }
+}
+/* MudX supplies directional alignment; keep each message on the full reading
+   column so short assistant replies never drift to the right. */
+.chat-dialog--single .chat-message { width:100%; align-self:stretch; }
+.chat-dialog--single .mudx-chat-start.chat-message > .chat-message-bubble,
+.chat-dialog--single .mudx-chat-start.chat-message > .mudx-chat-footer,
+.chat-dialog--single .mudx-chat-start.chat-message > .tool-call-list { grid-column:1; justify-self:start; }
+.chat-dialog--single .mudx-chat-end.chat-message > .chat-message-bubble,
+.chat-dialog--single .mudx-chat-end.chat-message > .mudx-chat-footer { grid-column:1; justify-self:end; }

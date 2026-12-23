@@ -39,7 +39,8 @@ window.chatNavigation = (() => {
             if (media.matches) {
                 mobileOpen = !mobileOpen;
                 render();
-                if (mobileOpen) panel.querySelector("button")?.focus();
+                if (mobileOpen) panel.querySelector(".open-chat-list button")?.focus();
+                else toggle.focus();
             } else {
                 desktopOpen = !desktopOpen;
                 render();

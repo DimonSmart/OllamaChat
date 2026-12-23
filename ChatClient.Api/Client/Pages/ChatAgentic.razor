@@ -21,10 +21,10 @@
 
 <PageTitle>Agentic Chat with AI Assistant</PageTitle>
 
-    <ChatNavigationWorkspace>
+    <ChatNavigationWorkspace Attention="@sidebarAttention">
         <Sidebar>
             <OpenChatList SelectedId="@(previewChat?.Id ?? openingChatId ?? SelectedSession?.Id)" OpeningId="openingChatId"
-                          Launching="@(isStartingChat || openingChatId is not null)" OnOpenChat="OpenRelatedChat"
+                          Launching="@(isStartingChat || openingChatId is not null)" AttentionChanged="@(attention => sidebarAttention = attention)" OnOpenChat="OpenRelatedChat"
                           OnSavedChatDeleted="OnSavedChatDeleted" OnNewChatRequested="BeginNewChat" />
         </Sidebar>
         <ChildContent>
@@ -277,10 +277,6 @@
     else if (SelectedSession is { } session)
     {
         var activeSession = session.Runtime.ActiveSession;
-        @if (HasPendingElicitation)
-        {
-            <MudButton Size="Size.Small" Color="Color.Primary" OnClick="ReviewElicitationAsync">Review user input</MudButton>
-        }
         <AgenticChatSession @key="session.Id" @ref="chatSessionView"
                             Title="@session.Title"
                             ParentChatId="session.ParentChatId"
@@ -298,6 +294,7 @@
                             HasHarnessTrace="@(ChatService.ActiveSession?.RuntimeReference.Kind == AgentDefinitionKind.SavedAgent)"
                             SessionState="ChatViewModelService.SessionState"
                             PendingToolApproval="ChatService.PendingToolApproval"
+                            HasPendingElicitation="HasPendingElicitation" OnReviewElicitation="ReviewElicitationAsync"
                             SteeringAvailability="ChatService.SteeringAvailability"
                             RequiresReset="ChatService.RequiresReset"
                             UserName="@userSettings.UserName"
@@ -316,6 +313,7 @@
     </ChatNavigationWorkspace>
 
 @code {
+    private ChatSidebarAttention sidebarAttention;
     private const string DefaultAgentName = "Default Assistant";
     [SupplyParameterFromQuery(Name = "open")] public Guid? RequestedChatId { get; set; }
     [SupplyParameterFromQuery(Name = "agent")] public Guid? RequestedAgentId { get; set; }

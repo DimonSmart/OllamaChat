@@ -2,14 +2,31 @@
 @inject IJSRuntime JS
 
 <div class="multi-chat-layout" @ref="_root">
-    <div class="chat-navigation-toolbar">
-        <MudTooltip Text="Toggle open chats">
-            <MudIconButton Icon="@Icons.Material.Filled.Menu" Size="Size.Small" Class="chat-navigation-toggle"
-                           aria-label="Toggle open chats" aria-controls="chat-navigation-panel" aria-expanded="true" />
+    <div class="chat-navigation-control">
+        <MudTooltip Text="Toggle complete sidebar">
+            <MudIconButton Icon="@Icons.Material.Filled.ViewSidebar" Size="Size.Small" Class="chat-navigation-toggle"
+                           aria-label="Toggle open chats" aria-controls="chat-navigation-panel" aria-expanded="true"
+                           aria-describedby="chat-navigation-attention" />
         </MudTooltip>
+        <span id="chat-navigation-attention" class="chat-navigation-attention @Attention.CssClass"
+              role="status" title="@Attention.Description" aria-label="@Attention.Description"
+              hidden="@(Attention.Total == 0)">@Attention.Total</span>
     </div>
     <div class="chat-navigation-panel" id="chat-navigation-panel">
-        @Sidebar
+        <div class="chat-sidebar-heading">
+            <span class="chat-sidebar-brand">OllamaChat</span>
+            @if (Layout is not null)
+            {
+                <MudTooltip Text="Toggle light and dark theme">
+                    <MudIconButton Icon="@Layout.DarkLightModeButtonIcon" Size="Size.Small"
+                                   OnClick="ToggleTheme" aria-label="Toggle light and dark theme" />
+                </MudTooltip>
+            }
+        </div>
+        <div class="chat-sidebar-body">
+            <NavMenu Section="ActivitySection.Chats" />
+            @Sidebar
+        </div>
     </div>
     <div class="chat-navigation-resizer" role="separator" aria-label="Resize open chats" aria-orientation="vertical"
          aria-valuemin="180" aria-valuemax="480" aria-valuenow="260" tabindex="0"></div>
@@ -20,6 +37,10 @@
 </div>
 
 @code {
+    [CascadingParameter] public MainLayout? Layout { get; set; }
+    [Parameter] public ChatSidebarAttention Attention { get; set; }
+    private void ToggleTheme() => Layout?.SetDarkMode(!Layout.IsDarkMode);
+
     [Parameter] public RenderFragment? Sidebar { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     private ElementReference _root;

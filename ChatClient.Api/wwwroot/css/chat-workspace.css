@@ -1,27 +1,72 @@
 /* Shared workspace geometry crosses MudBlazor component boundaries. */
+/* A chat-specific sidebar, including application navigation, owns its header. */
 .multi-chat-layout {
     display: grid;
     --chat-sidebar-width: 260px;
-    grid-template-columns: minmax(0, var(--chat-sidebar-width)) 6px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    --chat-sidebar-total: calc(var(--chat-sidebar-width) + 48px);
+    grid-template-columns: minmax(0, var(--chat-sidebar-total)) 6px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     position: relative;
     flex: 1 1 0;
     min-height: 0;
     min-width: 0;
     gap: 0;
 }
-.chat-navigation-toolbar { grid-column: 1 / -1; grid-row: 1; }
+.chat-navigation-control {
+    position: absolute;
+    top: 3px;
+    left: calc(var(--chat-sidebar-total) - 39px);
+    z-index: 15;
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+}
+.chat-navigation-toggle.mud-icon-button { width: 34px; height: 34px; }
+.chat-navigation-attention {
+    display: none;
+    position: absolute;
+    inset: 0 -3px auto auto;
+    min-width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    padding-inline: 3px;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: var(--mud-palette-primary-text);
+    background: var(--mud-palette-primary);
+    pointer-events: none;
+}
+.chat-navigation-attention.chat-attention-error { background:var(--mud-palette-error); color:var(--mud-palette-error-text); }
+.chat-navigation-attention.chat-attention-warning { background:var(--mud-palette-warning); color:var(--mud-palette-warning-text); }
+.multi-chat-layout[data-desktop-open="false"] .chat-navigation-attention:not([hidden]) { display:flex; }
 .chat-navigation-panel {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 1;
     display: flex;
+    flex-direction: column;
     min-height: 0;
     min-width: 0;
+    background: var(--mud-palette-surface);
 }
-.chat-navigation-panel > .open-chat-list { flex: 1 1 0; border-right: 0; }
+.chat-sidebar-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    flex: 0 0 40px;
+    padding: 0 42px 0 12px;
+    border-bottom: 1px solid var(--mud-palette-divider);
+    min-width: 0;
+}
+.chat-sidebar-brand { font-size: .95rem; font-weight: 600; white-space: nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chat-sidebar-body { display:flex; flex:1 1 0; min-height:0; min-width:0; }
+.chat-sidebar-body > .activity-bar { position:static; height:auto; min-height:0; flex:0 0 48px; }
+.chat-sidebar-body > .open-chat-list { flex:1 1 0; border-right:0; }
 .chat-navigation-resizer {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 1;
     cursor: col-resize;
     touch-action: none;
     border-left: 1px solid var(--mud-palette-divider);
@@ -34,10 +79,11 @@
 .multi-chat-layout[data-desktop-open="false"] { grid-template-columns: 0 0 minmax(0, 1fr); }
 .multi-chat-layout[data-desktop-open="false"] > .chat-navigation-panel,
 .multi-chat-layout[data-desktop-open="false"] > .chat-navigation-resizer { display: none; }
+.multi-chat-layout[data-desktop-open="false"] > .chat-navigation-control { left: 6px; background:var(--mud-palette-background); border-radius:50%; }
 
 .multi-chat-content {
     grid-column: 3;
-    grid-row: 2;
+    grid-row: 1;
     display: flex;
     min-width: 0;
     min-height: 0;
@@ -92,33 +138,64 @@
     overscroll-behavior: contain;
 }
 
+/* Compact empty composer; a wrapped or multiline draft grows upward in normal flow. */
 .chat-composer {
-    padding: 0.35rem 0.5rem;
+    padding: 6px 8px;
     border: 1px solid var(--mud-palette-lines-default);
     border-radius: 1.5rem;
     background: var(--mud-palette-surface);
     min-width: 0;
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    box-sizing:border-box;
 }
-
-.chat-composer .mud-input-control {
-    margin: 0;
-    min-width: 0;
+.chat-composer-main {
+    display:grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "leading editor trailing";
+    align-items:end;
+    column-gap:6px;
+    min-width:0;
 }
-
-.chat-composer textarea {
-    max-block-size: min(12rem, 35cqh);
-    overflow-y: auto;
+.chat-composer[data-expanded="true"] .chat-composer-main {
+    grid-template-areas: "editor editor editor" "leading . trailing";
+    row-gap:2px;
 }
-
-.chat-composer-actions {
-    flex-wrap: wrap;
-    min-width: 0;
+.chat-composer-leading { grid-area:leading; display:flex; align-items:center; min-width:0; }
+.chat-composer-trailing { grid-area:trailing; display:flex; align-items:center; gap:4px; justify-content:flex-end; min-width:0; }
+.chat-composer-main .mud-icon-button:not(.voice-input-button) { width:34px; height:34px; flex:none; }
+.chat-composer-textarea {
+    grid-area: editor;
+    width:100%;
+    min-width:0;
+    min-height:34px;
+    max-block-size:min(12rem, 35cqh);
+    overflow-y:auto;
+    resize:none;
+    border:0;
+    outline:none;
+    background:transparent;
+    font:inherit;
+    line-height:22px;
+    padding:6px 5px;
+    color:var(--mud-palette-text-primary);
+    box-sizing:border-box;
 }
-
-.chat-composer-actions > * {
-    min-width: 0;
-    max-width: 100%;
+.chat-composer-textarea::placeholder { color:var(--mud-palette-text-secondary); }
+.chat-composer:focus-within { border-color:var(--mud-palette-primary); }
+.chat-composer-textarea:disabled { opacity:.6; }
+.chat-composer .chat-send-button.mud-icon-button {
+    background:var(--mud-palette-primary);
+    color:var(--mud-palette-primary-text)!important;
 }
+.chat-composer .chat-send-button.mud-icon-button:disabled {
+    background:var(--mud-palette-action-disabled-background);
+    color:var(--mud-palette-action-disabled)!important;
+}
+.chat-composer .chat-stop-button.mud-icon-button { background:var(--mud-palette-error); color:var(--mud-palette-error-text)!important; }
+.chat-composer-actions { display:flex; align-items:center; gap:4px; flex-wrap:wrap; min-width:0; }
+.chat-composer-actions > * { min-width:0; max-width:100%; }
 
 .chat-composer-attachment {
     min-width: 0;
@@ -133,16 +210,23 @@
 @media (max-width: 959px) {
     .multi-chat-layout, .multi-chat-layout[data-desktop-open="false"] {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-rows: minmax(0,1fr);
     }
     .multi-chat-content { grid-column: 1; }
     .multi-chat-layout > .chat-navigation-resizer { display: none; }
     .multi-chat-layout > .chat-navigation-panel { display: none; }
+    .multi-chat-layout > .chat-navigation-control { left:6px; background:var(--mud-palette-background); border-radius:50%; }
+    .multi-chat-layout[data-mobile-open="true"] > .chat-navigation-control {
+        left:calc(min(var(--chat-sidebar-total), calc(100vw - 24px)) - 39px);
+        background:transparent;
+    }
+    .multi-chat-layout[data-mobile-open="false"] .chat-navigation-attention:not([hidden]) { display:flex; }
+    .multi-chat-layout[data-mobile-open="true"] .chat-navigation-attention { display:none!important; }
     .multi-chat-layout[data-mobile-open="true"] > .chat-navigation-panel {
         display: flex;
         position: absolute;
         inset: 0 auto 0 0;
-        width: min(var(--chat-sidebar-width), calc(100% - 24px));
+        width: min(var(--chat-sidebar-total), calc(100vw - 24px));
         z-index: 12;
         background: var(--mud-palette-surface);
         box-shadow: var(--mud-elevation-8);
@@ -156,6 +240,13 @@
         background: rgba(0,0,0,.32);
     }
 }
+/* Keep the small floating reopen control clear of launch/restore content. */
+.multi-chat-layout[data-desktop-open="false"] .chat-container--launch,
+.multi-chat-layout[data-desktop-open="false"] .saved-chat-preview { padding-top:40px; }
+@media (max-width:959px) {
+    .multi-chat-layout[data-mobile-open="false"] .chat-container--launch,
+    .multi-chat-layout[data-mobile-open="false"] .saved-chat-preview { padding-top:40px; }
+}
 
 /* OpenChatList owns this portaled MudMenu list; isolated CSS cannot reach it. */
 .open-chat-context-menu .mud-menu-item { white-space: nowrap; }
@@ -166,3 +257,7 @@
 
 .saved-chat-preview { display:flex; flex-direction:column; flex:1 1 0; min-height:0; min-width:0; gap: .5rem; }
 .saved-chat-restore-transcript { flex:1 1 0; width:min(100%,48rem); margin-inline:auto; overflow-y:auto; overflow-wrap:anywhere; }
+/* MudIconButton also puts a palette class on its SVG. Filled action buttons
+   need the foreground color of the button, rather than its background accent. */
+.chat-composer .chat-send-button .mud-icon-root,
+.chat-composer .chat-stop-button .mud-icon-root { color:inherit!important; }

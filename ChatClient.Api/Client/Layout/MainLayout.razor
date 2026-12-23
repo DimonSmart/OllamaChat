@@ -26,6 +26,8 @@
 <CascadingValue Value="@modelSelectionContext" Name="UiModelSelectionContext">
 <CascadingValue Value="@pickerModel" Name="UiModelSelection">
 <MudLayout>
+    @if (!IsOnChatPage())
+    {
     <MudAppBar Elevation="1" Dense="true" Class="application-toolbar">
         @if (ApplicationNavigation.HasLocalNavigation(CurrentSection))
         {
@@ -50,10 +52,14 @@
         <MudSpacer />
         <MudTooltip Text="Toggle light and dark theme"><MudIconButton Icon="@(DarkLightModeButtonIcon)" Color="Color.Inherit" OnClick="@DarkModeToggle" Size="Size.Small" aria-label="Toggle light and dark theme" /></MudTooltip>
     </MudAppBar>
+    }
 
-    <MudMainContent Class="@(IsOnChatPage() ? "pt-13 app-main-content app-main-content--chat" : "pt-13 app-main-content")">
+    <MudMainContent Class="@(IsOnChatPage() ? "app-main-content app-main-content--chat" : "pt-13 app-main-content")">
         <div class="application-shell">
-            <NavMenu Section="CurrentSection" />
+            @if (!IsOnChatPage())
+            {
+                <NavMenu Section="CurrentSection" />
+            }
             @if (ApplicationNavigation.HasLocalNavigation(CurrentSection))
             {
                 <button type="button" class="@(_localOpen ? "local-navigation-scrim is-open" : "local-navigation-scrim")" aria-label="Close section navigation" @onclick="ToggleLocalNavigation"></button>
@@ -61,7 +67,7 @@
                     <LocalNavigation Section="CurrentSection" />
                 </aside>
             }
-            <div class="application-workspace">
+            <div class="@(IsOnChatPage() ? "application-workspace application-workspace--chat" : "application-workspace")">
                 <div class="@(IsOnChatPage() ? "app-page-content app-page-content--chat" : "app-page-content")">
                     <CascadingValue Value="this"><CascadingValue Value="_isDarkMode" Name="ApplicationDarkMode">@Body</CascadingValue></CascadingValue>
                 </div>

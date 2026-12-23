@@ -19,23 +19,33 @@
 @inject ILogger<ChatInput> Logger
 @inject ISnackbar Snackbar
 
-<MudPaper Class="chat-composer" Elevation="2">
-    <MudTextField T="string"
-                  Disabled="Disabled"
-                  Value="CurrentText"
-                  ValueChanged="OnCurrentTextChanged"
-                  Immediate="true"
-                  Lines="3"
-                  MaxLines="8"
-                  Sizing="InputSizing.Auto"
-                  InputId="@_messageInputId"
-                  Placeholder="@Label"
-                  Variant="Variant.Text"
-                  Class="w-100"
-                  Margin="Margin.Dense"
-                  OnKeyDown="HandleKeyDown" />
+<MudPaper Class="chat-composer" Elevation="0">
+    @if (attachedFiles.Count > 0)
+    {
+        <div class="chat-composer-attachments" role="group" aria-label="Attached files">
+            <MudStack Row="true" Spacing="1" Class="flex-wrap">
+                @foreach (var file in attachedFiles)
+                {
+                    <MudChip T="string"
+                             OnClose="() => RemoveFile(file)"
+                             CloseIcon="@Icons.Material.Filled.Clear"
+                             Class="chat-composer-attachment"
+                             Color="Color.Info"
+                             Size="Size.Small">
+                        <MudIcon Icon="@ChatDisplayHelper.GetFileIcon(file.ContentType)" Class="mr-1" />
+                        @file.Name (@ChatDisplayHelper.FormatFileSize(file.Size))
+                    </MudChip>
+                }
+            </MudStack>
+        </div>
+    }
+    @if (ShowStopButton && SteeringAvailability.CanSteer && attachedFiles.Count > 0)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Warning">Steering supports text only; remove attachments.</MudText>
+    }
 
-    <div class="d-flex align-center gap-1 chat-composer-actions">
+    <div class="chat-composer-main">
+        <div class="chat-composer-leading">
         @if (AllowFileAttachments)
         {
             <MudFileUpload T="IReadOnlyList<IBrowserFile>"
@@ -44,8 +54,8 @@
                            MaximumFileCount="10"
                            Accept=".pdf,.txt,.doc,.docx,.jpg,.jpeg,.png,.gif,.bmp,.webp">
                 <CustomContent Context="fileUpload">
-                    <MudIconButton Icon="@Icons.Material.Filled.AttachFile"
-                                   Color="Color.Primary"
+                    <MudIconButton Icon="@Icons.Material.Filled.Add"
+                                   Color="Color.Default"
                                    Size="Size.Small"
                                    OnClick="@fileUpload.OpenFilePickerAsync"
                                    aria-label="Attach files (max 10)"
@@ -54,18 +64,12 @@
             </MudFileUpload>
         }
 
-        @if (ShowModelSelector)
-        {
-        <ServerModelPicker CompactLabelPrefix="New chat default" Value="ModelSelectionContext.Value"
-                           ValueChanged="ModelSelectionContext.SetValueAsync"
-                           Presentation="ServerModelPickerPresentation.Composer"
-                           FillAvailableWidth="false"
-                           Disabled="ModelSelectorDisabled" />
-        }
-        @ComposerActions
-
-        <div class="flex-grow-1"></div>
-
+        </div>
+        <textarea id="@_messageInputId" class="chat-composer-textarea" rows="1"
+                  disabled="@Disabled" placeholder="@Label" aria-label="@Label"
+                  @bind:get="CurrentText" @bind:set="OnCurrentTextChanged" @bind:event="oninput"
+                  @onkeydown="HandleKeyDown"></textarea>
+        <div class="chat-composer-trailing">
         @if (ShowStopButton && SteeringAvailability.CanSteer)
         {
             <MudButton Variant="Variant.Outlined"
@@ -78,14 +82,6 @@
                 Steer
             </MudButton>
         }
-
-        <MudIconButton Icon="@(ShowStopButton ? Icons.Material.Filled.Stop : Icons.Material.Filled.Send)"
-                       Color="@(ShowStopButton ? Color.Error : Color.Primary)"
-                       Size="Size.Small"
-                       Disabled="@(Disabled || (!ShowStopButton && (SendDisabled || (PreserveDraftOnSend && IsSendDisabled))))"
-                       OnClick="HandleAdornmentClick"
-                       aria-label="@(ShowStopButton ? "Stop generation" : "Send message")"
-                       title="@(ShowStopButton ? "Stop generation" : "Send message (Ctrl+Enter)")" />
 
         @if (CanShowVoiceButton)
         {
@@ -121,31 +117,30 @@
                 }
             </div>
         }
+        <MudIconButton Icon="@(ShowStopButton ? Icons.Material.Filled.Stop : Icons.Material.Filled.ArrowUpward)"
+                       Color="@(ShowStopButton ? Color.Error : Color.Primary)"
+                       Size="Size.Small"
+                       Class="@(ShowStopButton ? "chat-stop-button" : "chat-send-button")"
+                       Disabled="@(Disabled || (!ShowStopButton && IsSendDisabled))"
+                       OnClick="HandleAdornmentClick"
+                       aria-label="@(ShowStopButton ? "Stop generation" : "Send message")"
+                       title="@(ShowStopButton ? "Stop generation" : "Send message (Ctrl+Enter)")" />
+
+        </div>
     </div>
-
-    @if (ShowStopButton && SteeringAvailability.CanSteer && attachedFiles.Count > 0)
+    @if (ShowModelSelector || ComposerActions is not null)
     {
-        <MudText Typo="Typo.caption" Color="Color.Warning">Steering supports text only; remove attachments.</MudText>
-    }
+        <div class="chat-composer-actions">
+        @if (ShowModelSelector)
+        {
+        <ServerModelPicker CompactLabelPrefix="New chat default" Value="ModelSelectionContext.Value"
+                           ValueChanged="ModelSelectionContext.SetValueAsync"
+                           Presentation="ServerModelPickerPresentation.Composer"
+                           FillAvailableWidth="false"
+                           Disabled="ModelSelectorDisabled" />
+        }
+        @ComposerActions
 
-    @if (attachedFiles.Count > 0)
-    {
-        <div class="mt-1">
-            <MudText Typo="Typo.caption" Class="mb-1">Attached files (@attachedFiles.Count/10):</MudText>
-            <MudStack Row="true" Spacing="1" Class="flex-wrap">
-                @foreach (var file in attachedFiles)
-                {
-                    <MudChip T="string"
-                             OnClose="() => RemoveFile(file)"
-                             CloseIcon="@Icons.Material.Filled.Clear"
-                             Class="chat-composer-attachment"
-                             Color="Color.Info"
-                             Size="Size.Small">
-                        <MudIcon Icon="@ChatDisplayHelper.GetFileIcon(file.ContentType)" Class="mr-1" />
-                        @file.Name (@ChatDisplayHelper.FormatFileSize(file.Size))
-                    </MudChip>
-                }
-            </MudStack>
         </div>
     }
 </MudPaper>
@@ -222,6 +217,7 @@
     {
         _selfReference ??= DotNetObjectReference.Create(this);
         await JSRuntime.InvokeVoidAsync("voiceInputInterop.registerInput", _messageInputId, _selfReference);
+        await JSRuntime.InvokeVoidAsync("chatComposer.refresh", _messageInputId);
     }
 
     private bool IsSending { get; set; }
@@ -470,6 +466,7 @@
 
         try
         {
+            await JSRuntime.InvokeVoidAsync("chatComposer.detach", _messageInputId);
             await JSRuntime.InvokeVoidAsync("voiceInputInterop.dispose", _messageInputId);
         }
         catch (JSDisconnectedException)

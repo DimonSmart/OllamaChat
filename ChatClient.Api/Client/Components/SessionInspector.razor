@@ -7,24 +7,23 @@
 @inject IJSRuntime JS
 
 <div class="session-inspector-shell" @ref="root">
-    <div class="chat-current-title session-inspector-heading">
-        <div class="session-inspector-identity">
-            <MudText Typo="Typo.subtitle2" title="@Title">@Title</MudText>
-            <MudText Typo="Typo.caption" Class="mud-text-secondary">@AgentName · @ModelLabel @(SessionState?.Mode is { } currentMode ? $"· {currentMode}" : "")</MudText>
-            @if (ParentChatTitle is not null)
-            {
-                <button type="button" class="chat-related-link" @onclick="OnOpenParent">↳ @ParentChatTitle</button>
-            }
+    @if (!open)
+    {
+        <div class="session-inspector-heading" role="group" aria-label="Chat controls">
+            <MudIconButton Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" aria-label="Session Inspector"
+                           title="@($"{Title} · {AgentName} · {ModelLabel}")" aria-expanded="false"
+                           OnClick="ToggleAsync" />
+            <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" AriaLabel="Chat actions">
+                @if (ParentChatTitle is not null)
+                {
+                    <MudMenuItem OnClick="@OnOpenParent">Open parent chat: @ParentChatTitle</MudMenuItem>
+                }
+                <MudMenuItem OnClick="@(() => OnCopyChat.InvokeAsync(ChatFormat.Text))">Copy as Text</MudMenuItem>
+                <MudMenuItem OnClick="@(() => OnCopyChat.InvokeAsync(ChatFormat.Markdown))">Copy as Markdown</MudMenuItem>
+                <MudMenuItem OnClick="@(() => OnCopyChat.InvokeAsync(ChatFormat.Html))">Copy as HTML</MudMenuItem>
+            </MudMenu>
         </div>
-        <MudIconButton Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" aria-label="Session Inspector"
-                       title="Session Inspector" aria-expanded="@open"
-                       Color="@(open ? Color.Primary : Color.Default)" OnClick="ToggleAsync" />
-        <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" AriaLabel="Chat actions">
-            <MudMenuItem OnClick="@(() => OnCopyChat.InvokeAsync(ChatFormat.Text))">Copy as Text</MudMenuItem>
-            <MudMenuItem OnClick="@(() => OnCopyChat.InvokeAsync(ChatFormat.Markdown))">Copy as Markdown</MudMenuItem>
-            <MudMenuItem OnClick="@(() => OnCopyChat.InvokeAsync(ChatFormat.Html))">Copy as HTML</MudMenuItem>
-        </MudMenu>
-    </div>
+    }
     <div class="session-inspector-body">
         @ChildContent
         @if (open)
@@ -52,6 +51,11 @@
                         <div class="session-state-drawer-content">
                             @if (CurrentTab == "Overview")
                             {
+                                <MudText Typo="Typo.subtitle2" title="@Title">@Title</MudText>
+                                @if (ParentChatTitle is not null)
+                                {
+                                    <button type="button" class="chat-related-link" @onclick="OnOpenParent">↳ @ParentChatTitle</button>
+                                }
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Agent</MudText>
                                 <MudText Typo="Typo.body2">@AgentName</MudText>
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Model</MudText>

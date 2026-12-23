@@ -10,6 +10,7 @@
 }
 
 .open-chat-list ::deep > .mud-button-root { flex-shrink: 0; }
+.open-chat-list ::deep > .mud-input-control { flex: 0 0 auto; }
 
 .open-chat-tree {
     flex: 1 1 auto;

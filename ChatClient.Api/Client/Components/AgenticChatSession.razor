@@ -24,7 +24,7 @@
                   OnClearFileMemory="OnClearFileMemory" OnCopyChat="OnCopyChat">
     <div class="chat-workspace">
     <chat-message-scroll class="chat-messages-container" @ref="messagesContainer" tabindex="0" aria-label="Chat messages" role="region">
-    <div class="chat-messages-content">
+    <div class="@(!IsMultiAgent && !HasMultipleAssistantSpeakers() ? "chat-messages-content chat-dialog--single" : "chat-messages-content")">
     @{
         var messageIndex = 0;
     }
@@ -40,9 +40,9 @@
         }
 
         messageIndex++;
-            <MudXChat Dense="true" ChatPosition="@(message.Role == AppChatRole.Assistant ? ChatBubblePosition.Start : ChatBubblePosition.End)" @key="@($"{messageIndex}_{message.Id}")">
+            <MudXChat Dense="true" Class="@(message.Steering is null ? "chat-message" : "chat-message chat-message-has-steering")" ChatPosition="@(message.Role == AppChatRole.Assistant ? ChatBubblePosition.Start : ChatBubblePosition.End)" @key="@($"{messageIndex}_{message.Id}")">
                 <MudXChatHeader>
-                    <time>@message.MsgDateTime.ToString("g")</time>
+                    <time class="chat-message-time" title="@message.MsgDateTime.ToString("g")">@message.MsgDateTime.ToString("g")</time>
                     @if (message.Steering is { } steering)
                     {
                         var delivery = steering.Status == SteeringDeliveryStatus.NotDelivered
@@ -85,7 +85,7 @@
                         : sourceChatLabel ?? UserName;
                 }
 
-                @if (!string.IsNullOrEmpty(avatarText))
+                @if ((IsMultiAgent || HasMultipleAssistantSpeakers()) && !string.IsNullOrEmpty(avatarText))
                 {
                     @if (!string.IsNullOrWhiteSpace(avatarLabel))
                     {
@@ -103,7 +103,7 @@
                     }
                 }
 
-                <MudXChatBubble Class="@(message.Role == AppChatRole.User ? "chat-user-bubble" : null)">
+                <MudXChatBubble Class="@(message.Role == AppChatRole.User ? "chat-message-bubble chat-user-bubble" : "chat-message-bubble")">
                     @if (ShouldShowSpeakerLabel(message))
                     {
                         @if (GetSourceChatId(message) is Guid originId)
@@ -262,6 +262,10 @@
                 This conversation cannot continue after the canceled or failed run. Start a new chat to continue.
             </MudAlert>
         }
+        @if (HasPendingElicitation)
+        {
+            <MudButton Size="Size.Small" Color="Color.Primary" OnClick="OnReviewElicitation">Review user input</MudButton>
+        }
         @if (PendingToolApproval is not null)
         {
             <MudButton Size="Size.Small" Color="Color.Primary" OnClick="ReviewToolApproval">Review pending approval</MudButton>
@@ -297,6 +301,8 @@
 
     [Parameter]
     public bool HasHarnessTrace { get; set; }
+    [Parameter] public bool HasPendingElicitation { get; set; }
+    [Parameter] public EventCallback OnReviewElicitation { get; set; }
 
     [Parameter] public ChatDraft? Draft { get; set; }
     [Parameter] public HarnessTraceSession TraceSession { get; set; } = null!;

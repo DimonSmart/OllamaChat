@@ -30,6 +30,7 @@
     min-height: 0;
     padding: var(--app-space-sm);
 }
+.application-workspace--chat { padding: 0; }
 .local-navigation-panel {
     flex: 0 0 220px;
     width: 220px;

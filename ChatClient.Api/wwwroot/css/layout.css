@@ -86,6 +86,7 @@
 
 /* Only chat routes own a viewport-height shell; management pages keep document scrolling. */
 .app-main-content--chat {
+    padding-top: 0 !important;
     height: 100dvh;
     min-height: 0;
     overflow: hidden;

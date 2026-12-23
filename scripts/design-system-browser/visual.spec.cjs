@@ -74,6 +74,7 @@ async function open(page, route, ready, theme, width, height) {
   await page.goto(baseUrl + route);
   const isChat = route === '/chat';
   await expect(isChat ? page.locator('.multi-chat-layout[data-layout-ready="true"]') : ready(page)).toBeVisible({ timeout: 30000 });
+  if (isChat && verify) await showOpenChats(page);
   await expect(themeButton(page)).toBeVisible();
   await expect.poll(() => surface(page)).not.toBe('');
   if (theme === 'light') {
@@ -325,7 +326,7 @@ if (verify) {
         composer: rect('.chat-input-panel'),
         workspace: rect('.chat-workspace'),
         chats: rect(document.querySelector('.open-chat-tree') ? '.open-chat-tree' : '.open-chat-list'),
-        toolbar: rect('.application-toolbar'),
+        toolbar: document.querySelector('.application-toolbar') ? rect('.application-toolbar') : { bottom: 0 },
         pageWidth: document.scrollingElement.scrollWidth,
         pageHeight: document.scrollingElement.scrollHeight,
         viewportWidth: innerWidth, viewportHeight: innerHeight
@@ -378,11 +379,17 @@ if (verify) {
       const scroll = page.locator('.chat-messages-container');
       const composer = page.locator('.chat-workspace .chat-composer textarea');
       const initial = await assertWorkspace(page);
+      await expect(page.locator('.application-toolbar')).toHaveCount(0);
+      expect(initial.workspace.top).toBeLessThanOrEqual(2);
+      expect((await page.locator('.chat-composer').boundingBox()).height).toBeLessThanOrEqual(56);
+      await expect(page.locator('.chat-composer')).toHaveAttribute('data-expanded', 'false');
+      await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
       await capture(page, theme, width, height, 'workspace-empty');
 
       await composer.fill(Array.from({ length: 30 }, (_, i) => 'Draft line ' + i).join('\n'));
       await expect.poll(async () => (await workspaceGeometry(page)).composer.height).toBeGreaterThan(initial.composer.height);
       const expanded = await assertWorkspace(page);
+      await expect(page.locator('.chat-composer')).toHaveAttribute('data-expanded', 'true');
       expect(expanded.messages.height).toBeLessThan(initial.messages.height);
       await expect.poll(() => composer.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
       await composer.fill('Draft with attachment');
@@ -403,6 +410,7 @@ if (verify) {
         await dismissMobileChats(page);
       } else {
         expect(changed.workspace.left).toBeLessThan(initial.workspace.left);
+        await expect(page.locator('.activity-bar')).not.toBeVisible();
         await nav.click();
       }
       await assertWorkspace(page);
@@ -412,7 +420,7 @@ if (verify) {
       await expect(scroll.getByText('Workspace stream part 01', { exact: true })).toBeVisible({ timeout: 30000 });
       await assertPinned(scroll);
       await expect(scroll.getByText('Workspace stream part 08', { exact: true })).toBeVisible({ timeout: 30000 });
-      await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible();
       await assertPinned(scroll);
       const long = await assertWorkspace(page);
       expect(long.messages.scrollHeight).toBeGreaterThan(long.messages.clientHeight);
@@ -430,7 +438,7 @@ if (verify) {
       await page.mouse.wheel(0, -100000);
       await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeLessThanOrEqual(2);
       await expect(scroll.getByText('Workspace stream part 08', { exact: true })).toHaveCount(2, { timeout: 30000 });
-      await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible();
       expect(await scroll.evaluate(el => el.scrollTop)).toBeLessThanOrEqual(2);
       await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
       await assertPinned(scroll);
@@ -506,6 +514,7 @@ async function showLocal(page) {
 for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
   test('navigation evidence ' + theme + ' ' + width + 'x' + height, async ({ page }) => {
     await open(page, '/chat', p => launchControl(p), theme, width, height);
+    if (verify) await showOpenChats(page);
     await assertSection(page, 'Chats');
     expect((await activity(page).boundingBox()).width).toBe(48);
     await expect(activity(page).getByRole('link')).toHaveCount(verify ? 6 : 7);
@@ -571,7 +580,7 @@ if (verify) {
     const toggle = page.getByRole('button', { name: 'Toggle open chats' });
     const handle = page.getByRole('separator', { name: 'Resize open chats' });
     const workspace = page.locator('.multi-chat-content');
-    expect((await sidebar.boundingBox()).width).toBe(260);
+    expect((await sidebar.boundingBox()).width).toBe(308);
     const handleRect = await handle.boundingBox();
     await page.mouse.move(handleRect.x + 3, handleRect.y + 20);
     await page.mouse.down();
@@ -583,12 +592,13 @@ if (verify) {
     const withPanel = (await workspace.boundingBox()).width;
     await toggle.click();
     await expect(sidebar).not.toBeVisible();
+    await expect(page.locator('.activity-bar')).not.toBeVisible();
     expect((await workspace.boundingBox()).width).toBeGreaterThan(withPanel);
     await page.reload();
     await expect(page.locator('[data-layout-ready="true"]')).toBeAttached();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await toggle.click();
-    expect((await sidebar.boundingBox()).width).toBe(350);
+    expect((await sidebar.boundingBox()).width).toBe(398);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(sidebar).not.toBeVisible();
     const narrow = await workspace.boundingBox();
@@ -599,7 +609,7 @@ if (verify) {
     await expect(sidebar).not.toBeVisible();
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(sidebar).toBeVisible();
-    expect((await sidebar.boundingBox()).width).toBe(350);
+    expect((await sidebar.boundingBox()).width).toBe(398);
   });
 
   test('navigation keeps active chat session and draft when switching pages', async ({ page }) => {
@@ -614,6 +624,7 @@ if (verify) {
       const count = await page.locator('.open-chat-live').count();
       await page.getByRole('button', { name: 'Toggle open chats' }).click();
       await expect(composer).toHaveValue('Draft retained across navigation');
+      await showOpenChats(page);
       await activityLink(page, 'Settings').click();
       await assertSection(page, 'Settings');
       await activityLink(page, 'Chats').click();

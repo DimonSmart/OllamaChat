@@ -1,6 +1,5 @@
-.session-inspector-shell { display:flex; flex-direction:column; flex:1 1 0; min-height:0; min-width:0; }
-.session-inspector-heading { display:flex; align-items:center; gap:.25rem; }
-.session-inspector-identity { flex:1; min-width:0; overflow-wrap:anywhere; }
+.session-inspector-shell { position:relative; display:flex; flex-direction:column; flex:1 1 0; min-height:0; min-width:0; }
+.session-inspector-heading { display:flex; align-items:center; gap:.1rem; position:absolute; top:5px; right:8px; z-index:6; border-radius:20px; background:var(--mud-palette-background); }
 .session-inspector-body { display:flex; flex:1 1 0; min-height:0; min-width:0; position:relative; container-type:inline-size; }
 .session-inspector-panel { position:relative; flex:0 0 min(var(--inspector-width,400px), 55%); min-width:0; min-height:0; background:var(--mud-palette-surface); border-left:1px solid var(--mud-palette-divider); }
 .session-inspector-resizer { position:absolute; inset:0 auto 0 -3px; width:6px; cursor:col-resize; touch-action:none; z-index:2; }

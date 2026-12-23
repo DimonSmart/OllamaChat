@@ -53,8 +53,9 @@
                 }
                 else if (entry.Live)
                 {
-                    <span class="@($"open-chat-indicator {StatusClass(entry.Status)}")" title="@StatusText(entry.Status)" role="img" aria-label="@StatusText(entry.Status)">
+                    <span class="@($"open-chat-indicator {StatusClass(entry.Status)}")" title="@(entry.Status == OpenChatStatus.Idle && completedUnseen.Contains(entry.Id) && SelectedId != entry.Id ? "Completed in background" : StatusText(entry.Status))" role="img" aria-label="@(entry.Status == OpenChatStatus.Idle && completedUnseen.Contains(entry.Id) && SelectedId != entry.Id ? "Completed in background" : StatusText(entry.Status))">
                         @if (entry.Status == OpenChatStatus.Running) { <span class="open-chat-spinner"></span> }
+                        else if (entry.Status == OpenChatStatus.Idle && completedUnseen.Contains(entry.Id) && SelectedId != entry.Id) { <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" /> }
                         else if (entry.Status == OpenChatStatus.Idle) { <span class="open-chat-dot"></span> }
                         else { <MudIcon Icon="@StatusIcon(entry.Status)" Size="Size.Small" /> }
                     </span>
@@ -111,6 +112,7 @@
     [Parameter] public Guid? SelectedId { get; set; }
     [Parameter] public Guid? OpeningId { get; set; }
     [Parameter] public bool Launching { get; set; }
+    [Parameter] public EventCallback<ChatSidebarAttention> AttentionChanged { get; set; }
     [Parameter] public EventCallback<Guid?> OnNewChatRequested { get; set; }
     [Parameter] public EventCallback<Guid> OnOpenChat { get; set; }
     [Parameter] public EventCallback<Guid> OnSavedChatDeleted { get; set; }
@@ -130,6 +132,36 @@
     private DateTime nextReload;
     private HashSet<Guid> previousLiveIds = [];
     private HashSet<Guid> previousBusyIds = [];
+    private readonly HashSet<Guid> completedUnseen = [];
+    private Dictionary<Guid, DateTime> previousLastMessages = [];
+    private ChatSidebarAttention lastAttention;
+
+    private async Task RefreshAttentionAsync(IReadOnlyList<ManagedChatSession> sessions)
+    {
+        var ids = sessions.Select(session => session.Id).ToHashSet();
+        completedUnseen.RemoveWhere(id => id == SelectedId || !ids.Contains(id));
+        foreach (var session in sessions)
+        {
+            if (session.Id == SelectedId || session.Status != OpenChatStatus.Idle) continue;
+            var completed = previousBusyIds.Contains(session.Id) && !session.IsBusy;
+            if (session.View.LastMessageTimeUtc is { } time && previousLastMessages.TryGetValue(session.Id, out var previous) && time > previous)
+                completed = true;
+            if (completed) completedUnseen.Add(session.Id);
+        }
+        previousLastMessages = sessions.Select(s => (s.Id, Time: s.View.LastMessageTimeUtc))
+            .Where(s => s.Time.HasValue).ToDictionary(s => s.Id, s => s.Time!.Value);
+        var other = sessions.Where(s => s.Id != SelectedId).ToArray();
+        var next = new ChatSidebarAttention(
+            other.Count(s => s.Status == OpenChatStatus.WaitingForUser),
+            other.Count(s => s.Status == OpenChatStatus.Error),
+            other.Count(s => s.Status == OpenChatStatus.Idle && completedUnseen.Contains(s.Id)));
+        if (next != lastAttention)
+        {
+            lastAttention = next;
+            await AttentionChanged.InvokeAsync(next);
+            StateHasChanged();
+        }
+    }
     private async Task ReloadAsync()
     {
         try { saved = await SavedChats.GetAllAsync(lifetime.Token); loadError = false; }
@@ -259,6 +291,7 @@
                     var sessions = Manager.GetSessions();
                     var ids = sessions.Select(session => session.Id).ToHashSet();
                     var busy = sessions.Where(session => session.IsBusy).Select(session => session.Id).ToHashSet();
+                    await RefreshAttentionAsync(sessions);
                     var reload = !previousLiveIds.SetEquals(ids) || previousBusyIds.Except(busy).Any() || DateTime.UtcNow >= nextReload;
                     previousLiveIds = ids; previousBusyIds = busy;
                     if (reload) { await ReloadAsync(); StateHasChanged(); }
