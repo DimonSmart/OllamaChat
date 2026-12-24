@@ -301,7 +301,7 @@ button.mcp-call-technical { display: block; margin-bottom: 0.25rem; }
 
 /* Chat-only, quiet message presentation. Names and avatars remain in multi-agent conversations. */
 .chat-messages-container { padding-top:12px; }
-@container (max-width: 860px) {
+@container (max-width: 980px) {
     .chat-messages-container { padding-top:44px; }
 }
 .chat-messages-content .chat-message { position:relative; padding-block:8px; }

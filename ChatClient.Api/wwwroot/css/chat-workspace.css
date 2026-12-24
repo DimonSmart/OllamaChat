@@ -3,6 +3,7 @@
 .multi-chat-layout {
     display: grid;
     --chat-sidebar-width: 260px;
+    --chat-theme-control-space: 40px;
     --chat-sidebar-total: calc(var(--chat-sidebar-width) + 48px);
     grid-template-columns: minmax(0, var(--chat-sidebar-total)) 6px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -23,6 +24,15 @@
     place-items: center;
 }
 .chat-navigation-toggle.mud-icon-button { width: 34px; height: 34px; }
+.chat-theme-control {
+    position: absolute;
+    top: 5px;
+    right: 8px;
+    z-index: 10;
+    border-radius: 50%;
+    background: var(--mud-palette-background);
+}
+.chat-theme-control .mud-icon-button { width: 34px; height: 34px; }
 .chat-navigation-attention {
     display: none;
     position: absolute;
@@ -53,8 +63,6 @@
 .chat-sidebar-heading {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 5px;
     flex: 0 0 40px;
     padding: 0 42px 0 12px;
     border-bottom: 1px solid var(--mud-palette-divider);
@@ -107,7 +115,7 @@
     flex-shrink: 0;
 }
 
-.chat-current-title { padding: .25rem 1rem; }
+.chat-current-title { padding: .25rem calc(1rem + var(--chat-theme-control-space)) .25rem 1rem; }
 
 /* The temporary MudDrawer is local to this bounded workspace. */
 .session-state-drawer-container {
@@ -222,6 +230,7 @@
     }
     .multi-chat-layout[data-mobile-open="false"] .chat-navigation-attention:not([hidden]) { display:flex; }
     .multi-chat-layout[data-mobile-open="true"] .chat-navigation-attention { display:none!important; }
+    .multi-chat-layout[data-mobile-open="true"] > .chat-theme-control { visibility: hidden; }
     .multi-chat-layout[data-mobile-open="true"] > .chat-navigation-panel {
         display: flex;
         position: absolute;

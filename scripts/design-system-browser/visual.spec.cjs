@@ -74,7 +74,6 @@ async function open(page, route, ready, theme, width, height) {
   await page.goto(baseUrl + route);
   const isChat = route === '/chat';
   await expect(isChat ? page.locator('.multi-chat-layout[data-layout-ready="true"]') : ready(page)).toBeVisible({ timeout: 30000 });
-  if (isChat && verify) await showOpenChats(page);
   await expect(themeButton(page)).toBeVisible();
   await expect.poll(() => surface(page)).not.toBe('');
   if (theme === 'light') {

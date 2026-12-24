@@ -15,13 +15,6 @@
     <div class="chat-navigation-panel" id="chat-navigation-panel">
         <div class="chat-sidebar-heading">
             <span class="chat-sidebar-brand">OllamaChat</span>
-            @if (Layout is not null)
-            {
-                <MudTooltip Text="Toggle light and dark theme">
-                    <MudIconButton Icon="@Layout.DarkLightModeButtonIcon" Size="Size.Small"
-                                   OnClick="ToggleTheme" aria-label="Toggle light and dark theme" />
-                </MudTooltip>
-            }
         </div>
         <div class="chat-sidebar-body">
             <NavMenu Section="ActivitySection.Chats" />
@@ -34,6 +27,15 @@
     <main class="multi-chat-content">
         @ChildContent
     </main>
+    @if (Layout is not null)
+    {
+        <div class="chat-theme-control">
+            <MudTooltip Text="Toggle light and dark theme">
+                <MudIconButton Icon="@Layout.DarkLightModeButtonIcon" Size="Size.Small"
+                               OnClick="ToggleTheme" aria-label="Toggle light and dark theme" />
+            </MudTooltip>
+        </div>
+    }
 </div>
 
 @code {
