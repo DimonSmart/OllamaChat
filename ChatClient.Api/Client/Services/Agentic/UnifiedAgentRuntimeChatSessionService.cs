@@ -181,6 +181,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     session,
                     [new ChatMessage(ChatRole.User, text)
                     {
+                        MessageId = message.Id.ToString("N"),
                         AdditionalProperties = new AdditionalPropertiesDictionary
                         {
                             [SteeringDeliveryChatClient.SteeringIdKey] = message.Steering!.SteeringId.ToString("N")
@@ -1344,12 +1345,17 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             return;
         }
 
-        await RunDirectAsync([BuildDirectUserMessage(text, files)], generation);
+        var input = BuildDirectUserMessage(text, files);
+        input.MessageId = GetMessageSnapshot().LastOrDefault(m => m.Role == AppChatRole.User)?.Id.ToString("N");
+        await RunDirectAsync([input], generation);
     }
 
     private async Task RunDirectAsync(IReadOnlyList<ChatMessage> input, long generation)
     {
         var steeringRunId = Guid.NewGuid();
+        foreach (var message in input.Where(m => m.Role == ChatRole.User))
+            message.MessageId ??= Guid.NewGuid().ToString("N");
+        var nativeInputMessageId = input.LastOrDefault(m => m.Role == ChatRole.User)?.MessageId;
         lock (_lifecycleLock)
         {
             _activeSteeringRunId = steeringRunId;
@@ -1361,6 +1367,12 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         var messageId = $"direct-harness-response-{Guid.NewGuid():N}";
         StreamingAppChatMessage? stream = null;
         var projection = responseEventProjector.CreateProjection();
+        var markProjection = _directRuntimeDefinition?.ContextMarkProjection;
+        if (markProjection is not null)
+        {
+            markProjection.GetMarks = ListContextMarks;
+            markProjection.LastAssistantMessageId = null;
+        }
         using var ragTurn = _directRuntimeDefinition?.RagRetrievalTraceSink?.BeginTurn(messageId);
         HarnessTraceSession.HarnessTraceRunScope? traceRun = harnessTraceSession?.TryBeginRun(messageId);
 
@@ -1483,7 +1495,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     ? "Canceled" : RequiresReset ? "Failed" : "RunCompleted");
             if (generation == Interlocked.Read(ref _generation))
             {
-                await FinalizeContextOperationAsync(generation);
+                var finalNativeInputId = GetMessageSnapshot().LastOrDefault(m => m.Steering is { Status: SteeringDeliveryStatus.Delivered } steering && steering.RunId == steeringRunId)?.Id.ToString("N") ?? nativeInputMessageId;
+                await FinalizeContextOperationAsync(generation, markProjection?.LastAssistantMessageId, stream?.Id, finalNativeInputId);
                 await ApplyPendingMcpConnectionsAsync(generation);
                 await CheckpointCurrentAsync();
                 lock (_lifecycleLock)
@@ -1494,6 +1507,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 UpdateAnsweringState(false);
             }
 
+            if (markProjection is not null) markProjection.GetMarks = null;
             _activeRunCompletion?.TrySetResult();
         }
     }

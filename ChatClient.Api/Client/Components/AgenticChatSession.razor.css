@@ -1,22 +1,25 @@
 .agentic-chat-image-preview { max-width: 150px; max-height: 150px; object-fit: cover; }
 
 
-.context-mark-line {
+.context-mark-tags {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    margin-block: 4px;
-    color: var(--mud-palette-text-secondary);
-    font-size: .75rem;
-    line-height: 1.4;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 5px;
     min-width: 0;
 }
-.context-mark-line::before, .context-mark-line::after {
-    content: "";
-    flex: 1 1 20px;
-    border-top: 1px solid var(--mud-palette-divider);
+.context-mark-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 1px 5px;
+    border: 1px solid var(--mud-palette-divider);
+    border-radius: 4px;
+    color: var(--mud-palette-text-primary);
+    font-size: .75rem;
+    line-height: 1.4;
 }
-.context-mark-icon, .context-mark-count { flex: 0 0 auto; }
 .context-mark-label { min-width: 0; overflow-wrap: anywhere; }
-.context-mark-count { font-variant-numeric: tabular-nums; }
+.context-mark-count { flex: 0 0 auto; font-variant-numeric: tabular-nums; }

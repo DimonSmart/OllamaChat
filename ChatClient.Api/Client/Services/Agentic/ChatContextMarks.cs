@@ -5,7 +5,8 @@ namespace ChatClient.Api.Client.Services.Agentic;
 
 public enum ChatContextOperationKind { Mark, Rewind }
 public sealed record ChatContextOperation(ChatContextOperationKind Kind, string Name, long InputRevision, long GotoCount = 0);
-public sealed record ChatContextMarkInfo(string Name, DateTimeOffset CreatedAtUtc, bool HasNewerInput, long GotoCount);
+public sealed record ChatContextMarkInfo(string Name, DateTimeOffset CreatedAtUtc, bool HasNewerInput, long GotoCount,
+    string? NativeInputMessageId = null, string? NativeAssistantMessageId = null);
 
 /// <summary>Owned by the chat lifecycle lock. Never mutates the running framework session.</summary>
 internal sealed class ChatContextMarks
@@ -40,13 +41,16 @@ internal sealed class ChatContextMarks
     public bool CanCommit(ChatContextOperation operation) =>
         ReferenceEquals(Pending, operation) && operation.InputRevision == Revision;
 
-    public ChatContextMark CommitMark(ChatContextOperation operation, JsonElement snapshot)
+    public ChatContextMark CommitMark(ChatContextOperation operation, JsonElement snapshot,
+        Guid? transcriptMessageId = null, string? nativeInputMessageId = null, string? nativeAssistantMessageId = null)
     {
         if (operation.Kind != ChatContextOperationKind.Mark || !CanCommit(operation))
             throw new InvalidOperationException("Mark became stale.");
         if (snapshot.ValueKind != JsonValueKind.Object || snapshot.GetRawText().Length > 16 * 1024 * 1024)
             throw new InvalidOperationException("The native mark snapshot is invalid or too large.");
-        return marks[operation.Name] = new(operation.Name, Revision, DateTimeOffset.UtcNow, snapshot.Clone());
+        return marks[operation.Name] = new(operation.Name, Revision, DateTimeOffset.UtcNow, snapshot.Clone(),
+            TranscriptMessageId: transcriptMessageId, NativeInputMessageId: nativeInputMessageId,
+            NativeAssistantMessageId: nativeAssistantMessageId);
     }
 
     public ChatContextMark CommitRewind(ChatContextOperation operation)
@@ -59,7 +63,8 @@ internal sealed class ChatContextMarks
 
     public void ClearPending() => Pending = null;
     public IReadOnlyList<ChatContextMarkInfo> List() => marks.Values
-        .Select(m => new ChatContextMarkInfo(m.Name, m.CreatedAtUtc, m.InputRevision != Revision, m.GotoCount)).ToArray();
+        .Select(m => new ChatContextMarkInfo(m.Name, m.CreatedAtUtc, m.InputRevision != Revision, m.GotoCount,
+            m.NativeInputMessageId, m.NativeAssistantMessageId)).ToArray();
     public List<ChatContextMark> Snapshot() => marks.Values.ToList();
 
     public void Restore(long revision, IEnumerable<ChatContextMark>? saved)

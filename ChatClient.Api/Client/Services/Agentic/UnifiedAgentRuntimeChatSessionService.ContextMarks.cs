@@ -27,13 +27,15 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
     }
 
     // Only the owning turn invokes this after the streaming enumerator and Steering admission close.
-    private async Task FinalizeContextOperationAsync(long generation)
+    private async Task FinalizeContextOperationAsync(long generation, string? nativeAssistantMessageId, Guid? finalMessageId, string? nativeInputId)
     {
         ChatContextOperation? operation;
         lock (_lifecycleLock) operation = _contextMarks.Pending;
         if (operation is null) return;
         string message;
         ChatContextMarkEvent? markEvent = null;
+        var messages = GetMessageSnapshot();
+        var anchorId = finalMessageId ?? messages.LastOrDefault(m => (m.Role is AppChatRole.Assistant or AppChatRole.User) && !m.IsStreaming)?.Id;
         try
         {
             var agent = _directAgent ?? throw new InvalidOperationException("No direct agent.");
@@ -60,8 +62,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
                 {
                     if (_resetting || generation != _generation || token.IsCancellationRequested)
                         throw new InvalidOperationException("Context operation was canceled.");
-                    var mark = _contextMarks.CommitMark(operation, snapshot);
-                    markEvent = new(mark.Name, mark.CreatedAtUtc, mark.GotoCount, IsRewind: false);
+                    var mark = _contextMarks.CommitMark(operation, snapshot, anchorId, nativeInputId, nativeAssistantMessageId);
+                    markEvent = new(mark.Name, mark.CreatedAtUtc, mark.GotoCount, IsRewind: false, TranscriptMessageId: anchorId);
                 }
                 message = $"Context mark saved: {operation.Name}";
             }
@@ -77,7 +79,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
                         throw new InvalidOperationException("A newer instruction or cancellation protected the context.");
                     var updated = _contextMarks.CommitRewind(operation);
                     _directSession = restored;
-                    markEvent = new(updated.Name, updated.CreatedAtUtc, updated.GotoCount, IsRewind: true);
+                    markEvent = new(updated.Name, updated.CreatedAtUtc, updated.GotoCount, IsRewind: true, TranscriptMessageId: anchorId);
                 }
                 message = $"Context rewound to {markEvent.Name}. The transcript and external actions are preserved. GOTO count: {markEvent.GotoCount}.";
             }

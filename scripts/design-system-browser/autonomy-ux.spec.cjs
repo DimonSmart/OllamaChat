@@ -44,10 +44,12 @@ test('agent creates a mark and timer, timer wakes the saved chat and agent rewin
   await expect(page.getByLabel('Rewind to watch; 2 successful transitions')).toBeVisible();
   const markLine = page.getByLabel('Context mark watch; 2 successful transitions');
   await expect(markLine).toContainText('×2');
+  await expect(page.locator('.chat-message-bubble').filter({ has: markLine })).toHaveCount(1);
+  await expect(page.locator('.context-mark-line')).toHaveCount(0);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const geometry = await markLine.evaluate(el => ({ display: getComputedStyle(el).display, width: el.clientWidth, scroll: el.scrollWidth }));
-    expect(geometry.display).toBe('flex');
+    expect(['flex', 'inline-flex']).toContain(geometry.display);
     expect(geometry.scroll).toBeLessThanOrEqual(geometry.width + 1);
   }
 });

@@ -44,6 +44,12 @@ class Autonomy(Handler):
             else:
                 response = "Monitoring configured" if "mark" in called and "schedule" in called else "Missing autonomy tools"
         elif "autonomy poll" in prompt:
+            if "list_marks" in names:
+                raise AssertionError("Obsolete list_marks tool is exposed")
+            tags = [json.dumps(m.get("content", ""), ensure_ascii=False) for m in messages if m.get("role") == "assistant" and "[Context mark " in json.dumps(m.get("content", ""))]
+            if len(tags) != 1:
+                raise AssertionError(f"Expected a single mark tag on a native assistant message; found {len(tags)}")
+            print("MODEL MARK", tags[0], flush=True)
             if "rewind" in names and "rewind" not in called:
                 tool, args = "rewind", {"name": "watch"}
             else:

@@ -22,21 +22,9 @@ public sealed class BuiltInChatContextMcpServerTools
         Apply(manager, identity, runtime => runtime.RequestContextOperation(ChatContextOperationKind.Mark, name));
 
     [McpServerTool(Name = "rewind", UseStructuredContent = true)]
-    [Description("Return the model context to a mark after this turn ends. Does not undo tools, schedules or other external effects. Newer messages may be omitted from model context; inspect list_marks first and keep important instructions. Concurrent input after the request prevents application. End the turn after requesting.")]
+    [Description("Return the model context to a mark after this turn ends. Does not undo tools, schedules or other external effects. Active marks and current GOTO counts are annotated in your model context. Newer messages may be omitted from model context; keep important instructions. Concurrent input after the request prevents application. End the turn after requesting.")]
     public static CallToolResult Rewind(ChatManager manager, ChatSessionIdentity identity, string name) =>
         Apply(manager, identity, runtime => runtime.RequestContextOperation(ChatContextOperationKind.Rewind, name));
-
-    [McpServerTool(Name = "list_marks", ReadOnly = true, UseStructuredContent = true)]
-    [Description("List marks for this chat, their successful GOTO counts, and whether input arrived after each mark. Does not return private session snapshots.")]
-    public static CallToolResult List(ChatManager manager, ChatSessionIdentity identity)
-    {
-        try
-        {
-            var runtime = Caller(manager, identity);
-            return Result(new { marks = runtime.ListContextMarks() });
-        }
-        catch (InvalidOperationException ex) { return Error(ex.Message); }
-    }
 
     private static CallToolResult Apply(ChatManager manager, ChatSessionIdentity identity,
         Func<UnifiedAgentRuntimeChatSessionService, ChatContextOperation> action)

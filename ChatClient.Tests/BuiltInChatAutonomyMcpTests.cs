@@ -12,7 +12,7 @@ public sealed class BuiltInChatAutonomyMcpTests
         var context = await host.ConnectAsync(new McpServerSessionBinding
         { ServerId = BuiltInChatContextMcpServerTools.Descriptor.Id });
         var tools = await context.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(new[] { "list_marks", "mark", "rewind" }, tools.Select(t => t.Name).Order().ToArray());
+        Assert.Equal(new[] { "mark", "rewind" }, tools.Select(t => t.Name).Order().ToArray());
         var denied = await context.CallToolAsync("mark", new Dictionary<string, object?> { ["name"] = "test" },
             cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(denied.IsError);

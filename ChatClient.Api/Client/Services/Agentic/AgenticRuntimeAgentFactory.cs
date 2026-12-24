@@ -51,6 +51,7 @@ internal sealed class HarnessAgentRuntimeDefinition(
     IReadOnlyList<AgentSessionBackgroundAgentViewModel> backgroundAgents,
     IRagRetrievalTraceSink? ragRetrievalTraceSink,
     SteeringDeliveryMonitor? steeringDeliveryMonitor,
+    ContextMarkProjectionSource? contextMarkProjection,
     AgentRuntimeResources ownedResources,
     AgentExecutionSpec sourceSpec) : IDisposable
 {
@@ -69,6 +70,7 @@ internal sealed class HarnessAgentRuntimeDefinition(
     public IReadOnlyList<AgentSessionBackgroundAgentViewModel> BackgroundAgents { get; } = backgroundAgents;
     public IRagRetrievalTraceSink? RagRetrievalTraceSink { get; } = ragRetrievalTraceSink;
     public SteeringDeliveryMonitor? SteeringDeliveryMonitor { get; } = steeringDeliveryMonitor;
+    internal ContextMarkProjectionSource? ContextMarkProjection { get; } = contextMarkProjection;
 
     public void Dispose() => ownedResources.Dispose();
 }
@@ -191,6 +193,10 @@ public sealed class AgenticRuntimeAgentFactory(
             IChatClient rootChatClient = steeringDeliveryMonitor is null
                 ? chatClient
                 : new SteeringDeliveryChatClient(chatClient, steeringDeliveryMonitor);
+            var markProjection = includeBackgroundAgents && !request.RuntimeResources.IsHeadlessExecution
+                ? new ContextMarkProjectionSource() : null;
+            if (markProjection is not null)
+                rootChatClient = new ContextMarksChatClient(rootChatClient, markProjection);
             var compaction = compactionProfile is null
                 ? null
                 : await (compactionStrategyResolver ?? throw new InvalidOperationException("Compaction strategy resolver is not configured."))
@@ -422,6 +428,7 @@ public sealed class AgenticRuntimeAgentFactory(
                     null)).ToList(),
                 ragTraceSink,
                 steeringDeliveryMonitor,
+                markProjection,
                 resources,
                 request.Agent);
         }

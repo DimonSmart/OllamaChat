@@ -27,26 +27,13 @@
     <div class="@(!IsMultiAgent && !HasMultipleAssistantSpeakers() ? "chat-messages-content chat-dialog--single" : "chat-messages-content")">
     @{
         var messageIndex = 0;
-        var markCounts = Messages.Where(m => m.ContextMarkEvent is not null)
-            .Select(m => m.ContextMarkEvent!)
-            .GroupBy(m => (m.Name, m.CreatedAtUtc))
-            .ToDictionary(g => g.Key, g => g.Max(m => m.GotoCount));
+        var markTags = new ContextMarkTags(Messages);
     }
     @foreach (var message in Messages)
     {
         if (message.Role == AppChatRole.System)
         {
-            if (message.ContextMarkEvent is { } mark)
-            {
-                var count = mark.IsRewind ? mark.GotoCount : markCounts[(mark.Name, mark.CreatedAtUtc)];
-                <div class="context-mark-line" role="group" title="@message.Content" @key="message.Id"
-                     aria-label="@($"{(mark.IsRewind ? "Rewind to" : "Context mark")} {mark.Name}; {count} successful transitions")">
-                    <span class="context-mark-icon" aria-hidden="true">@(mark.IsRewind ? "↶" : "⚑")</span>
-                    <span class="context-mark-label">@(mark.IsRewind ? "Rewind to" : "Mark") @mark.Name</span>
-                    <span class="context-mark-count">×@count</span>
-                </div>
-            }
-            else if (message.AgentName is "Context" or "MCP Manager")
+            if (!markTags.IsAttached(message.Id) && (message.AgentName is "Context" or "MCP Manager"))
             {
                 <MudText Typo="Typo.caption" Class="mud-text-secondary text-center my-1">@message.Content</MudText>
             }
@@ -118,6 +105,19 @@
                 }
 
                 <MudXChatBubble Class="@(message.Role == AppChatRole.User ? "chat-message-bubble chat-user-bubble" : "chat-message-bubble")">
+                    @if (markTags.For(message.Id) is { Count: > 0 } tags)
+                    {
+                        <div class="context-mark-tags">
+                            @foreach (var tag in tags)
+                            {
+                                <span class="context-mark-tag" role="group" @key="tag.EventId" title="@tag.Details" aria-label="@tag.AccessibleLabel">
+                                    <span aria-hidden="true">@(tag.Mark.IsRewind ? "↶" : "⚑")</span>
+                                    <span class="context-mark-label">@tag.Label @tag.Mark.Name</span>
+                                    <span class="context-mark-count">×@tag.Count</span>
+                                </span>
+                            }
+                        </div>
+                    }
                     @if (ShouldShowSpeakerLabel(message))
                     {
                         @if (GetSourceChatId(message) is Guid originId)

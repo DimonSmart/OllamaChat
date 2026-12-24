@@ -149,10 +149,15 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         for (var i = 0; i < 100; i++)
             await fixture.Service.SendFromTimerAsync(timerId, $"tick {i}", token);
         Assert.Equal(101, fixture.ChatClient.Requests.Count);
-        foreach (var request in fixture.ChatClient.Requests.Skip(1))
+        foreach (var (request, index) in fixture.ChatClient.Requests.Skip(1).Select((request, index) => (request, index)))
         {
             Assert.Contains(request.Messages, m => m.Text == "monitor the build");
             Assert.Single(request.Messages, m => m.Role == ChatRole.User && m.Text?.StartsWith("tick ") == true);
+            var tagged = Assert.Single(request.Messages, m => m.Text?.Contains("[Context mark ") == true);
+            Assert.Equal(ChatRole.Assistant, tagged.Role);
+            Assert.Contains($"\"gotoCount\":{index},", tagged.Text);
+            Assert.Contains("\"name\":\"watch\"", tagged.Text);
+            Assert.Contains("\"hasNewerInput\":false", tagged.Text);
         }
         Assert.Equal(100, fixture.Service.Messages.Count(m => m.AgentId == $"timer:{timerId:D}"));
         Assert.Equal(100, fixture.Service.Messages.Count(m => m.Role == AppChatRole.System && m.Content.StartsWith("Context rewound")));
@@ -160,6 +165,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var events = fixture.Service.Messages.Select(m => m.ContextMarkEvent).OfType<ChatContextMarkEvent>().ToArray();
         Assert.Equal(101, events.Length);
         Assert.False(events[0].IsRewind);
+        Assert.All(events, e => Assert.Contains(fixture.Service.Messages, m => m.Id == e.TranscriptMessageId && m.Role == AppChatRole.Assistant));
         Assert.Equal(Enumerable.Range(0, 101).Select(i => (long)i), events.Select(e => e.GotoCount));
         Assert.All(events.Skip(1), e => Assert.True(e.IsRewind));
         await fixture.Service.ResetAsync(token);

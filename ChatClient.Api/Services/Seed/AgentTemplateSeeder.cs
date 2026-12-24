@@ -56,6 +56,7 @@ public sealed class AgentTemplateSeeder(
         var hasChanges = UpgradeUnchangedProfileInstructions(existing);
         hasChanges = EnableDefaultProfileForUnchangedAssistant(existing) || hasChanges;
         hasChanges = EnableAutonomyForUnchangedAssistant(existing) || hasChanges;
+        hasChanges = RemoveObsoleteContextListTool(existing) || hasChanges;
         hasChanges = EnableMcpManagerForUnchangedAssistant(existing) || hasChanges;
         hasChanges = await MigrateCatalogAsync(existing, seeded) || hasChanges;
 
@@ -245,6 +246,20 @@ public sealed class AgentTemplateSeeder(
         return true;
     }
 
+    private static bool RemoveObsoleteContextListTool(IEnumerable<AgentTemplateDefinition> templates)
+    {
+        var changed = false;
+        foreach (var template in templates)
+        foreach (var binding in template.McpServerBindings.Where(b => b.Matches(BuiltInChatContextMcpServerTools.Descriptor)))
+        {
+            if (!binding.SelectedTools.Any(t => string.Equals(t, "list_marks", StringComparison.Ordinal))) continue;
+            binding.SelectedTools = binding.SelectedTools.Where(t => t != "list_marks").ToList();
+            if (!binding.SelectAllTools && binding.SelectedTools.Count == 0) binding.Enabled = false;
+            changed = true;
+        }
+        return changed;
+    }
+
     private static List<McpServerSessionBinding> CreateDefaultAssistantBindings() =>
     [
         .. CreateAutonomyAssistantBindings(),
@@ -254,7 +269,7 @@ public sealed class AgentTemplateSeeder(
     private static List<McpServerSessionBinding> CreateAutonomyAssistantBindings() =>
     [
         CreateDefaultProfileBinding(),
-        CreateBinding(BuiltInChatContextMcpServerTools.Descriptor, ["mark", "list_marks", "rewind"]),
+        CreateBinding(BuiltInChatContextMcpServerTools.Descriptor, ["mark", "rewind"]),
         CreateBinding(BuiltInScheduledTasksMcpServerTools.Descriptor, ["schedule", "list_schedules", "cancel_schedule"])
     ];
 

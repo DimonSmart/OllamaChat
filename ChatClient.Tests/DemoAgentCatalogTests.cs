@@ -172,7 +172,7 @@ public sealed class DemoAgentCatalogTests
         var context = Assert.Single(assistant.McpServerBindings, b => b.Matches(BuiltInChatContextMcpServerTools.Descriptor));
         Assert.True(context.Enabled);
         Assert.False(context.SelectAllTools);
-        Assert.Equal(new[] { "mark", "list_marks", "rewind" }, context.SelectedTools);
+        Assert.Equal(new[] { "mark", "rewind" }, context.SelectedTools);
         var schedule = Assert.Single(assistant.McpServerBindings, b => b.Matches(BuiltInScheduledTasksMcpServerTools.Descriptor));
         Assert.True(schedule.Enabled);
         Assert.False(schedule.SelectAllTools);
