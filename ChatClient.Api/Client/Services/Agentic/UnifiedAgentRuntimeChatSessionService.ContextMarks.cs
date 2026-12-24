@@ -33,6 +33,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
         lock (_lifecycleLock) operation = _contextMarks.Pending;
         if (operation is null) return;
         string message;
+        ChatContextMarkEvent? markEvent = null;
         try
         {
             var agent = _directAgent ?? throw new InvalidOperationException("No direct agent.");
@@ -59,7 +60,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
                 {
                     if (_resetting || generation != _generation || token.IsCancellationRequested)
                         throw new InvalidOperationException("Context operation was canceled.");
-                    _contextMarks.CommitMark(operation, snapshot);
+                    var mark = _contextMarks.CommitMark(operation, snapshot);
+                    markEvent = new(mark.Name, mark.CreatedAtUtc, mark.GotoCount, IsRewind: false);
                 }
                 message = $"Context mark saved: {operation.Name}";
             }
@@ -73,9 +75,11 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
                     if (_resetting || generation != _generation || token.IsCancellationRequested ||
                         !_contextMarks.CanCommit(operation))
                         throw new InvalidOperationException("A newer instruction or cancellation protected the context.");
+                    var updated = _contextMarks.CommitRewind(operation);
                     _directSession = restored;
+                    markEvent = new(updated.Name, updated.CreatedAtUtc, updated.GotoCount, IsRewind: true);
                 }
-                message = $"Context rewound to {operation.Name}. The transcript and external actions are preserved.";
+                message = $"Context rewound to {markEvent.Name}. The transcript and external actions are preserved. GOTO count: {markEvent.GotoCount}.";
             }
         }
         catch (Exception ex)
@@ -89,7 +93,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
         }
         if (generation == Interlocked.Read(ref _generation) && !_resetting)
         {
-            await AddMessageAsync(new AppChatMessage(message, DateTime.Now, AppChatRole.System, agentName: "Context"));
+            await AddMessageAsync(new AppChatMessage(message, DateTime.Now, AppChatRole.System, agentName: "Context")
+            { ContextMarkEvent = markEvent });
             Notify(SessionStateChanged);
         }
     }

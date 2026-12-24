@@ -23,6 +23,7 @@ public class AppChatMessageViewModel
     public bool IsStreaming { get; set; }
     public bool IsCanceled { get; set; }
     public SteeringMessageMetadata? Steering { get; set; }
+    public ChatContextMarkEvent? ContextMarkEvent { get; set; }
     public IReadOnlyList<AppChatMessageFile> Files { get; set; } = [];
     public string? AgentId { get; set; }
     public string? AgentName { get; set; }
@@ -40,6 +41,7 @@ public class AppChatMessageViewModel
         IsStreaming = message.IsStreaming;
         IsCanceled = message.IsCanceled;
         Steering = message.Steering?.Clone();
+        ContextMarkEvent = message.ContextMarkEvent;
         Files = message.Files;
         ToolInvocations = message.ToolInvocations;
         RagRetrievals = message.RagRetrievals;

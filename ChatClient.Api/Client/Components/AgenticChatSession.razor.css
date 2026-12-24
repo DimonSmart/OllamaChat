@@ -1,1 +1,22 @@
 .agentic-chat-image-preview { max-width: 150px; max-height: 150px; object-fit: cover; }
+
+
+.context-mark-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-block: 4px;
+    color: var(--mud-palette-text-secondary);
+    font-size: .75rem;
+    line-height: 1.4;
+    min-width: 0;
+}
+.context-mark-line::before, .context-mark-line::after {
+    content: "";
+    flex: 1 1 20px;
+    border-top: 1px solid var(--mud-palette-divider);
+}
+.context-mark-icon, .context-mark-count { flex: 0 0 auto; }
+.context-mark-label { min-width: 0; overflow-wrap: anywhere; }
+.context-mark-count { font-variant-numeric: tabular-nums; }

@@ -13,6 +13,7 @@ public interface IAppChatMessage : IEquatable<IAppChatMessage>
     bool IsStreaming { get; }
     bool IsCanceled { get; }
     SteeringMessageMetadata? Steering { get; }
+    ChatContextMarkEvent? ContextMarkEvent { get; }
     IReadOnlyList<AppChatMessageFile> Files { get; }
     IReadOnlyCollection<ToolInvocationViewState> ToolInvocations { get; }
     IReadOnlyCollection<RagRetrievalTrace> RagRetrievals { get; }

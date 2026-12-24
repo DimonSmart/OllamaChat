@@ -27,12 +27,26 @@
     <div class="@(!IsMultiAgent && !HasMultipleAssistantSpeakers() ? "chat-messages-content chat-dialog--single" : "chat-messages-content")">
     @{
         var messageIndex = 0;
+        var markCounts = Messages.Where(m => m.ContextMarkEvent is not null)
+            .Select(m => m.ContextMarkEvent!)
+            .GroupBy(m => (m.Name, m.CreatedAtUtc))
+            .ToDictionary(g => g.Key, g => g.Max(m => m.GotoCount));
     }
     @foreach (var message in Messages)
     {
         if (message.Role == AppChatRole.System)
         {
-            if (message.AgentName is "Context" or "MCP Manager")
+            if (message.ContextMarkEvent is { } mark)
+            {
+                var count = mark.IsRewind ? mark.GotoCount : markCounts[(mark.Name, mark.CreatedAtUtc)];
+                <div class="context-mark-line" role="group" title="@message.Content" @key="message.Id"
+                     aria-label="@($"{(mark.IsRewind ? "Rewind to" : "Context mark")} {mark.Name}; {count} successful transitions")">
+                    <span class="context-mark-icon" aria-hidden="true">@(mark.IsRewind ? "↶" : "⚑")</span>
+                    <span class="context-mark-label">@(mark.IsRewind ? "Rewind to" : "Mark") @mark.Name</span>
+                    <span class="context-mark-count">×@count</span>
+                </div>
+            }
+            else if (message.AgentName is "Context" or "MCP Manager")
             {
                 <MudText Typo="Typo.caption" Class="mud-text-secondary text-center my-1">@message.Content</MudText>
             }

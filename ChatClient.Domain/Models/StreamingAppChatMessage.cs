@@ -30,6 +30,7 @@ public class StreamingAppChatMessage(
     public ChatRunUsage? Usage { get; private set; }
     public bool IsCanceled { get; private set; }
     public SteeringMessageMetadata? Steering => null;
+    public ChatContextMarkEvent? ContextMarkEvent => null;
     public IReadOnlyList<AppChatMessageFile> Files { get; private set; } = [];
     private readonly List<ToolInvocationViewState> _toolInvocations = toolInvocations ?? [];
     public IReadOnlyCollection<ToolInvocationViewState> ToolInvocations => _toolInvocations.AsReadOnly();

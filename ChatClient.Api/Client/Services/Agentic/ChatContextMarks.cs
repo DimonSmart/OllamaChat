@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace ChatClient.Api.Client.Services.Agentic;
 
 public enum ChatContextOperationKind { Mark, Rewind }
-public sealed record ChatContextOperation(ChatContextOperationKind Kind, string Name, long InputRevision);
-public sealed record ChatContextMarkInfo(string Name, DateTimeOffset CreatedAtUtc, bool HasNewerInput);
+public sealed record ChatContextOperation(ChatContextOperationKind Kind, string Name, long InputRevision, long GotoCount = 0);
+public sealed record ChatContextMarkInfo(string Name, DateTimeOffset CreatedAtUtc, bool HasNewerInput, long GotoCount);
 
 /// <summary>Owned by the chat lifecycle lock. Never mutates the running framework session.</summary>
 internal sealed class ChatContextMarks
@@ -22,11 +22,12 @@ internal sealed class ChatContextMarks
         name = Normalize(name);
         if (Pending is not null)
             throw new InvalidOperationException("A context operation is already pending for this turn.");
+        var gotoCount = 0L;
         if (kind == ChatContextOperationKind.Rewind)
-            GetMark(name);
+            gotoCount = GetMark(name).GotoCount;
         else if (!marks.ContainsKey(name) && marks.Count >= MaximumMarks)
             throw new InvalidOperationException("Mark limit reached. Replace an existing named mark.");
-        return Pending = new(kind, name, Revision);
+        return Pending = new(kind, name, Revision, gotoCount);
     }
 
     public ChatContextMark GetMark(string name)
@@ -39,18 +40,26 @@ internal sealed class ChatContextMarks
     public bool CanCommit(ChatContextOperation operation) =>
         ReferenceEquals(Pending, operation) && operation.InputRevision == Revision;
 
-    public void CommitMark(ChatContextOperation operation, JsonElement snapshot)
+    public ChatContextMark CommitMark(ChatContextOperation operation, JsonElement snapshot)
     {
         if (operation.Kind != ChatContextOperationKind.Mark || !CanCommit(operation))
             throw new InvalidOperationException("Mark became stale.");
         if (snapshot.ValueKind != JsonValueKind.Object || snapshot.GetRawText().Length > 16 * 1024 * 1024)
             throw new InvalidOperationException("The native mark snapshot is invalid or too large.");
-        marks[operation.Name] = new(operation.Name, Revision, DateTimeOffset.UtcNow, snapshot.Clone());
+        return marks[operation.Name] = new(operation.Name, Revision, DateTimeOffset.UtcNow, snapshot.Clone());
+    }
+
+    public ChatContextMark CommitRewind(ChatContextOperation operation)
+    {
+        if (operation.Kind != ChatContextOperationKind.Rewind || !CanCommit(operation))
+            throw new InvalidOperationException("Rewind became stale.");
+        var mark = GetMark(operation.Name);
+        return marks[operation.Name] = mark with { GotoCount = checked(mark.GotoCount + 1) };
     }
 
     public void ClearPending() => Pending = null;
     public IReadOnlyList<ChatContextMarkInfo> List() => marks.Values
-        .Select(m => new ChatContextMarkInfo(m.Name, m.CreatedAtUtc, m.InputRevision != Revision)).ToArray();
+        .Select(m => new ChatContextMarkInfo(m.Name, m.CreatedAtUtc, m.InputRevision != Revision, m.GotoCount)).ToArray();
     public List<ChatContextMark> Snapshot() => marks.Values.ToList();
 
     public void Restore(long revision, IEnumerable<ChatContextMark>? saved)
@@ -61,7 +70,7 @@ internal sealed class ChatContextMarks
         foreach (var mark in (saved ?? []).Take(MaximumMarks))
             if (!string.IsNullOrWhiteSpace(mark.Name) && mark.Name.Length <= 80 &&
                 mark.InputRevision >= 0 && mark.InputRevision <= Revision &&
-                mark.Session.ValueKind == JsonValueKind.Object)
+                mark.Session.ValueKind == JsonValueKind.Object && mark.GotoCount >= 0)
                 marks[mark.Name] = mark with { Session = mark.Session.Clone() };
     }
 

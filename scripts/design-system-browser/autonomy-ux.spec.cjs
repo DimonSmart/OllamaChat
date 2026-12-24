@@ -10,7 +10,7 @@ test('agent creates a mark and timer, timer wakes the saved chat and agent rewin
   await input.fill('autonomy setup');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.getByText('Monitoring configured', { exact: true })).toBeVisible({ timeout: 30000 });
-  await expect(page.getByText('Context mark saved: watch', { exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByLabel('Context mark watch; 0 successful transitions')).toBeVisible({ timeout: 30000 });
   const schedule = page.locator('.mcp-call').filter({ has: page.locator('.mcp-call-summary').filter({ hasText: 'Schedule' }) });
   await expect(schedule).toHaveCount(1);
   await schedule.locator('.mcp-call-summary').click();
@@ -39,5 +39,15 @@ test('agent creates a mark and timer, timer wakes the saved chat and agent rewin
   await page.goto(base + '/chat');
   await row.locator('.open-chat-select').click();
   await expect(page.getByText('No build change',{exact:true})).toHaveCount(2);
-  await expect(page.getByText('Context rewound to watch. The transcript and external actions are preserved.',{exact:true})).toHaveCount(2);
+  await expect(page.getByLabel('Context mark watch; 2 successful transitions')).toBeVisible();
+  await expect(page.getByLabel('Rewind to watch; 1 successful transitions')).toBeVisible();
+  await expect(page.getByLabel('Rewind to watch; 2 successful transitions')).toBeVisible();
+  const markLine = page.getByLabel('Context mark watch; 2 successful transitions');
+  await expect(markLine).toContainText('×2');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const geometry = await markLine.evaluate(el => ({ display: getComputedStyle(el).display, width: el.clientWidth, scroll: el.scrollWidth }));
+    expect(geometry.display).toBe('flex');
+    expect(geometry.scroll).toBeLessThanOrEqual(geometry.width + 1);
+  }
 });

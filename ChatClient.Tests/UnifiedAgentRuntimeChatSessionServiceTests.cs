@@ -156,6 +156,12 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         }
         Assert.Equal(100, fixture.Service.Messages.Count(m => m.AgentId == $"timer:{timerId:D}"));
         Assert.Equal(100, fixture.Service.Messages.Count(m => m.Role == AppChatRole.System && m.Content.StartsWith("Context rewound")));
+        Assert.Equal(100, Assert.Single(fixture.Service.ListContextMarks()).GotoCount);
+        var events = fixture.Service.Messages.Select(m => m.ContextMarkEvent).OfType<ChatContextMarkEvent>().ToArray();
+        Assert.Equal(101, events.Length);
+        Assert.False(events[0].IsRewind);
+        Assert.Equal(Enumerable.Range(0, 101).Select(i => (long)i), events.Select(e => e.GotoCount));
+        Assert.All(events.Skip(1), e => Assert.True(e.IsRewind));
         await fixture.Service.ResetAsync(token);
     }
 
@@ -180,6 +186,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await turn;
         Assert.True(Assert.Single(fixture.Service.ListContextMarks()).HasNewerInput);
         Assert.Contains(fixture.Service.Messages, m => m.Content.StartsWith("Context operation not applied"));
+        Assert.Equal(0, Assert.Single(fixture.Service.ListContextMarks()).GotoCount);
+        Assert.DoesNotContain(fixture.Service.Messages, m => m.ContextMarkEvent?.IsRewind == true);
         fixture.ChatClient.OnRequest = _ => fixture.Service.RequestContextOperation(ChatContextOperationKind.Mark, "watch");
         await fixture.Service.SendAsync("continue", cancellationToken: token);
         Assert.False(Assert.Single(fixture.Service.ListContextMarks()).HasNewerInput);

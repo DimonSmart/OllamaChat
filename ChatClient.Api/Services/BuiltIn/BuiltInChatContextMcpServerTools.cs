@@ -27,7 +27,7 @@ public sealed class BuiltInChatContextMcpServerTools
         Apply(manager, identity, runtime => runtime.RequestContextOperation(ChatContextOperationKind.Rewind, name));
 
     [McpServerTool(Name = "list_marks", ReadOnly = true, UseStructuredContent = true)]
-    [Description("List marks for this chat and whether input arrived after each mark. Does not return private session snapshots.")]
+    [Description("List marks for this chat, their successful GOTO counts, and whether input arrived after each mark. Does not return private session snapshots.")]
     public static CallToolResult List(ChatManager manager, ChatSessionIdentity identity)
     {
         try
@@ -44,7 +44,9 @@ public sealed class BuiltInChatContextMcpServerTools
         try
         {
             var operation = action(Caller(manager, identity));
-            return Result(new { status = "Pending", name = operation.Name, message = "Applied only after a stable successful turn." });
+            return operation.Kind == ChatContextOperationKind.Rewind
+                ? Result(new { status = "Pending", name = operation.Name, gotoCount = operation.GotoCount, message = "GOTO count is the current committed count. Applied only after a stable successful turn." })
+                : Result(new { status = "Pending", name = operation.Name, message = "Applied only after a stable successful turn." });
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { return Error(ex.Message); }
     }
