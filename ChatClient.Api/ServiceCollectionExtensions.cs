@@ -61,7 +61,7 @@ public static class ServiceCollectionExtensions
         // Register the GUI's profile seeders as dependencies without invoking SeedAsync.
         // CompactionProfileService needs CompactionProfileSeeder even for read-only runs.
         services.AddSeeders();
-        services.AddCoreServices();
+        services.AddCoreServices(includeHostedDataProtection: false);
         services.AddPersistenceServices();
         services.AddRagServices(startBackgroundIndexer: false);
         services.AddAgenticServices();
@@ -69,7 +69,7 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    private static IServiceCollection AddCoreServices(this IServiceCollection services)
+    private static IServiceCollection AddCoreServices(this IServiceCollection services, bool includeHostedDataProtection = true)
     {
         services.AddSingleton<IWorkflowDefinitionCompiler, WorkflowDefinitionCompiler>();
         services.AddSingleton<GroupChatManagerRegistry>();
@@ -82,7 +82,14 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ChatManager>();
         services.AddSingleton<ChatClient.Api.Services.Dot.DotTaskDispatcher>();
         services.AddSingleton<IMcpServerConfigService, McpServerConfigService>();
+        // A CLI invocation needs the same on-demand key ring and application discriminator,
+        // but must not start Data Protection's optional hosted key-ring warmup.
+        var dataProtectionStart = services.Count;
         services.AddDataProtection().SetApplicationName("OllamaChat.Mcp");
+        if (!includeHostedDataProtection)
+            for (var index = services.Count - 1; index >= dataProtectionStart; index--)
+                if (services[index].ServiceType == typeof(IHostedService))
+                    services.RemoveAt(index);
         services.AddSingleton<McpRemoteTransportFactory>();
         services.AddSingleton<McpRegistryService>();
         services.AddSingleton<ILlmServerConfigService, LlmServerConfigService>();
