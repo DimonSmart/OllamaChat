@@ -4,6 +4,7 @@
 @using ChatClient.Api.Client.ViewModels
 @using ChatClient.Application.Services.Agentic
 @using ChatClient.Domain.Models
+@using ChatClient.Api.Services.Dreaming
 @using Microsoft.AspNetCore.Components
 @using Microsoft.Extensions.Logging
 @using Microsoft.JSInterop
@@ -13,6 +14,7 @@
 @inject IJSRuntime JSRuntime
 @inject IDialogService DialogService
 @inject ILogger<AgenticChatSession> Logger
+@inject DreamingService Dreaming
 
 <SessionInspector Title="@Title" AgentName="@AgentName" ModelLabel="@ModelLabel"
                   ParentChatTitle="@ParentChatTitle" OnOpenParent="@(() => ParentChatId is Guid id ? OnOpenRelatedChat.InvokeAsync(id) : Task.CompletedTask)"
@@ -28,9 +30,22 @@
     @{
         var messageIndex = 0;
         var markTags = new ContextMarkTags(Messages);
+        var archivedMessages = episodes.SelectMany(e => e.MessageIds.Select(id => (id, e))).ToDictionary(x => x.id, x => x.e);
     }
     @foreach (var message in Messages)
     {
+        if (archivedMessages.TryGetValue(message.Id, out var episode))
+        {
+            if (message.Id == episode.MessageIds[0])
+            {
+                <MudButton FullWidth="true" Variant="Variant.Text" Size="Size.Small" Class="mud-text-secondary"
+                           OnClick="@(() => ToggleEpisode(episode.Id))"
+                           aria-expanded="@expandedEpisodes.Contains(episode.Id)">
+                    @(expandedEpisodes.Contains(episode.Id) ? "▾" : "▸") Dreaming · @episode.Title · @episode.MessageIds.Length messages
+                </MudButton>
+            }
+            if (!expandedEpisodes.Contains(episode.Id)) continue;
+        }
         if (message.Role == AppChatRole.System)
         {
             if (!markTags.IsAttached(message.Id) && (message.AgentName is "Context" or "MCP Manager"))
@@ -375,6 +390,34 @@
     [Parameter] public string AgentName { get; set; } = "Active session";
     [Parameter] public string ModelLabel { get; set; } = string.Empty;
     [Parameter] public IReadOnlyList<McpServerSessionBinding>? McpBindings { get; set; }
+    [Parameter] public Guid ChatId { get; set; }
+    [Parameter] public string? SavedStorageRoot { get; set; }
+    private IReadOnlyList<DreamingEpisode> episodes = [];
+    private readonly HashSet<Guid> expandedEpisodes = [];
+    private string? loadedDreamingRoot;
+    private void ToggleEpisode(Guid id)
+    {
+        if (!expandedEpisodes.Add(id)) expandedEpisodes.Remove(id);
+    }
+    protected override void OnInitialized() => Dreaming.Changed += OnDreamingChanged;
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedDreamingRoot != SavedStorageRoot)
+        {
+            loadedDreamingRoot = SavedStorageRoot;
+            episodes = await Dreaming.GetEpisodesAsync(SavedStorageRoot, ChatId);
+        }
+    }
+    private void OnDreamingChanged(string root, Guid id)
+    {
+        if (id != ChatId || disposed || SavedStorageRoot != root) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed) return;
+            episodes = await Dreaming.GetEpisodesAsync(root, id);
+            if (!disposed) StateHasChanged();
+        });
+    }
     private bool isRespondingToToolApproval;
     private IDialogReference? toolApprovalDialog;
     private string? toolApprovalDialogRequestId;
@@ -394,6 +437,7 @@
     public void Dispose()
     {
         disposed = true;
+        Dreaming.Changed -= OnDreamingChanged;
         CloseToolApprovalDialog();
     }
 

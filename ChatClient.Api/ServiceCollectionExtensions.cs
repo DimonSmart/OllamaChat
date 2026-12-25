@@ -151,6 +151,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IWorkflowDefinitionService, WorkflowDefinitionService>();
         services.AddSingleton<IUserSettingsService, UserSettingsService>();
         services.AddSingleton<ISavedChatService, SavedChatService>();
+        services.AddSingleton<ChatClient.Api.Services.Dreaming.DreamingService>();
         services.AddSingleton<IChatTitleGenerator, FirstMessageChatTitleGenerator>();
         services.AddSingleton<IWorkspaceDirectoryService, WorkspaceDirectoryService>();
         services.AddSingleton<IWorkspaceService, WorkspaceService>();
@@ -325,6 +326,7 @@ public static class ServiceCollectionExtensions
 
         services.AddHostedService(sp => sp.GetRequiredService<ChatManager>());
         services.AddHostedService(sp => sp.GetRequiredService<ChatClient.Api.Services.Dot.DotTaskDispatcher>());
+        services.AddHostedService<ChatClient.Api.Services.Dreaming.DreamingWorker>();
         services.AddSingleton<ChatSelection>();
 
         return services;

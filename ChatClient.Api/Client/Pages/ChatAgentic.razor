@@ -278,6 +278,7 @@
         var activeSession = session.Runtime.ActiveSession;
         <AgenticChatSession @key="session.Id" @ref="chatSessionView"
                             Title="@session.Title"
+                            ChatId="session.Id" SavedStorageRoot="@session.Runtime.SavedStorageRoot"
                             ParentChatId="session.ParentChatId"
                             ParentChatTitle="@(session.ParentChatId is Guid parentId ? ChatManager.GetSession(parentId)?.Title ?? "Parent chat" : null)"
                             OnOpenRelatedChat="OpenRelatedChat"

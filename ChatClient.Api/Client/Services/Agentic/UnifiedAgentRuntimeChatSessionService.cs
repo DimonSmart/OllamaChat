@@ -1396,6 +1396,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         {
             var runCancellationToken = _cancellationTokenSource?.Token
                 ?? throw new InvalidOperationException("No active direct agent run cancellation token.");
+            if (_directRuntimeDefinition?.DreamingContext is { } dreaming)
+                await dreaming.RefreshAsync(SavedStorageRoot, runCancellationToken);
             await foreach (var update in _directAgent!.RunStreamingAsync(
                                input,
                                _directSession,

@@ -45,3 +45,14 @@ jobs:
           dotnet test ChatClient.Tests/ChatClient.Tests.csproj --no-build --configuration Release --filter-class "ChatClient.Tests.WorkspaceDirectoryServiceTests"
           dotnet test ChatClient.Tests/ChatClient.Tests.csproj --no-build --configuration Release --filter-class "ChatClient.Tests.LlmCassetteTests"
           dotnet test ChatClient.Tests/ChatClient.Tests.csproj --no-build --configuration Release --filter-class "ChatClient.Tests.LlmCassetteHarnessTests"
+
+  dreaming-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify Dreaming archive file lifecycle on Windows
+        run: dotnet test ChatClient.Tests/ChatClient.Tests.csproj --configuration Release --filter-class "ChatClient.Tests.DreamingTests"

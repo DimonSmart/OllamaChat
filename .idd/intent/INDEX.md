@@ -45,3 +45,4 @@ Git history is the source for deleted or previous document versions.
 | IDD-0038 | Spec | Chat context marks | Native session marks and user-input barriers | — |
 | IDD-0037 | Spec | Chat hierarchy | Logical parent/child relationships and hierarchical open-chat UI | — |
 | IDD-0039 | Spec | Dot | Persistent topic agents, task delivery and topic memory | — |
+| IDD-0040 | Spec | Dreaming | Background episodic memory, local index and recall | — |

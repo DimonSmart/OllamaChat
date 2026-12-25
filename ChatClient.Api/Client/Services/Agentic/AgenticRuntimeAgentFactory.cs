@@ -1,6 +1,7 @@
 using ChatClient.Application.Repositories;
 using ChatClient.Api.Services;
 using ChatClient.Api.Services.Sandbox;
+using ChatClient.Api.Services.Dreaming;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
@@ -54,7 +55,8 @@ internal sealed class HarnessAgentRuntimeDefinition(
     SteeringDeliveryMonitor? steeringDeliveryMonitor,
     ContextMarkProjectionSource? contextMarkProjection,
     AgentRuntimeResources ownedResources,
-    AgentExecutionSpec sourceSpec) : IDisposable
+    AgentExecutionSpec sourceSpec,
+    DreamingChatContext? dreamingContext = null) : IDisposable
 {
     public AIAgent Agent { get; } = agent;
     internal AgentExecutionSpec SourceSpec { get; } = sourceSpec.Clone();
@@ -72,6 +74,7 @@ internal sealed class HarnessAgentRuntimeDefinition(
     public IRagRetrievalTraceSink? RagRetrievalTraceSink { get; } = ragRetrievalTraceSink;
     public SteeringDeliveryMonitor? SteeringDeliveryMonitor { get; } = steeringDeliveryMonitor;
     internal ContextMarkProjectionSource? ContextMarkProjection { get; } = contextMarkProjection;
+    internal DreamingChatContext? DreamingContext { get; } = dreamingContext;
 
     public void Dispose() => ownedResources.Dispose();
 }
@@ -98,7 +101,8 @@ public sealed class AgenticRuntimeAgentFactory(
     ContextCaptureStore? contextCaptureStore = null,
     ILocalMarkdownPluginService? markdownPlugins = null,
     ISavedChatRepository? savedChatRepository = null,
-    IUserSettingsService? dotSettings = null)
+    IUserSettingsService? dotSettings = null,
+    DreamingService? dreaming = null)
 {
     internal async Task<HarnessAgentRuntimeDefinition> CreateAsync(
         AgentRunRequest request,
@@ -427,12 +431,21 @@ public sealed class AgenticRuntimeAgentFactory(
                     }
                 });
 
+            DreamingChatContext? dreamingContext = null;
+            if (supportsFunctions && dreaming is not null && markProjection is not null &&
+                request.RuntimeResources.PersistentChatId is Guid dreamingChatId &&
+                await dreaming.IsEnabledAsync(cancellationToken))
+            {
+                dreamingContext = new DreamingChatContext(dreaming, dreamingChatId, markProjection);
+                rootChatClient = new DreamingChatClient(rootChatClient, dreamingContext);
+            }
+
             var runtimeAgent = CreateRuntimeAgent(
                 rootChatClient, request, server, toolSet, knowledgeSearchService, hasConfiguredKnowledge,
                 supportsFunctions, ragConfiguration, todoProfile, agentModeProfile, fileAccessProfile,
                 workspaceStore, fileMemoryStore, shellExecutor, loggerFactory, compaction, ragTraceSink, skills.Source,
                 backgroundDefinitions.Select(static definition => definition.Agent).ToList(),
-                isBackgroundAgent: !includeBackgroundAgents);
+                isBackgroundAgent: !includeBackgroundAgents, dreaming: dreamingContext);
             return new HarnessAgentRuntimeDefinition(
                 runtimeAgent,
                 server,
@@ -456,7 +469,8 @@ public sealed class AgenticRuntimeAgentFactory(
                 steeringDeliveryMonitor,
                 markProjection,
                 resources,
-                request.Agent);
+                request.Agent,
+                dreamingContext);
         }
         catch
         {
@@ -588,7 +602,8 @@ public sealed class AgenticRuntimeAgentFactory(
         IRagRetrievalTraceSink? ragTraceSink,
         AgentSkillsSource? skillsSource,
         IReadOnlyList<AIAgent> backgroundAgents,
-        bool isBackgroundAgent)
+        bool isBackgroundAgent,
+        DreamingChatContext? dreaming = null)
     {
         // Harness owns the function-invocation loop, session history and compaction.
         // The direct-chat service must not rebuild any of that state from its UI transcript.
@@ -614,6 +629,16 @@ public sealed class AgenticRuntimeAgentFactory(
             ?? throw new InvalidOperationException("Harness chat options were not initialized.");
         var registeredTools = chatOptions.Tools
             ?? throw new InvalidOperationException("Harness chat tools were not initialized.");
+
+        if (dreaming is not null)
+        {
+            foreach (var tool in dreaming.Tools())
+            {
+                if (registeredTools.Any(t => t.Name == tool.Name))
+                    throw new InvalidOperationException($"Tool name '{tool.Name}' is reserved by Dreaming.");
+                registeredTools.Add(tool);
+            }
+        }
 
         if (fileAccessProfile is not null)
         {
@@ -665,6 +690,7 @@ public sealed class AgenticRuntimeAgentFactory(
         }
 
         ConfigureToolMode(chatOptions, toolSet, hasConfiguredKnowledge, ragConfiguration.SearchBehavior, shellExecutor);
+        if (dreaming is not null) chatOptions.ToolMode = ChatToolMode.Auto;
 
         var approvalPolicy = request.RuntimeResources.ToolApprovalPolicy;
         if (approvalPolicy is not null)
