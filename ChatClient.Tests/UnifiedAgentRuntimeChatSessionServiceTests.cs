@@ -1497,6 +1497,20 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public void DotRouting_RequiresDecisionOnlyForNewHumanInput()
+    {
+        var options = new ChatOptions { Tools = [AIFunctionFactory.Create(() => "queued", "delegate_topic")] };
+        ChatMessage user = new(ChatRole.User, "Remember an exact value");
+        Assert.Same(ChatToolMode.RequireAny, DotRoutingChatClient.RoutingOptions([user], options)!.ToolMode);
+        var call = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", "list_topics", new Dictionary<string, object?>())]);
+        var routed = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-2", "delegate_topic", new Dictionary<string, object?>())]);
+        Assert.Same(ChatToolMode.RequireAny, DotRoutingChatClient.RoutingOptions([user, call], options)!.ToolMode);
+        Assert.Same(ChatToolMode.Auto, DotRoutingChatClient.RoutingOptions([user, call, routed], options)!.ToolMode);
+        Assert.Same(ChatToolMode.None, DotRoutingChatClient.RoutingOptions([user, routed, new ChatMessage(ChatRole.User, "[Dot task result abc] completed")], options)!.ToolMode);
+        Assert.Null(options.ToolMode);
+    }
+
+    [Fact]
     public async Task Dot_DispatchesTwoTopicsWhileRootIsFreeAndDeliversExactResults()
     {
         var token = TestContext.Current.CancellationToken;
@@ -1537,6 +1551,9 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             await BuiltInDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
                 dispatcher, "Spanish", "Practice thirty", token);
+            await BuiltInDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
+                Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
+                dispatcher, "FIGVAM", "Retry of the same original message", token);
             var tasks = (await ChatClient.Api.Services.Dot.DotTaskStore.ReadAsync(root, token)).ToArray();
             Assert.Equal(2, tasks.Length);
             Assert.Equal(childA.Id, tasks[0].TopicChatId);

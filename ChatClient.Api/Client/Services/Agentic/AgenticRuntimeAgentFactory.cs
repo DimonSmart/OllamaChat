@@ -1,3 +1,4 @@
+using ChatClient.Application.Repositories;
 using ChatClient.Api.Services;
 using ChatClient.Api.Services.Sandbox;
 using ChatClient.Application.Services;
@@ -95,7 +96,9 @@ public sealed class AgenticRuntimeAgentFactory(
     IAgentTemplateService? agentTemplateService = null,
     IConfiguration? configuration = null,
     ContextCaptureStore? contextCaptureStore = null,
-    ILocalMarkdownPluginService? markdownPlugins = null)
+    ILocalMarkdownPluginService? markdownPlugins = null,
+    ISavedChatRepository? savedChatRepository = null,
+    IUserSettingsService? dotSettings = null)
 {
     internal async Task<HarnessAgentRuntimeDefinition> CreateAsync(
         AgentRunRequest request,
@@ -400,6 +403,29 @@ public sealed class AgenticRuntimeAgentFactory(
             {
                 resources.Own(backgroundDefinition);
             }
+
+            if (request.Agent.Id == DotAgentDefinitions.DotId && !request.RuntimeResources.IsHeadlessExecution)
+                rootChatClient = new DotRoutingChatClient(rootChatClient, async token =>
+                {
+                    if (savedChatRepository is null || dotSettings is null ||
+                        request.RuntimeResources.PersistentChatId is not Guid dotId) return null;
+                    try
+                    {
+                        var storage = (await dotSettings.GetSettingsAsync(token)).SavedChats.StorageRoot;
+                        var topics = (await savedChatRepository.GetAllAsync(storage, token))
+                            .Where(t => t.ParentChatId == dotId).ToArray();
+                        return System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            topics = topics.Take(32).Select(t => new { title = t.Title, description = t.TopicDescription }),
+                            hasMore = topics.Length > 32
+                        });
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogWarning(ex, "Dot topic catalog projection was unavailable.");
+                        return null;
+                    }
+                });
 
             var runtimeAgent = CreateRuntimeAgent(
                 rootChatClient, request, server, toolSet, knowledgeSearchService, hasConfiguredKnowledge,

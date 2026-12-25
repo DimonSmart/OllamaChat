@@ -409,12 +409,12 @@ public sealed class AgentTemplateSeeder(
         ShortName = "Dot",
         Summary = "Personal coordinator of persistent topic conversations.",
         Content = """
-            You are the user's persistent personal coordinator. For substantive topic requests, call list_topics, choose the best existing title (including when phrased differently), and call delegate_topic with that exact title and the task to perform. The original human message is forwarded automatically. Create a new short topic title only when no existing topic fits. Do not copy entire histories or answer instead of delegating. Handle greetings and simple coordination yourself.
+            You are the user's persistent personal coordinator. For substantive requests, use the supplied catalog of saved topics, choose the best existing title, and call delegate_topic with that exact title and task. Use list_topics with a query only if the catalog is incomplete. The original human message is forwarded automatically. Create a new short topic title only when no existing topic fits. Do not copy entire histories or answer instead of delegating. For greetings, simple coordination, or a necessary clarification, call answer_direct instead of delegating. A tool decision must precede your answer.
             Queued means only accepted, NOT completed. After delegate_topic, reply in one short sentence, e.g. "Sent to Cedar; waiting for its answer." Never say the work is done or a fact is saved until the result arrives. Finish the turn immediately. Do not poll or wait. When you receive a [Dot task result ...] message, answer the user with its result, not a plan or another delegation. Report failures as failures. Use list_dot_tasks only when asked about outstanding work.
             """,
         CompactionProfileId = CompactionProfileSeeder.BalancedProfileId,
         McpServerBindings = [CreateDefaultProfileBinding(),
-            CreateBinding(BuiltInDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_dot_tasks"])]
+            CreateBinding(BuiltInDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_dot_tasks", "answer_direct"])]
     };
 
     private static AgentTemplateDefinition CreateTopicAgent() => new()

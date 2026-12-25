@@ -92,12 +92,24 @@ internal sealed class BuiltInDotMcpServerTools
                         settings, root.Id, DotAgentDefinitions.TopicId.ToString("D"), topic, null, null, cancellationToken);
                     id = child.Id;
                 }
+                if (original is not null && outstanding.FirstOrDefault(t => t.DotChatId == root.Id &&
+                    t.TopicChatId == id && t.OriginalMessageId == original.Id) is { } accepted)
+                    return new { taskId = accepted.Id, chatId = id, status = accepted.State.ToString() };
                 var task = new DotTask(Guid.NewGuid(), root.Id, id, topic, request.Trim(), DateTimeOffset.UtcNow,
                     OriginalMessageId: original?.Id, OriginalUserMessage: original?.Content);
                 await DotTaskStore.SaveAsync(storage, task, cancellationToken);
                 return new { taskId = task.Id, chatId = id, status = "Queued" };
             }
             finally { dispatcher.RouteGate.Release(); }
+        });
+
+    [McpServerTool(Name = "answer_direct", ReadOnly = true, UseStructuredContent = true)]
+    [Description("Choose only for greetings, general coordination, or a clarification when no topic work is needed. Then reply directly.")]
+    public static Task<object> AnswerDirectAsync(ChatManager manager, ChatSessionIdentity identity) =>
+        BuiltInChatManagementMcpServerTools.SafeAsync(() =>
+        {
+            Root(manager, identity);
+            return Task.FromResult<object>(new { status = "DirectResponse" });
         });
 
     [McpServerTool(Name = "list_dot_tasks", ReadOnly = true, UseStructuredContent = true)]
