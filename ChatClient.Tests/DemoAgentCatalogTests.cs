@@ -22,15 +22,15 @@ public sealed class DemoAgentCatalogTests
     private static readonly Guid ReadmeId = Guid.Parse("0ec2d881-8c37-4f45-9b53-1f564a82fca2");
 
     [Fact]
-    public async Task FreshCatalogHasTwelvePurposefulAgentsAndNoDanglingBackgroundReferences()
+    public async Task FreshCatalogHasFourteenPurposefulAgentsAndNoDanglingBackgroundReferences()
     {
         var fixture = new Fixture();
         await fixture.Seeder.SeedAsync();
-        Assert.Equal(12, fixture.Agents.Count);
-        Assert.Equal(12, fixture.Agents.Select(a => a.Id).Distinct().Count());
+        Assert.Equal(14, fixture.Agents.Count);
+        Assert.Equal(14, fixture.Agents.Select(a => a.Id).Distinct().Count());
         var assistant = Assert.Single(fixture.Agents, agent => agent.AgentName == "Default Assistant");
         AssertDefaultProfileBinding(assistant);
-        Assert.DoesNotContain(fixture.Agents.Where(agent => agent.Id != assistant.Id)
+        Assert.DoesNotContain(fixture.Agents.Where(agent => agent.Id != assistant.Id && agent.Id != DotAgentDefinitions.DotId && agent.Id != DotAgentDefinitions.TopicId)
             .SelectMany(agent => agent.McpServerBindings), binding => binding.Matches(BuiltInUserProfileMcpServerTools.Descriptor) ||
                 binding.Matches(BuiltInChatContextMcpServerTools.Descriptor) || binding.Matches(BuiltInScheduledTasksMcpServerTools.Descriptor));
         var code = Assert.Single(fixture.Agents, agent => agent.Id == CodeId);
@@ -50,7 +50,7 @@ public sealed class DemoAgentCatalogTests
         var ids = fixture.Agents.Select(a => a.Id).ToHashSet();
         Assert.All(fixture.Agents.SelectMany(a => a.BackgroundAgentIds), child => Assert.Contains(child, ids));
         await fixture.Seeder.SeedAsync();
-        Assert.Equal(12, fixture.Agents.Count);
+        Assert.Equal(14, fixture.Agents.Count);
     }
 
     [Theory]
@@ -245,7 +245,7 @@ public sealed class DemoAgentCatalogTests
             NullLogger<McpServerConfigSeeder>.Instance);
         await seeder.SeedAsync();
         Assert.Empty(external);
-        Assert.Equal(10, BuiltInMcpServerCatalog.Definitions.Count);
+        Assert.Equal(11, BuiltInMcpServerCatalog.Definitions.Count);
         var user = new McpServerConfig { Id = Guid.NewGuid(), Name = "My own MCP", Command = "my-own-mcp" };
         external.Add(user);
         await seeder.SeedAsync();

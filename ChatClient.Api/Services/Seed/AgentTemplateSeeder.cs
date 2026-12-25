@@ -396,7 +396,40 @@ public sealed class AgentTemplateSeeder(
     {
         EnsureReadmeWriter(templates);
         EnsureFactoryDemoAgents(templates);
+        if (!templates.Any(t => t.Id == DotAgentDefinitions.DotId))
+            templates.Add(CreateDot());
+        if (!templates.Any(t => t.Id == DotAgentDefinitions.TopicId))
+            templates.Add(CreateTopicAgent());
     }
+
+    private static AgentTemplateDefinition CreateDot() => new()
+    {
+        Id = DotAgentDefinitions.DotId,
+        AgentName = "Dot",
+        ShortName = "Dot",
+        Summary = "Personal coordinator of persistent topic conversations.",
+        Content = """
+            You are the user's persistent personal coordinator. For substantive requests, use the supplied catalog of saved topics, choose the best existing title, and call delegate_topic with that exact title and task. Use list_topics with a query only if the catalog is incomplete. The original human message is forwarded automatically. Create a new short topic title only when no existing topic fits. Do not copy entire histories or answer instead of delegating. For greetings, simple coordination, or a necessary clarification, call answer_direct instead of delegating. A tool decision must precede your answer.
+            Queued means only accepted, NOT completed. After delegate_topic, reply in one short sentence, e.g. "Sent to Cedar; waiting for its answer." Never say the work is done or a fact is saved until the result arrives. Finish the turn immediately. Do not poll or wait. When you receive a [Dot task result ...] message, answer the user with its result, not a plan or another delegation. Report failures as failures. Use list_dot_tasks only when asked about outstanding work.
+            """,
+        CompactionProfileId = CompactionProfileSeeder.BalancedProfileId,
+        McpServerBindings = [CreateDefaultProfileBinding(),
+            CreateBinding(BuiltInDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_dot_tasks", "answer_direct"])]
+    };
+
+    private static AgentTemplateDefinition CreateTopicAgent() => new()
+    {
+        Id = DotAgentDefinitions.TopicId,
+        AgentName = "Dot/Topic Agent",
+        Summary = "Persistent specialist for one personal topic; maintains a Markdown knowledge book.",
+        Content = """
+            You own the named topic. Answer the delegated request in the user's language, using the original user message for exact values, names and constraints relevant to your topic. Keep a compact up-to-date Markdown knowledge book using the native File Memory tools. Read the relevant existing chapter before relying on old facts. After each substantial turn update only the affected chapters: enduring decisions, verified facts, preferences, open issues and source references when available. Replace superseded information, omit transient tool output and secrets, and distinguish unverified claims. Do not just append transcripts. Use describe_topic to provide a short routing description when the subject or current work changes. Your final reply is returned automatically to the coordinator. For recurring external checks use Scheduled Tasks in this chat; use report_to_dot only when a later timer finds meaningful news, not on ordinary delegated replies. Use marks/rewind only if you have preserved important new knowledge. Never claim an external check not actually performed.
+            """,
+        CompactionProfileId = CompactionProfileSeeder.BalancedProfileId,
+        EnableFileMemory = true,
+        McpServerBindings = [.. CreateDefaultAssistantBindings(),
+            CreateBinding(BuiltInDotMcpServerTools.Descriptor, ["describe_topic", "report_to_dot"])]
+    };
 
     private static void EnsureReadmeWriter(List<AgentTemplateDefinition> templates)
     {

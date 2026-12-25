@@ -97,9 +97,20 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Install pinned external MCP into temporary tool directory
-        run: dotnet tool install --tool-path "$RUNNER_TEMP/local-vector-search" DimonSmart.LocalVectorSearchMcp --version 0.1.5
-      - name: Verify ordinary stdio connection without embeddings
+        run: dotnet tool install --tool-path "$RUNNER_TEMP/local-vector-search" DimonSmart.LocalVectorSearchMcp --version 0.1.8
+      - name: Cache pinned E5-small CPU model
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lvs-embedded-e5
+          key: lvs-embedded-e5-761b726d-v1
+      - name: Verify embedded semantic search over ordinary stdio
         run: |
+          set -euo pipefail
           export OLLAMACHAT_TEST_LOCAL_VECTOR_SEARCH_MCP="$RUNNER_TEMP/local-vector-search/local-vector-search-mcp"
+          export OLLAMACHAT_TEST_LOCAL_VECTOR_MODEL_CACHE="$RUNNER_TEMP/lvs-embedded-e5"
           test -x "$OLLAMACHAT_TEST_LOCAL_VECTOR_SEARCH_MCP"
+          mkdir -p "$RUNNER_TEMP/lvs-model-preparation"
+          "$OLLAMACHAT_TEST_LOCAL_VECTOR_SEARCH_MCP" --project-root "$RUNNER_TEMP/lvs-model-preparation" \
+            --embedding-provider embedded --embedding-model multilingual-e5-small \
+            --model-directory "$OLLAMACHAT_TEST_LOCAL_VECTOR_MODEL_CACHE" --prepare-model
           dotnet test ChatClient.Tests/ChatClient.Tests.csproj --configuration Release --filter FullyQualifiedName~ExternalMarkdownMcpIntegrationTests

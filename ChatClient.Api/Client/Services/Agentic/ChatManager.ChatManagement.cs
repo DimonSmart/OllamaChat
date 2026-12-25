@@ -149,7 +149,7 @@ public sealed partial class ChatManager
         }
     }
 
-    private Task NextStateChange()
+    internal Task NextStateChange()
     {
         lock (stateSignalGate)
             return stateSignal.Task;
@@ -226,11 +226,22 @@ public sealed partial class ChatManager
 
         var caller = GetSession(callerChatId)
             ?? throw new ChatManagementException("CallerUnavailable", "The calling chat is no longer open.");
+        return StartManagedMessage(callerChatId, caller.Title, targetChatId, message);
+    }
+
+    internal Guid? TryStartDotResult(Guid dotId, Guid topicId, string topicTitle, string message)
+    {
+        if (GetSession(dotId)?.Runtime.IsDotRoot != true)
+            return null;
+        return StartManagedMessage(topicId, topicTitle, dotId, message).RunId;
+    }
+
+    private ChatRunStartResult StartManagedMessage(Guid callerChatId, string callerTitle, Guid targetChatId, string message)
+    {
         var target = GetSession(targetChatId);
         if (target is null)
             return new ChatRunStartResult(ChatRunStartStatus.NotFound);
 
-        var callerTitle = caller.Title;
         ManagedChatRun run;
         Task operation;
         lock (target.Gate)

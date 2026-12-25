@@ -1,3 +1,4 @@
+using ChatClient.Application.Repositories;
 using ChatClient.Api.Services;
 using ChatClient.Api.Services.Sandbox;
 using ChatClient.Application.Services;
@@ -95,7 +96,9 @@ public sealed class AgenticRuntimeAgentFactory(
     IAgentTemplateService? agentTemplateService = null,
     IConfiguration? configuration = null,
     ContextCaptureStore? contextCaptureStore = null,
-    ILocalMarkdownPluginService? markdownPlugins = null)
+    ILocalMarkdownPluginService? markdownPlugins = null,
+    ISavedChatRepository? savedChatRepository = null,
+    IUserSettingsService? dotSettings = null)
 {
     internal async Task<HarnessAgentRuntimeDefinition> CreateAsync(
         AgentRunRequest request,
@@ -401,6 +404,29 @@ public sealed class AgenticRuntimeAgentFactory(
                 resources.Own(backgroundDefinition);
             }
 
+            if (request.Agent.Id == DotAgentDefinitions.DotId && !request.RuntimeResources.IsHeadlessExecution)
+                rootChatClient = new DotRoutingChatClient(rootChatClient, async token =>
+                {
+                    if (savedChatRepository is null || dotSettings is null ||
+                        request.RuntimeResources.PersistentChatId is not Guid dotId) return null;
+                    try
+                    {
+                        var storage = (await dotSettings.GetSettingsAsync(token)).SavedChats.StorageRoot;
+                        var topics = (await savedChatRepository.GetAllAsync(storage, token))
+                            .Where(t => t.ParentChatId == dotId).ToArray();
+                        return System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            topics = topics.Take(32).Select(t => new { title = t.Title, description = t.TopicDescription }),
+                            hasMore = topics.Length > 32
+                        });
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogWarning(ex, "Dot topic catalog projection was unavailable.");
+                        return null;
+                    }
+                });
+
             var runtimeAgent = CreateRuntimeAgent(
                 rootChatClient, request, server, toolSet, knowledgeSearchService, hasConfiguredKnowledge,
                 supportsFunctions, ragConfiguration, todoProfile, agentModeProfile, fileAccessProfile,
@@ -683,6 +709,16 @@ public sealed class AgenticRuntimeAgentFactory(
         ArgumentNullException.ThrowIfNull(toolSet);
         ArgumentNullException.ThrowIfNull(loggerFactory);
 
+        var persistentMemory = request.Agent.Id == DotAgentDefinitions.TopicId &&
+            request.RuntimeResources.PersistentChatId is Guid chatId && fileMemoryStore is not null
+            ? new FileMemoryProvider(fileMemoryStore,
+                _ => new FileMemoryState { WorkingFolder = $"topics/{chatId:N}" })
+            : null;
+        var providers = BuildContextProviders(request, knowledgeSearchService, hasConfiguredKnowledge,
+            supportsFunctions, ragConfiguration, loggerFactory, todoProfile, shellExecutor, ragTraceSink);
+        if (persistentMemory is not null)
+            providers.Add(persistentMemory);
+
         return new HarnessAgentOptions
         {
             DisableOpenTelemetry = false,
@@ -704,23 +740,14 @@ public sealed class AgenticRuntimeAgentFactory(
                 ? null
                 : BuildAgentModeProviderOptions(agentModeProfile),
             DisableWebSearch = true,
-            DisableFileMemory = !request.Agent.EnableFileMemory,
+            DisableFileMemory = !request.Agent.EnableFileMemory || persistentMemory is not null,
             FileMemoryStore = fileMemoryStore,
             FileAccessStore = workspaceStore,
             FileAccessProviderOptions = fileAccessProfile is null ? null : BuildFileAccessProviderOptions(fileAccessProfile),
             DisableAgentSkillsProvider = skillsSource is null,
             AgentSkillsSource = skillsSource,
             ChatHistoryProvider = BuildChatHistoryProvider(compaction),
-            AIContextProviders = BuildContextProviders(
-                request,
-                knowledgeSearchService,
-                hasConfiguredKnowledge,
-                supportsFunctions,
-                ragConfiguration,
-                loggerFactory,
-                todoProfile,
-                shellExecutor,
-                ragTraceSink),
+            AIContextProviders = providers,
 #pragma warning disable MAAI001
             DisableCompaction = compaction is null,
             CompactionStrategy = compaction?.Strategy,

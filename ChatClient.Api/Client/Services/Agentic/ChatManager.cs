@@ -139,6 +139,14 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
             session.SavedTitle = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
             session.Runtime.InitialTitle = session.SavedTitle;
             await session.Runtime.StartAsync(request, token, progress);
+            if (session.Runtime.IsDotRoot || session.Runtime.IsDotTopic)
+            {
+                if (session.Runtime.IsDotRoot && session.SavedTitle is null)
+                    session.Runtime.InitialTitle = session.SavedTitle = "Dot";
+                await session.Runtime.SaveDotCheckpointAsync();
+                if (session.Runtime.SavedStorageRoot is null)
+                    throw new InvalidOperationException("Dot requires enabled, writable saved chats.");
+            }
         }, cancellationToken);
 
     public Task<ManagedChatSession> RestoreAsync(SavedChatDocument chat,
