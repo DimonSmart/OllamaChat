@@ -10,6 +10,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Microsoft.Data.Sqlite;
+using DimonSmart.LocalVectorSearch.Embeddings;
+using DimonSmart.LocalVectorSearchMcp.Core.Embeddings;
+using System.Text.Json;
 
 namespace ChatClient.Tests;
 
@@ -140,6 +144,63 @@ public sealed class DreamingTests
             Assert.False(Directory.Exists(Path.Combine(root, ".dreaming", chat.Id.ToString("N"))));
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task ReadingPublishedArchiveReleasesSqliteFileBeforeDeletion()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), "dreaming-delete-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var chat = Discussion();
+            chat.NativeSession = new SavedChatNativeSession { SnapshotJson = "{}" };
+            chat.Launch.RuntimeReference = new("SavedAgent", Guid.NewGuid().ToString("D"));
+            await repository.SaveAsync(root, chat, token);
+            var episode = Assert.Single(DreamingEpisodes.Validate(DreamingEpisodes.Candidate(chat, []),
+                """{"episodes":[{"first":1,"last":2,"title":"Test","summary":"Done"}]}"""));
+            var archive = Path.Combine(root, ".dreaming", chat.Id.ToString("N"));
+            Directory.CreateDirectory(archive);
+            await File.WriteAllTextAsync(Path.Combine(archive, "episodes.json"),
+                JsonSerializer.Serialize(new[] { episode }, DreamingEpisodes.Json), token);
+            await File.WriteAllTextAsync(Path.Combine(archive, episode.FileName),
+                DreamingEpisodes.Markdown(episode, DreamingEpisodes.Source(chat, episode)!), token);
+            var indexPath = Path.Combine(archive, "index.sqlite");
+            // Minimal published-index fixture: this test exercises file ownership, not embedding quality.
+            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+                   { DataSource = indexPath, Pooling = false }.ToString()))
+            {
+                await connection.OpenAsync(token);
+                using var command = connection.CreateCommand();
+                command.CommandText = "create table chunks(path text, embedding_dimensions integer, embedding_model text);";
+                await command.ExecuteNonQueryAsync(token);
+                var profile = EmbeddedEmbeddingProvider.ProfileFor(EmbeddedModels.DefaultName);
+                command.CommandText = "insert into chunks values ($path, $dimensions, $model);";
+                command.Parameters.AddWithValue("$path", episode.FileName);
+                command.Parameters.AddWithValue("$dimensions", profile.Dimensions);
+                command.Parameters.AddWithValue("$model", profile.ModelIdentity);
+                await command.ExecuteNonQueryAsync(token);
+            }
+            var settings = new Mock<IUserSettingsService>();
+            settings.Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings
+            {
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, DreamingEnabled = true, StorageRoot = root }
+            });
+            using var pool = new EmbeddedEmbeddingProviderPool(new ConfigurationBuilder().Build());
+            using var services = new ServiceCollection().BuildServiceProvider();
+            var dreaming = new DreamingService(repository, settings.Object, services.GetRequiredService<IServiceScopeFactory>(),
+                pool, NullLogger<DreamingService>.Instance);
+            Assert.Equal(episode.Id, Assert.Single(await dreaming.GetEpisodesAsync(root, chat.Id, token)).Id);
+            Assert.NotNull(await dreaming.ReadAsync(root, chat.Id, episode.Id, 0, token));
+            // Windows refuses exclusive access if SQLite has retained a pooled file handle.
+            using (File.Open(indexPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            await dreaming.DeleteChatAsync(root, chat.Id, token);
+            Assert.False(Directory.Exists(archive));
+            Assert.Null(await repository.GetAsync(root, chat.Id, token));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     [Fact]

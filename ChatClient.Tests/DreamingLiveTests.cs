@@ -137,7 +137,7 @@ public sealed class DreamingLiveTests
                 Assert.NotNull(await dreaming.ReadAsync(chatRoot, id, target.Id, 0, token));
                 var archive = Path.Combine(chatRoot, ".dreaming", id.ToString("N"));
                 Assert.True(File.Exists(Path.Combine(archive, "index.sqlite")));
-                using (var connection = new SqliteConnection($"Data Source={Path.Combine(archive, "index.sqlite")};Mode=ReadOnly"))
+                using (var connection = new SqliteConnection($"Data Source={Path.Combine(archive, "index.sqlite")};Mode=ReadOnly;Pooling=False"))
                 {
                     connection.Open();
                     using var command = connection.CreateCommand();

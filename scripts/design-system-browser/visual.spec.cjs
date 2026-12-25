@@ -5,16 +5,15 @@ const path = require('node:path');
 const baseUrl = process.env.MCP_PICKER_BASE_URL || 'http://127.0.0.1:5080';
 const output = path.resolve(process.env.VISUAL_EVIDENCE_DIR || 'visual-evidence');
 const verify = process.env.VISUAL_REVISION !== 'before';
-// Both compared revisions launch interactive agents from the composer.
+// Both revisions use the current UI contract. The revision flag controls
+// additional assertions and evidence, not the age of the markup.
 const launchButtonName = 'Start empty session';
-const launchControl = page => verify
-  ? page.getByRole('button', { name: 'More launch actions', exact: true })
-  : page.getByRole('button', { name: launchButtonName, exact: true });
+const launchControl = page => page.getByRole('button', { name: 'More launch actions', exact: true });
 async function startEmpty(page) {
   const button = launchControl(page);
   await expect(button).toBeEnabled({ timeout: 30000 });
   await button.click();
-  if (verify) await page.getByRole('menuitem', { name: launchButtonName, exact: true }).click();
+  await page.getByRole('menuitem', { name: launchButtonName, exact: true }).click();
 }
 const sizes = [[1920,1080], [1280,800], [768,1024], [390,844]];
 const modelName = 'visual-model-with-a-long-technical-name-for-responsive-layout:latest';
@@ -40,7 +39,7 @@ async function dismissMobileChats(page) {
 }
 async function closeAllChats(page) {
   await showOpenChats(page);
-  const rows = page.locator(verify ? '.open-chat-list .open-chat-live' : '.open-chat-list .open-chat-row');
+  const rows = page.locator('.open-chat-list .open-chat-live');
   const confirmClose = async dialog => {
     if (dialog.type() === 'confirm' && dialog.message().startsWith('Close this chat and stop its current work?')) {
       await dialog.accept();
@@ -169,7 +168,7 @@ async function checkPicker(page, theme, w, h, save) {
   await first.getByRole('button', { name: 'Tools for Demo MCP 01' }).click();
   await expect(first.locator('.mcp-tool-row')).toHaveCount(50);
   await first.locator('.mcp-tool-row .mud-checkbox').first().click();
-  await expect(first.locator('.mcp-bindings-picker__state')).toHaveText(verify ? '49 selected' : '49/50 explicit');
+  await expect(first.locator('.mcp-bindings-picker__state')).toHaveText('49 selected');
   await save('mcp-expanded');
   const search = panel(page).getByRole('textbox', { name: 'Search servers and tools' });
   await search.fill('A very long MCP');
@@ -301,8 +300,8 @@ for (const [width, height] of sizes) for (const theme of ['dark','light']) {
   screen('application-settings', '/app-settings', p => p.getByRole('button', { name: 'Save application settings' }));
   screen('vector-search', '/vector-search', p => p.getByRole('button', { name: 'Search', exact: true }));
   screen('todo-profiles', '/todo-provider-profiles', p => p.getByRole('button', { name: 'Add Todo Profile' }));
-  screen('skills-profiles', '/agent-skills-profiles', p => p.getByRole('button', { name: verify ? 'Add profile' : 'Add Skills Profile' }));
-  screen('saved-chats', '/chats', p => verify ? p.locator('.multi-chat-layout[data-layout-ready="true"]') : p.getByPlaceholder('Search chats'), async (p, save) => { if (verify) { await showOpenChats(p); await save('unified-saved-chats'); } });
+  screen('skills-profiles', '/agent-skills-profiles', p => p.getByRole('button', { name: 'Add profile' }));
+  screen('saved-chats', '/chats', p => p.locator('.multi-chat-layout[data-layout-ready="true"]'), async (p, save) => { await showOpenChats(p); await save('unified-saved-chats'); });
 
 }
 
@@ -497,7 +496,7 @@ if (verify) {
 }
 
 
-// Keep baseline capture compatible with the old drawer.
+// Capture the current navigation on both revisions.
 const activity = page => page.locator('.activity-bar');
 const activityLink = (page, label) => activity(page).getByRole('link', { name: label, exact: true });
 const localLink = (page, route) => page.locator('#local-navigation a[href="' + route + '"]');
@@ -513,11 +512,11 @@ async function showLocal(page) {
 for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
   test('navigation evidence ' + theme + ' ' + width + 'x' + height, async ({ page }) => {
     await open(page, '/chat', p => launchControl(p), theme, width, height);
-    if (verify) await showOpenChats(page);
+    await showOpenChats(page);
     await assertSection(page, 'Chats');
     expect((await activity(page).boundingBox()).width).toBe(48);
-    await expect(activity(page).getByRole('link')).toHaveCount(verify ? 6 : 7);
-    for (const label of (verify ? ['Chats', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings'] : ['Chats', 'History', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings']))
+    await expect(activity(page).getByRole('link')).toHaveCount(6);
+    for (const label of ['Chats', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings'])
       await expect(activityLink(page, label)).toHaveAttribute('title', label);
     await expect(page.locator('#local-navigation')).toHaveCount(0);
     await capture(page, theme, width, height, 'navigation-default');

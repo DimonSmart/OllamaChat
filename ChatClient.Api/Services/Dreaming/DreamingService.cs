@@ -70,6 +70,14 @@ public sealed class DreamingService(
     {
         if (root is null) return [];
         var dir = DirectoryPath(root, id);
+        var gate = Gate(dir);
+        await gate.WaitAsync(token);
+        try { return await GetEpisodesCoreAsync(root, id, dir, token); }
+        finally { gate.Release(); }
+    }
+
+    private async Task<IReadOnlyList<DreamingEpisode>> GetEpisodesCoreAsync(string root, Guid id, string dir, CancellationToken token)
+    {
         try
         {
             if (!await IsEnabledAsync(token) || !File.Exists(Index(dir))) return [];
@@ -79,7 +87,7 @@ public sealed class DreamingService(
             if (episodes.Length == 0) return [];
             using var index = new SqliteConnection(new SqliteConnectionStringBuilder
             {
-                DataSource = Index(dir), Mode = SqliteOpenMode.ReadOnly
+                DataSource = Index(dir), Mode = SqliteOpenMode.ReadOnly, Pooling = false
             }.ToString());
             await index.OpenAsync(token);
             using var command = index.CreateCommand();
@@ -199,7 +207,7 @@ public sealed class DreamingService(
         await gate.WaitAsync(token);
         try
         {
-            var episodes = (await GetEpisodesAsync(root, id, token))
+            var episodes = (await GetEpisodesCoreAsync(root, id, dir, token))
                 .Where(e => allowedEpisodeIds is null || allowedEpisodeIds.Contains(e.Id)).ToArray();
             if (episodes.Length == 0) return [];
             await using var library = Open(dir, episodes);
