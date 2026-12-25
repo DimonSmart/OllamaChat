@@ -683,6 +683,9 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         RunAsync(text, [], includeUserMessage: true, sourceChatId, sourceChatTitle, cancellationToken);
 
     internal string? SavedStorageRoot => _savedChat?.StorageRoot;
+    internal bool IsDotRoot => IsDirectSavedAgent && DotAgentDefinitions.IsDot(_parameters?.RuntimeReference?.Id);
+    internal bool IsDotTopic => IsDirectSavedAgent && DotAgentDefinitions.IsTopic(_parameters?.RuntimeReference?.Id);
+    internal Task SaveDotCheckpointAsync() => CheckpointCurrentAsync();
     internal bool IsDirectSavedAgent => _parameters?.RuntimeReference?.Kind == AgentDefinitionKind.SavedAgent;
 
     internal Task SendFromTimerAsync(Guid timerId, string text, CancellationToken cancellationToken = default) =>
@@ -711,6 +714,17 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         if (IsAnswering || _resetting || PendingToolApproval is not null ||
             _activeRunCompletion is { Task.IsCompleted: false })
             throw new ChatSessionBusyException();
+
+        if (RequiresReset && (IsDotRoot || IsDotTopic) && savedChatService is not null && _savedChat is { } handle)
+        {
+            // Recover only the last stable native session. Never replay a failed instruction or tool call.
+            var stable = await savedChatService.GetAsync(handle.StorageRoot, handle.Id, cancellationToken);
+            if (stable is not null)
+            {
+                PreserveInterruptedDotMessages(stable);
+                await RestoreSavedChatAsync(stable, cancellationToken);
+            }
+        }
 
         if (RequiresReset)
         {
@@ -963,7 +977,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         if (chat.FormatVersion != SavedChatDocument.CurrentFormatVersion || chat.Launch.RuntimeReference is null ||
             !Enum.TryParse<AgentDefinitionKind>(chat.Launch.RuntimeReference.Kind, out var kind))
             throw new InvalidOperationException("Saved chat file is invalid.");
-        if (IsAnswering || PendingToolApproval is not null || RequiresReset)
+        var recoverDot = RequiresReset && (IsDotRoot || IsDotTopic) && chat.Id == Id;
+        if (IsAnswering || PendingToolApproval is not null || (RequiresReset && !recoverDot))
             throw new InvalidOperationException("Finish or stop the current response before opening another chat.");
 
         if (kind == AgentDefinitionKind.SavedAgent && string.IsNullOrWhiteSpace(chat.NativeSession?.SnapshotJson))
@@ -978,7 +993,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             await _runSetupGate.WaitAsync(cancellationToken);
             try
             {
-                if (_resetting || IsAnswering || PendingToolApproval is not null || RequiresReset)
+                if (_resetting || IsAnswering || PendingToolApproval is not null || (RequiresReset && !recoverDot))
                     throw new InvalidOperationException("Finish or stop the current response before opening another chat.");
 
                 var prepared = await PrepareSavedChatRestoreAsync(chat, kind, cancellationToken, progress, restoreStartedAt);
@@ -1275,6 +1290,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         SessionToolApprovalPolicy approvalPolicy,
         SandboxSessionHandle? sandboxSession) => new()
         {
+            PersistentChatId = sessionIdentity?.Id ?? Id,
             WorkspacePath = sandboxSession?.WorkspacePath ?? _parameters?.Overrides.WorkspacePath,
             Sandbox = sandboxSession?.Instance,
             ToolApprovalCoordinator = approvalCoordinator,
@@ -1949,13 +1965,35 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         _completedRuntimeMessageIds.Clear();
     }
 
+    private void PreserveInterruptedDotMessages(SavedChatDocument stable)
+    {
+        var existing = stable.Messages.Select(m => m.Id).ToHashSet();
+        // Keep the entire visible audit, and mark only messages missing from the last stable checkpoint as interrupted.
+        // On repeated recovery the saved interruption flags remain authoritative.
+        stable.Messages.AddRange(GetMessageSnapshot().Where(m => !m.IsStreaming && !existing.Contains(m.Id))
+            .Select(m => new AppChatMessage(m) { IsCanceled = true }));
+    }
+
     private async Task CheckpointCurrentAsync()
     {
         try
         {
-            if (_savedChatPersistenceSuppressed || savedChatService is null || chatTitleGenerator is null || RequiresReset || PendingToolApproval is not null || _parameters?.RuntimeReference is null ||
+            if (_savedChatPersistenceSuppressed || savedChatService is null || chatTitleGenerator is null || PendingToolApproval is not null || _parameters?.RuntimeReference is null ||
                 GetMessageSnapshot().Any(static message => message.IsStreaming) || !await savedChatService.IsAutoSaveEnabledAsync())
                 return;
+
+            if (RequiresReset)
+            {
+                // A failed Dot turn remains visible, but the prior native snapshot is the only resumable state.
+                if ((IsDotRoot || IsDotTopic) && _savedChat is { } stableHandle &&
+                    await savedChatService.GetAsync(stableHandle.StorageRoot, stableHandle.Id) is { } stable)
+                {
+                    PreserveInterruptedDotMessages(stable);
+                    stable.UpdatedAtUtc = DateTime.UtcNow;
+                    await savedChatService.UpdateCheckpointAsync(stable);
+                }
+                return;
+            }
 
             var handle = _savedChat;
             var existing = handle is { }

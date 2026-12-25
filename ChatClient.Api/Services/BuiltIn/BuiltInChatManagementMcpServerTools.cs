@@ -95,66 +95,75 @@ public sealed class BuiltInChatManagementMcpServerTools
         SafeAsync(async () =>
         {
             var callerId = RequireCaller(manager, identity);
-            var reference = new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, agentId?.Trim() ?? string.Empty);
-            var descriptor = await catalog.FindAsync(reference, cancellationToken)
-                ?? throw new ChatManagementException("AgentNotFound", "The requested saved agent was not found.");
-
-            Guid? requestedSandbox = null;
-            if (!string.IsNullOrWhiteSpace(sandboxProfileId))
-            {
-                if (!Guid.TryParse(sandboxProfileId, out var parsedSandbox))
-                    throw new ChatManagementException("InvalidSandboxProfileId", "sandboxProfileId must be a GUID.");
-                requestedSandbox = parsedSandbox;
-            }
-
-            var overrides = new AgentSessionOverrides
-            {
-                McpServerBindings = descriptor.LaunchCapabilities.SupportsMcpBindingOverrides
-                    ? descriptor.DefaultMcpServerBindings.Select(static binding => binding.Clone()).ToArray()
-                    : null,
-                WorkspacePath = descriptor.LaunchCapabilities.SupportsWorkspace && !string.IsNullOrWhiteSpace(workspacePath)
-                    ? workspacePath.Trim()
-                    : null,
-                SandboxProfileId = descriptor.LaunchCapabilities.SupportsSandboxProfile
-                    ? requestedSandbox
-                    : null
-            }.Snapshot();
-
-            var settings = await settingsService.GetSettingsAsync(cancellationToken);
-            var selection = AgentSessionDefinitionResolver.SelectChildModel(
-                descriptor.ConfiguredModel, manager.GetSession(callerId)?.Runtime.ActiveSession?.Model, settings.DefaultModel);
-            var resolved = await resolver.ResolveAsync(reference, new AgentSessionDefinitionRequest
-            {
-                UiModelSelection = selection,
-                UseCompleteModelSelection = true,
-                Inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-                Overrides = overrides
-            }, cancellationToken);
-
-            if (!resolved.Validation.CanLaunch)
-                throw new ChatManagementException(
-                    "LaunchValidation",
-                    string.Join(" ", resolved.Validation.Problems.Select(static problem => problem.Message)));
-
-            var request = new ChatEngineSessionStartRequest
-            {
-                Configuration = new AppChatConfiguration(resolved.DefaultModel?.ModelName ?? string.Empty, []),
-                Agents = [],
-                RuntimeParticipant = resolved.PresentationParticipant,
-                RuntimeReference = resolved.RuntimeReference,
-                RuntimeDefaultModel = resolved.DefaultModel,
-                LaunchBehavior = resolved.Descriptor.LaunchBehavior,
-                RuntimeInputs = resolved.Inputs,
-                Overrides = overrides
-            };
-
-            var session = await manager.CreateAsync(
-                request,
-                cancellationToken: cancellationToken,
-                title: title,
-                parentChatId: callerId);
+            var session = await CreateManagedChildAsync(manager, catalog, resolver, settingsService,
+                callerId, agentId, title, workspacePath, sandboxProfileId, cancellationToken);
             return new { chatId = session.Id, parentChatId = session.ParentChatId };
         });
+
+    internal static async Task<ManagedChatSession> CreateManagedChildAsync(
+        ChatManager manager, IAgentDefinitionCatalog catalog, IAgentSessionDefinitionResolver resolver,
+        IUserSettingsService settingsService, Guid callerId, string agentId, string? title,
+        string? workspacePath, string? sandboxProfileId, CancellationToken cancellationToken)
+    {
+        var reference = new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, agentId?.Trim() ?? string.Empty);
+        var descriptor = await catalog.FindAsync(reference, cancellationToken)
+            ?? throw new ChatManagementException("AgentNotFound", "The requested saved agent was not found.");
+
+        Guid? requestedSandbox = null;
+        if (!string.IsNullOrWhiteSpace(sandboxProfileId))
+        {
+            if (!Guid.TryParse(sandboxProfileId, out var parsedSandbox))
+                throw new ChatManagementException("InvalidSandboxProfileId", "sandboxProfileId must be a GUID.");
+            requestedSandbox = parsedSandbox;
+        }
+
+        var overrides = new AgentSessionOverrides
+        {
+            McpServerBindings = descriptor.LaunchCapabilities.SupportsMcpBindingOverrides
+                ? descriptor.DefaultMcpServerBindings.Select(static binding => binding.Clone()).ToArray()
+                : null,
+            WorkspacePath = descriptor.LaunchCapabilities.SupportsWorkspace && !string.IsNullOrWhiteSpace(workspacePath)
+                ? workspacePath.Trim()
+                : null,
+            SandboxProfileId = descriptor.LaunchCapabilities.SupportsSandboxProfile
+                ? requestedSandbox
+                : null
+        }.Snapshot();
+
+        var settings = await settingsService.GetSettingsAsync(cancellationToken);
+        var selection = AgentSessionDefinitionResolver.SelectChildModel(
+            descriptor.ConfiguredModel, manager.GetSession(callerId)?.Runtime.ActiveSession?.Model, settings.DefaultModel);
+        var resolved = await resolver.ResolveAsync(reference, new AgentSessionDefinitionRequest
+        {
+            UiModelSelection = selection,
+            UseCompleteModelSelection = true,
+            Inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            Overrides = overrides
+        }, cancellationToken);
+
+        if (!resolved.Validation.CanLaunch)
+            throw new ChatManagementException(
+                "LaunchValidation",
+                string.Join(" ", resolved.Validation.Problems.Select(static problem => problem.Message)));
+
+        var request = new ChatEngineSessionStartRequest
+        {
+            Configuration = new AppChatConfiguration(resolved.DefaultModel?.ModelName ?? string.Empty, []),
+            Agents = [],
+            RuntimeParticipant = resolved.PresentationParticipant,
+            RuntimeReference = resolved.RuntimeReference,
+            RuntimeDefaultModel = resolved.DefaultModel,
+            LaunchBehavior = resolved.Descriptor.LaunchBehavior,
+            RuntimeInputs = resolved.Inputs,
+            Overrides = overrides
+        };
+
+        return await manager.CreateAsync(
+            request,
+            cancellationToken: cancellationToken,
+            title: title,
+            parentChatId: callerId);
+    }
 
     [McpServerTool(Name = "send_message", UseStructuredContent = true)]
     [Description("Atomically sends a message to another idle chat and starts its processing. Returns immediately with a run id.")]
@@ -279,7 +288,7 @@ public sealed class BuiltInChatManagementMcpServerTools
             return new { chatId = targetId, closed = true };
         });
 
-    private static Guid RequireCaller(ChatManager manager, ChatSessionIdentity identity)
+    internal static Guid RequireCaller(ChatManager manager, ChatSessionIdentity identity)
     {
         if (identity.Id is not Guid callerId || manager.GetSession(callerId) is null)
             throw new ChatManagementException(
@@ -295,7 +304,7 @@ public sealed class BuiltInChatManagementMcpServerTools
         return id;
     }
 
-    private static async Task<object> SafeAsync(Func<Task<object>> action)
+    internal static async Task<object> SafeAsync(Func<Task<object>> action)
     {
         try
         {

@@ -77,6 +77,7 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
             if (File.Exists(target))
             {
                 var current = await ReadRequiredAsync(target, cancellationToken);
+                chat.TopicDescription = current.TopicDescription;
                 if (current.IsTitleManual)
                 {
                     chat.Title = current.Title;
@@ -97,6 +98,7 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
                 return;
 
             var current = await ReadRequiredAsync(target, cancellationToken);
+            chat.TopicDescription = current.TopicDescription;
             if (current.IsTitleManual)
             {
                 chat.Title = current.Title;
@@ -147,7 +149,8 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
                                      parentValue.TryGetGuid(out var parentId)
                     ? parentId
                     : null;
-                items.Add(new SavedChatSummary(id, titleValue.GetString() ?? "New chat", agentNameValue.GetString()!, updatedValue.GetDateTime(), created, reference, parentChatId));
+                items.Add(new SavedChatSummary(id, titleValue.GetString() ?? "New chat", agentNameValue.GetString()!, updatedValue.GetDateTime(), created, reference, parentChatId,
+                    root.TryGetProperty("topicDescription", out var description) && description.ValueKind == JsonValueKind.String ? description.GetString() : null));
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             { logger.LogWarning(ex, "Skipping unreadable saved chat file {Path}.", path); }

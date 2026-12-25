@@ -1497,6 +1497,159 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public async Task Dot_DispatchesTwoTopicsWhileRootIsFreeAndDeliversExactResults()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var settings = new Mock<IUserSettingsService>();
+            settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings
+            {
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = root }
+            });
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var saved = new SavedChatService(settings.Object, repository);
+            var title = new FirstMessageChatTitleGenerator();
+            var rootIdentity = new ChatSessionIdentity();
+            var identityA = new ChatSessionIdentity();
+            var identityB = new ChatSessionIdentity();
+            var dot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
+                sessionIdentity: rootIdentity, fixedTemplateId: DotAgentDefinitions.DotId);
+            var a = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
+                sessionIdentity: identityA, fixedTemplateId: DotAgentDefinitions.TopicId);
+            var b = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
+                sessionIdentity: identityB, fixedTemplateId: DotAgentDefinitions.TopicId);
+            a.ChatClient.BlockFirstCall = b.ChatClient.BlockFirstCall = true;
+            await using var provider = CreateManagerProvider((rootIdentity, dot), (identityA, a), (identityB, b));
+            await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+            using var dispatcher = new ChatClient.Api.Services.Dot.DotTaskDispatcher(manager,
+                provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatClient.Api.Services.Dot.DotTaskDispatcher>.Instance);
+            var parent = await manager.CreateAsync(dot.Request, token);
+            var childA = await manager.CreateAsync(a.Request, token, title: "FigVam", parentChatId: parent.Id);
+            var childB = await manager.CreateAsync(b.Request, token, title: "Spanish", parentChatId: parent.Id);
+            Assert.Equal(2, (await saved.GetAllAsync(token)).Count(x => x.ParentChatId == parent.Id));
+            var description = await BuiltInDotMcpServerTools.DescribeTopicAsync(manager, identityA, repository, "CI and deployments", token);
+            await manager.SendAsync(parent.Id, "first user request", cancellationToken: token);
+            await BuiltInDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
+                Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
+                dispatcher, "figvam", "Check build", token);
+            await BuiltInDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
+                Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
+                dispatcher, "Spanish", "Practice thirty", token);
+            var tasks = (await ChatClient.Api.Services.Dot.DotTaskStore.ReadAsync(root, token)).ToArray();
+            Assert.Equal(2, tasks.Length);
+            Assert.Equal(childA.Id, tasks[0].TopicChatId);
+            Assert.Equal(childB.Id, tasks[1].TopicChatId);
+            Assert.All(tasks, task => Assert.Equal("first user request", task.OriginalUserMessage));
+            Assert.All(tasks, task => Assert.NotNull(task.OriginalMessageId));
+            foreach (var task in tasks) await dispatcher.AdvanceAsync(root, task, saved, token);
+            await Task.WhenAll(a.ChatClient.FirstCallStarted.Task, b.ChatClient.FirstCallStarted.Task).WaitAsync(token);
+            Assert.True(childA.IsBusy);
+            Assert.True(childB.IsBusy);
+            Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(parent.Id, "switch topic", cancellationToken: token));
+            b.ChatClient.ReleaseFirstCall.TrySetResult();
+            await FinishTask(tasks[1].Id);
+            a.ChatClient.ReleaseFirstCall.TrySetResult();
+            await FinishTask(tasks[0].Id);
+            Assert.Contains(parent.View.Messages, m => m.RawContent.Contains(tasks[0].Id.ToString("D")) && m.RawContent.Contains("Check build"));
+            Assert.Contains(parent.View.Messages, m => m.RawContent.Contains(tasks[1].Id.ToString("D")) && m.RawContent.Contains("Practice thirty"));
+            // Simulate a host restart after a successful topic checkpoint but before persisting its result.
+            var interrupted = new ChatClient.Api.Services.Dot.DotTask(Guid.NewGuid(), parent.Id, childA.Id, "FigVam",
+                "Recovered request", DateTimeOffset.UtcNow, ChatClient.Api.Services.Dot.DotTaskState.Running, Guid.NewGuid());
+            Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(childA.Id,
+                ChatClient.Api.Services.Dot.DotTaskDispatcher.RequestMessage(interrupted), cancellationToken: token));
+            var called = a.ChatClient.Requests.Count;
+            await ChatClient.Api.Services.Dot.DotTaskStore.SaveAsync(root, interrupted, token);
+            await FinishTask(interrupted.Id);
+            Assert.Equal(called, a.ChatClient.Requests.Count);
+            Assert.Contains(parent.View.Messages, m => m.RawContent.Contains(interrupted.Id.ToString("D")) && m.RawContent.Contains("Recovered request"));
+            Assert.Equal("CI and deployments", (await saved.GetAsync(childA.Id, token))!.TopicDescription);
+            await manager.CloseAsync(childA.Id);
+            var catalog = await BuiltInDotMcpServerTools.ListTopicsAsync(manager, rootIdentity, repository, token);
+            var json = JsonSerializer.SerializeToElement(catalog);
+            var topics = json.GetProperty("topics").EnumerateArray().ToArray();
+            Assert.Equal(2, topics.Length);
+            Assert.Contains(topics, x => x.GetProperty("title").GetString() == "FigVam" && x.GetProperty("status").GetString() == "Closed");
+
+            async Task FinishTask(Guid id)
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                while (true)
+                {
+                    var current = (await ChatClient.Api.Services.Dot.DotTaskStore.ReadAsync(root, timeout.Token)).Single(x => x.Id == id);
+                    if (current.State == ChatClient.Api.Services.Dot.DotTaskState.Delivered) return;
+                    Assert.NotEqual(ChatClient.Api.Services.Dot.DotTaskState.DeliveryFailed, current.State);
+                    await dispatcher.AdvanceAsync(root, current, saved, timeout.Token);
+                    await Task.Delay(20, timeout.Token);
+                }
+            }
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task Dot_FailedTurnPreservesVisibleAuditAndRecoversWithoutReplay()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var settings = new Mock<IUserSettingsService>();
+            settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings
+            {
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = root }
+            });
+            var saved = new SavedChatService(settings.Object, new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance));
+            var identity = new ChatSessionIdentity();
+            var dot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: new FirstMessageChatTitleGenerator(),
+                sessionIdentity: identity, fixedTemplateId: DotAgentDefinitions.DotId);
+            dot.ChatClient.FailFirstCall = true;
+            await using var provider = CreateManagerProvider((identity, dot));
+            await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+            var chat = await manager.CreateAsync(dot.Request, token);
+            var initial = (await saved.GetAsync(chat.Id, token))!.NativeSession!.SnapshotJson;
+            await manager.SendAsync(chat.Id, "interrupted request", cancellationToken: token);
+            Assert.True(chat.Runtime.RequiresReset);
+            var interrupted = await saved.GetAsync(chat.Id, token);
+            Assert.Equal(initial, interrupted!.NativeSession!.SnapshotJson);
+            Assert.Contains(interrupted.Messages, m => m.Content == "interrupted request" && m.IsCanceled);
+            await manager.SendAsync(chat.Id, "new request", cancellationToken: token);
+            Assert.False(chat.Runtime.RequiresReset);
+            Assert.Equal(2, dot.ChatClient.Requests.Count);
+            Assert.DoesNotContain(dot.ChatClient.Requests[^1].Messages, m => m.Text == "interrupted request");
+            Assert.Contains(chat.View.Messages, m => m.RawContent == "interrupted request");
+            Assert.Contains(chat.View.Messages, m => m.RawContent == "new request");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task DotTopic_FileMemoryUsesStableChatFolder()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var identity = new ChatSessionIdentity { Id = Guid.NewGuid() };
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["AgentFileMemory:RootPath"] = root }).Build();
+            var fixture = CreateDirectFixture(enableFileMemory: true, supportsFunctionCalling: true,
+                configuration: configuration, sessionIdentity: identity, fixedTemplateId: DotAgentDefinitions.TopicId);
+            await fixture.Service.StartAsync(fixture.Request, token);
+            await fixture.Service.SendAsync("Remember a decision.", cancellationToken: token);
+            var state = await fixture.Service.GetSessionStateAsync(token);
+            Assert.Equal($"topics/{identity.Id:N}", state!.FileMemory!.WorkingFolder);
+            await fixture.Service.StartAsync(fixture.Request, token);
+            await fixture.Service.SendAsync("Another turn.", cancellationToken: token);
+            Assert.Equal($"topics/{identity.Id:N}", (await fixture.Service.GetSessionStateAsync(token))!.FileMemory!.WorkingFolder);
+            await fixture.Service.DisposeAsync();
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task ChatManager_ParallelSessionsRejectBusyAndCancelIndependently()
     {
         var token = TestContext.Current.CancellationToken;

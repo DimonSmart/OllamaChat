@@ -22,7 +22,7 @@ Create, edit, and reuse saved agent definitions instead of rebuilding an agent f
 - **Instructions and model settings:** role, behavior, model server, model, and optional tuning.
 - **Tools:** selected MCP server bindings and tool permissions.
 - **Knowledge:** attached Knowledge Stores and an optional retrieval policy.
-- **Harness capabilities:** Agent Skills, context compaction, TODO management, operating modes, and optional session-scoped File Memory.
+- **Harness capabilities:** Agent Skills, context compaction, TODO management, operating modes, and optional native File Memory.
 - **Controlled actions:** File Access policies and an explicit opt-in for sandboxed shell execution.
 - **Background Agents:** other saved agents made available for delegation by the Microsoft Agent Framework Harness.
 
@@ -90,10 +90,12 @@ Several independent mechanisms help manage longer-running work:
 
 - **Compaction Profiles** reduce the model's runtime context through configurable strategies such as tool-result compaction, summarization, history truncation, and sliding windows. A separate summarization model can be configured. Compaction does not remove messages from the visible transcript.
 - **Saved Chats** persist conversation transcripts locally and ordinarily checkpoint completed turns automatically. A compatible direct-agent chat restores its native Harness session; workflow restoration uses the recorded transcript and a currently valid workflow definition.
-- **File Memory** is an optional native Harness capability for retaining entries across turns **within the same agent session**. It is not cross-chat, durable user memory.
+- **File Memory** is an optional native Harness capability for retaining entries across turns. Ordinary sessions stay isolated; Dot topic agents use a stable chat-scoped folder. It is not cross-chat user memory.
 - **User Profile**, when explicitly connected through MCP bindings, provides a persistent flat string dictionary of up to 50 entries and 4096 characters across keys and values. Agents may update it only on explicit user request. It is not conversation memory or a knowledge base.
 
 Conversation history, compressed model context, session memory, and durable user preferences serve different purposes.
+
+**[Dot](docs/dot.md)** is a persistent personal coordinator. It automatically derives a topic catalog from saved child chats, delegates work asynchronously, and has each topic maintain its own Markdown knowledge book. Switch topics while previous tasks continue in the background.
 
 ### File Access and Sandboxed Shell Execution
 

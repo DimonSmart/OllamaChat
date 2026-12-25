@@ -683,6 +683,16 @@ public sealed class AgenticRuntimeAgentFactory(
         ArgumentNullException.ThrowIfNull(toolSet);
         ArgumentNullException.ThrowIfNull(loggerFactory);
 
+        var persistentMemory = request.Agent.Id == DotAgentDefinitions.TopicId &&
+            request.RuntimeResources.PersistentChatId is Guid chatId && fileMemoryStore is not null
+            ? new FileMemoryProvider(fileMemoryStore,
+                _ => new FileMemoryState { WorkingFolder = $"topics/{chatId:N}" })
+            : null;
+        var providers = BuildContextProviders(request, knowledgeSearchService, hasConfiguredKnowledge,
+            supportsFunctions, ragConfiguration, loggerFactory, todoProfile, shellExecutor, ragTraceSink);
+        if (persistentMemory is not null)
+            providers.Add(persistentMemory);
+
         return new HarnessAgentOptions
         {
             DisableOpenTelemetry = false,
@@ -704,23 +714,14 @@ public sealed class AgenticRuntimeAgentFactory(
                 ? null
                 : BuildAgentModeProviderOptions(agentModeProfile),
             DisableWebSearch = true,
-            DisableFileMemory = !request.Agent.EnableFileMemory,
+            DisableFileMemory = !request.Agent.EnableFileMemory || persistentMemory is not null,
             FileMemoryStore = fileMemoryStore,
             FileAccessStore = workspaceStore,
             FileAccessProviderOptions = fileAccessProfile is null ? null : BuildFileAccessProviderOptions(fileAccessProfile),
             DisableAgentSkillsProvider = skillsSource is null,
             AgentSkillsSource = skillsSource,
             ChatHistoryProvider = BuildChatHistoryProvider(compaction),
-            AIContextProviders = BuildContextProviders(
-                request,
-                knowledgeSearchService,
-                hasConfiguredKnowledge,
-                supportsFunctions,
-                ragConfiguration,
-                loggerFactory,
-                todoProfile,
-                shellExecutor,
-                ragTraceSink),
+            AIContextProviders = providers,
 #pragma warning disable MAAI001
             DisableCompaction = compaction is null,
             CompactionStrategy = compaction?.Strategy,

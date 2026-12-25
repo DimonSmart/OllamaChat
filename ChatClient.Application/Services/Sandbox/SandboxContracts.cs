@@ -147,6 +147,7 @@ public sealed record AgentSessionRuntimeResources
     public AgentExecutionPolicy? ExecutionPolicy { get; init; }
     public string? RootExecutionId { get; init; }
     public Guid? RootSavedAgentId { get; init; }
+    public Guid? PersistentChatId { get; init; }
 
     // Cloned per-run preflight snapshots; never resolve mutable provider profiles twice.
     public FileAccessProviderProfile? HeadlessFileAccessProfile { get; init; }

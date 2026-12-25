@@ -80,6 +80,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<McpServerSessionContext>();
         services.AddSingleton<BuiltInMcpConnectionFactory>();
         services.AddSingleton<ChatManager>();
+        services.AddSingleton<ChatClient.Api.Services.Dot.DotTaskDispatcher>();
         services.AddSingleton<IMcpServerConfigService, McpServerConfigService>();
         services.AddDataProtection().SetApplicationName("OllamaChat.Mcp");
         services.AddSingleton<McpRemoteTransportFactory>();
@@ -316,6 +317,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMcpServerInternalEditorRegistry, McpServerInternalEditorRegistry>();
 
         services.AddHostedService(sp => sp.GetRequiredService<ChatManager>());
+        services.AddHostedService(sp => sp.GetRequiredService<ChatClient.Api.Services.Dot.DotTaskDispatcher>());
         services.AddSingleton<ChatSelection>();
 
         return services;
