@@ -107,6 +107,8 @@ public sealed class DotLiveTests
                 Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(dot.Id, input, cancellationToken: token));
                 var accepted = (await DotTaskStore.ReadAsync(chatRoot, token)).Where(t => !old.Contains(t.Id)).ToArray();
                 Assert.Single(accepted);
+                Assert.Contains(dot.Runtime.Messages, m => m.Role == AppChatRole.Assistant &&
+                    m.Content.Contains($"Queued: {accepted[0].Topic}. The result will appear here.", StringComparison.Ordinal));
                 var id = accepted[0].Id;
                 while (true)
                 {

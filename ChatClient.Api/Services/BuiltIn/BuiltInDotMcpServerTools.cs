@@ -93,7 +93,7 @@ internal sealed class BuiltInDotMcpServerTools
                     id = child.Id;
                 }
                 if (original is not null && outstanding.FirstOrDefault(t => t.DotChatId == root.Id &&
-                    t.TopicChatId == id && t.OriginalMessageId == original.Id) is { } accepted)
+                    t.TopicChatId == id && t.OriginalMessageId == original.Id && t.Request == request.Trim()) is { } accepted)
                     return new { taskId = accepted.Id, chatId = id, status = accepted.State.ToString() };
                 var task = new DotTask(Guid.NewGuid(), root.Id, id, topic, request.Trim(), DateTimeOffset.UtcNow,
                     OriginalMessageId: original?.Id, OriginalUserMessage: original?.Content);

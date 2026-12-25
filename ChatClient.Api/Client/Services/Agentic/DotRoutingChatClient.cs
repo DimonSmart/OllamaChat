@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
@@ -28,6 +29,41 @@ internal sealed class DotRoutingChatClient(IChatClient inner, Func<CancellationT
         return clone;
     }
 
+    // A successful queue acceptance is a host fact, not a model inference. Short-circuit the
+    // extra LLM invocation after delegation so it cannot claim the task has already completed.
+    internal static string? QueuedAcknowledgement(IReadOnlyList<ChatMessage> messages)
+    {
+        var index = -1;
+        for (var i = 0; i < messages.Count; i++)
+            if (messages[i].Role == ChatRole.User && messages[i].Contents.OfType<TextContent>().Any()) index = i;
+        if (index < 0 || messages[index].Text.StartsWith("[Dot task result ", StringComparison.Ordinal)) return null;
+        var turn = messages.Skip(index + 1).SelectMany(m => m.Contents).ToArray();
+        var calls = turn.OfType<FunctionCallContent>().Where(c => c.Name == "delegate_topic").ToArray();
+        if (calls.Length == 0) return null;
+        var topics = new List<string>();
+        foreach (var call in calls)
+        {
+            var result = turn.OfType<FunctionResultContent>().LastOrDefault(r => r.CallId == call.CallId);
+            if (result?.Result is null) return null;
+            try
+            {
+                var data = JsonSerializer.SerializeToElement(result.Result);
+                if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("structuredContent", out var structured) ||
+                    structured.ValueKind != JsonValueKind.Object || !structured.TryGetProperty("taskId", out var id) ||
+                    !id.TryGetGuid(out _) || !structured.TryGetProperty("status", out var status) ||
+                    status.GetString() is not ("Queued" or "Running" or "Ready" or "Delivering"))
+                    return null;
+                if (call.Arguments?.TryGetValue("topic", out var topic) != true) return null;
+                topics.Add(topic?.ToString() ?? "Topic");
+            }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+            { return null; }
+        }
+        // Do not conceal a failed or unrelated tool call from the model.
+        if (turn.OfType<FunctionCallContent>().LastOrDefault()?.Name != "delegate_topic") return null;
+        return $"Queued: {string.Join(", ", topics.Distinct(StringComparer.OrdinalIgnoreCase))}. The result will appear here.";
+    }
+
     private async Task<IReadOnlyList<ChatMessage>> ProjectAsync(IReadOnlyList<ChatMessage> input,
         ChatOptions? options, CancellationToken token)
     {
@@ -53,6 +89,9 @@ internal sealed class DotRoutingChatClient(IChatClient inner, Func<CancellationT
         ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         var input = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
+        if (QueuedAcknowledgement(input) is { } acknowledgement)
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, acknowledgement))
+                { FinishReason = ChatFinishReason.Stop };
         var routed = RoutingOptions(input, options);
         return await base.GetResponseAsync(await ProjectAsync(input, routed, cancellationToken), routed, cancellationToken);
     }
@@ -61,6 +100,12 @@ internal sealed class DotRoutingChatClient(IChatClient inner, Func<CancellationT
         ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var input = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
+        if (QueuedAcknowledgement(input) is { } acknowledgement)
+        {
+            yield return new ChatResponseUpdate(ChatRole.Assistant, acknowledgement)
+                { FinishReason = ChatFinishReason.Stop, MessageId = Guid.NewGuid().ToString("N") };
+            yield break;
+        }
         var routed = RoutingOptions(input, options);
         await foreach (var update in base.GetStreamingResponseAsync(
             await ProjectAsync(input, routed, cancellationToken), routed, cancellationToken))
