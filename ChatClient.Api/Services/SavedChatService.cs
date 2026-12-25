@@ -4,7 +4,7 @@ using ChatClient.Domain.Models;
 
 namespace ChatClient.Api.Services;
 
-public sealed class SavedChatService(IUserSettingsService settingsService, ISavedChatRepository repository) : ISavedChatService
+public sealed class SavedChatService(IUserSettingsService settingsService, ISavedChatRepository repository, Dreaming.DreamingService? dreaming = null) : ISavedChatService
 {
     public async Task<IReadOnlyList<SavedChatSummary>> GetAllAsync(CancellationToken cancellationToken = default)
     {
@@ -66,7 +66,8 @@ public sealed class SavedChatService(IUserSettingsService settingsService, ISave
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var settings = await settingsService.GetSettingsAsync(cancellationToken);
-        await repository.DeleteAsync(settings.SavedChats.StorageRoot, id, cancellationToken);
+        if (dreaming is null) await repository.DeleteAsync(settings.SavedChats.StorageRoot, id, cancellationToken);
+        else await dreaming.DeleteChatAsync(settings.SavedChats.StorageRoot, id, cancellationToken);
     }
 
     public async Task<bool> IsAutoSaveEnabledAsync(CancellationToken cancellationToken = default) =>

@@ -97,6 +97,8 @@ Conversation history, compressed model context, session memory, and durable user
 
 **[Dot](docs/dot.md)** is a persistent personal coordinator. It automatically derives a topic catalog from saved child chats, delegates work asynchronously, and has each topic maintain its own Markdown knowledge book. Switch topics while previous tasks continue in the background.
 
+**[Dreaming](docs/dreaming.md)** optionally consolidates completed discussions in saved direct-agent chats into locally indexed episodes. The original conversation remains accessible; agents can search and recover past decisions without loading the complete dialogue.
+
 ### File Access and Sandboxed Shell Execution
 
 Grant agents deliberately scoped access to a session workspace:

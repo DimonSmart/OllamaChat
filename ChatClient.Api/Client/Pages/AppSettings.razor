@@ -44,6 +44,8 @@
                         <MudSelectItem Value="@AppChatHistoryMode.Summarize">Summarize</MudSelectItem>
                     </MudSelect>
                     <MudSwitch T="bool" @bind-Value="_settings.SavedChats.AutoSaveEnabled" Color="Color.Primary" Label="Automatically save completed chats" />
+                    <MudSwitch T="bool" @bind-Value="_settings.SavedChats.DreamingEnabled" Color="Color.Primary" Label="Dreaming: archive completed discussions in the background" />
+                    <MudText Typo="Typo.caption">Uses the chat's configured model to analyze saved text and local embeddings to index it. Original chat history is retained. Enable only for models you trust with this history. Reopen existing direct chats after enabling.</MudText>
                     <MudTextField T="string" Label="Saved chats folder" @bind-Value="_settings.SavedChats.StorageRoot" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
                 </AppSection>
 

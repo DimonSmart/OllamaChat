@@ -1,0 +1,19 @@
+# Dreaming: episodic memory
+
+Enable **Application Settings → Chat History → Dreaming**, with automatic saving enabled. Reopen an existing direct-agent chat after enabling. Dreaming uses its selected model in the background, so only enable it for models you trust with the saved conversation. It uses the same pinned local multilingual E5-small model cache as Knowledge Stores, with the same download policy.
+
+During idle periods the worker identifies completed older discussions, writes Markdown and builds a per-chat index. Original chat messages and native session snapshots remain intact. A Dreaming row can be expanded to inspect the full original discussion. Active turns, incomplete tool groups, GOTO histories, and unfinished Dot work are not collapsed. Ordinary Harness compaction still applies. The two read-only functions `search_memories` and `read_memory` retrieve prior facts and evidence scoped to this chat. No vector service or Ollama embedding model is needed. The first release is for direct saved agents, including Dot and its topics; workflows are unchanged.
+
+Run the optional real-model experiment:
+
+```bash
+export OLLAMACHAT_DREAMING_TEST_URL=http://localhost:11434/v1
+export OLLAMACHAT_DREAMING_TEST_MODEL=qwen3:4b
+# Optional predownloaded embedded E5 directory:
+# export OLLAMACHAT_DREAMING_EMBEDDING_DIR=/path/to/e5
+
+dotnet build ChatClient.Tests
+dotnet ChatClient.Tests/bin/Debug/net10.0/ChatClient.Tests.dll -class "*DreamingLiveTests"
+```
+
+It creates a separate test application and thirty visible messages, runs consolidation, closes and restores the saved agent, and verifies that the first model request lacks the randomly generated answer. The model must call the actual search tool, receive the fact in a tool result, and return it. It also checks chat isolation, persisted index and deletion.

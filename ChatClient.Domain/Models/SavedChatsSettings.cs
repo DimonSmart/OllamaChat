@@ -7,6 +7,9 @@ public sealed class SavedChatsSettings
     [JsonPropertyName("autoSaveEnabled")]
     public bool AutoSaveEnabled { get; set; } = true;
 
+    [JsonPropertyName("dreamingEnabled")]
+    public bool DreamingEnabled { get; set; }
+
     [JsonPropertyName("storageRoot")]
     public string StorageRoot { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OllamaChat", "Chats");

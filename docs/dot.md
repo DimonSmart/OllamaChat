@@ -12,7 +12,7 @@ Dot derives its topic catalog from its actual children in the Chats tree. It cre
 
 Dot's root chat remains available while topics work independently. Task acceptance and results are stored locally with original IDs; the host delivers them through the ordinary chat runtime when the root becomes idle. The app must remain running for background work. On restart queued tasks resume; uncertain interrupted work is reported rather than repeated. Completed topic answers and user-visible chat history are retained.
 
-The agent manages note consolidation; this is not a guarantee of perfect recall. A sufficiently capable tool-calling model matters. Native compaction, not the UI transcript, determines the model history. No separate topic registry or vector index is required.
+The agent manages note consolidation; this is not a guarantee of perfect recall. A sufficiently capable tool-calling model matters. Native compaction, not the UI transcript, determines the model history. No separate topic registry or vector index is required. Optional [Dreaming](dreaming.md) adds background episode archiving and local vector search to saved direct-agent chats, including Dot and its topics.
 
 ## Local-model experiment
 
