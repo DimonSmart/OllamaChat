@@ -97,8 +97,13 @@ public sealed class AgenticRuntimeAgentFactory(
             .Where(t => t.ParentChatId == toDotId).ToArray();
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            topics = topics.Take(32).Select(t => new { title = t.Title, description = t.TopicDescription,
-                agentId = t.RuntimeReference?.Id, agentName = t.AgentName }),
+            topics = topics.Take(32).Select(t => new
+            {
+                title = t.Title,
+                description = t.TopicDescription,
+                agentId = t.RuntimeReference?.Id,
+                agentName = t.AgentName
+            }),
             allowedAgents = catalog is null ? [] : await ToDotRoutingPolicy.DescribeAgentsAsync(configuration.ToDotRouting, catalog, token),
             hasMore = topics.Length > 32
         });
@@ -354,7 +359,8 @@ public sealed class AgenticRuntimeAgentFactory(
                 rootChatClient = new ToDotRoutingChatClient(rootChatClient, async token =>
                 {
                     if (savedChatRepository is null || toDotSettings is null ||
-                        request.RuntimeResources.PersistentChatId is not Guid toDotId) return null;
+                        request.RuntimeResources.PersistentChatId is not Guid toDotId)
+                        return null;
                     try
                     {
                         return await ReadToDotTopicCatalogAsync(savedChatRepository, toDotSettings, sessionIdentity, toDotId, token, definitionCatalog);

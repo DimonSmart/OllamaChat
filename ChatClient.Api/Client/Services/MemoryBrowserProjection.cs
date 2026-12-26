@@ -32,7 +32,8 @@ internal static class MemoryBrowserProjection
     {
         var tree = BuildTree(chats);
         var start = tree.ToList().FindIndex(row => row.Item.Id == rootId);
-        if (start < 0) return [];
+        if (start < 0)
+            return [];
         var root = tree[start];
         // The shared tree keeps descendants contiguous. Order by depth for the map,
         // preserving sibling title order within each level.

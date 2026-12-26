@@ -118,7 +118,8 @@ internal static class HarnessRuntimeAgentBuilder
         ConfigureTodoCompletionLoop(agentOptions, request.Agent);
 
         ConfigureToolMode(chatOptions, toolSet, hasConfiguredKnowledge, ragConfiguration.SearchBehavior, shellExecutor);
-        if (dreaming is not null) chatOptions.ToolMode = ChatToolMode.Auto;
+        if (dreaming is not null)
+            chatOptions.ToolMode = ChatToolMode.Auto;
 
         var approvalPolicy = request.RuntimeResources.ToolApprovalPolicy;
         if (approvalPolicy is not null)

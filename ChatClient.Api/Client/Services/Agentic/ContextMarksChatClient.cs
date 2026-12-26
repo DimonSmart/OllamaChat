@@ -41,14 +41,17 @@ internal sealed class ContextMarksChatClient(IChatClient inner, ContextMarkProje
     internal static IReadOnlyList<ChatMessage> Project(IEnumerable<ChatMessage> messages, IReadOnlyList<ChatContextMarkInfo> marks)
     {
         var input = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
-        if (marks.Count == 0) return input;
+        if (marks.Count == 0)
+            return input;
         var result = input.ToList();
         List<string> outside = [];
         foreach (var mark in marks)
         {
             var tag = "[Context mark " + JsonSerializer.Serialize(new
             {
-                name = mark.Name, gotoCount = mark.GotoCount, hasNewerInput = mark.HasNewerInput,
+                name = mark.Name,
+                gotoCount = mark.GotoCount,
+                hasNewerInput = mark.HasNewerInput,
                 snapshot = "end of marked turn"
             }) + "]";
             var index = -1;
@@ -74,8 +77,10 @@ internal sealed class ContextMarksChatClient(IChatClient inner, ContextMarkProje
         {
             var overview = "Active context marks outside the visible history (available for rewind):\n" + string.Join("\n", outside);
             var system = result.FindIndex(m => m.Role == ChatRole.System);
-            if (system >= 0) result[system] = Annotate(result[system], overview);
-            else result.Insert(0, new ChatMessage(ChatRole.System, overview));
+            if (system >= 0)
+                result[system] = Annotate(result[system], overview);
+            else
+                result.Insert(0, new ChatMessage(ChatRole.System, overview));
         }
         return result;
     }

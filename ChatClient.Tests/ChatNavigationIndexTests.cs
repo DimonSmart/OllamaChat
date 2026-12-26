@@ -42,8 +42,9 @@ public sealed class ChatNavigationIndexTests
     [Fact]
     public void MissingParentAndCycleRemainVisible()
     {
-        var a = Guid.NewGuid(); var b = Guid.NewGuid();
-        var rows = ChatNavigationIndex.Build([],[
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var rows = ChatNavigationIndex.Build([], [
             new(a, b, "a", "", At(0), false, true),
             new(b, a, "b", "", At(0), false, true),
             new(Guid.NewGuid(), Guid.NewGuid(), "orphan", "", At(-10), true, false)

@@ -39,7 +39,8 @@ internal static class ToDotTaskStore
     public static async Task<IReadOnlyList<ToDotTask>> ReadAsync(string root, CancellationToken token, bool includeDelivered = true)
     {
         var directory = DirectoryPath(root);
-        if (!Directory.Exists(directory)) return [];
+        if (!Directory.Exists(directory))
+            return [];
         var tasks = new List<ToDotTask>();
         var files = Directory.EnumerateFiles(directory, "*.json");
         var archive = Path.Combine(directory, "delivered");

@@ -112,8 +112,10 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
     {
         lock (gate)
         {
-            if (stopping || initializing.ContainsKey(id)) return false;
-            if (!sessions.TryGetValue(id, out var session)) return true;
+            if (stopping || initializing.ContainsKey(id))
+                return false;
+            if (!sessions.TryGetValue(id, out var session))
+                return true;
             lock (session.Gate)
                 return session.Status == OpenChatStatus.Idle && session.ActiveRun is null &&
                     session.Cancellation is not { IsCompleted: false } &&
@@ -273,7 +275,8 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
             throw new InvalidOperationException("Chat cannot continue autonomously.");
         lock (session.Gate)
         {
-            if (session.IsBusy || session.Elicitation.Pending.Count != 0) return null;
+            if (session.IsBusy || session.Elicitation.Pending.Count != 0)
+                return null;
             try
             {
                 return StartOperationLocked(session,

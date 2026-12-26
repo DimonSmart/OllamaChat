@@ -124,7 +124,10 @@ public sealed class ToDotMessagePresentationTests
         var original = new AppChatMessage(raw, DateTime.UtcNow, AppChatRole.User, agentId: Source);
         var historicalJson = System.Text.Json.JsonSerializer.Serialize(new
         {
-            original.Id, Content = "Set the cover.", original.Role, original.AgentId,
+            original.Id,
+            Content = "Set the cover.",
+            original.Role,
+            original.AgentId,
             DotDelivery = new { TaskId, Kind = ToDotDeliveryKind.Request, Topic = "FigVam" }
         });
         var restored = System.Text.Json.JsonSerializer.Deserialize<AppChatMessage>(historicalJson)!;

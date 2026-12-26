@@ -53,7 +53,11 @@ public sealed class DreamingLiveTests
             var serverId = Guid.NewGuid();
             await services.GetRequiredService<ILlmServerConfigService>().CreateAsync(new LlmServerConfig
             {
-                Id = serverId, Name = "Dreaming live test", BaseUrl = url!, ServerType = ServerType.ChatGpt, ApiKey = "local-test"
+                Id = serverId,
+                Name = "Dreaming live test",
+                BaseUrl = url!,
+                ServerType = ServerType.ChatGpt,
+                ApiKey = "local-test"
             });
             await services.GetRequiredService<IModelRuntimeLimitsRepository>().SaveAllAsync([
                 new ModelRuntimeLimits { ServerId = serverId, ModelName = model!, ContextWindowTokens = 8192, MaxOutputTokens = 1300 }
@@ -65,7 +69,8 @@ public sealed class DreamingLiveTests
             }, token);
             var template = new AgentTemplateDefinition
             {
-                AgentName = "Dreaming experiment", Summary = "Concise software development assistant",
+                AgentName = "Dreaming experiment",
+                Summary = "Concise software development assistant",
                 Content = "For project notes, respond briefly with Noted. When asked a question about a previous discussion and the answer is not in context, call search_memories, do not merely say you will search. Verify with original messages if necessary. Do not invent identifiers.",
                 Temperature = 0
             };
@@ -79,9 +84,12 @@ public sealed class DreamingLiveTests
             var dreaming = services.GetRequiredService<DreamingService>();
             var chat = await manager.CreateAsync(new ChatEngineSessionStartRequest
             {
-                Configuration = new AppChatConfiguration(model!, []), Agents = [],
-                RuntimeReference = resolved.RuntimeReference, RuntimeDefaultModel = resolved.DefaultModel,
-                RuntimeParticipant = resolved.PresentationParticipant, RuntimeInputs = resolved.Inputs,
+                Configuration = new AppChatConfiguration(model!, []),
+                Agents = [],
+                RuntimeReference = resolved.RuntimeReference,
+                RuntimeDefaultModel = resolved.DefaultModel,
+                RuntimeParticipant = resolved.PresentationParticipant,
+                RuntimeInputs = resolved.Inputs,
                 LaunchBehavior = resolved.Descriptor.LaunchBehavior
             }, token);
             string[] requests =

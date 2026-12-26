@@ -45,10 +45,20 @@ internal sealed class BuiltInToDotMcpServerTools
                 .Where(t => t.ParentChatId == root.Id && (string.IsNullOrWhiteSpace(query) ||
                     t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                     t.TopicDescription?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)).ToArray();
-            return new { topics = topics.Take(64)
-                .Select(t => new { chatId = t.Id, title = t.Title, description = t.TopicDescription,
-                    agentId = t.RuntimeReference?.Id, agentName = t.AgentName,
-                    status = manager.GetSession(t.Id)?.Status.ToString() ?? "Closed" }).ToArray(), hasMore = topics.Length > 64 };
+            return new
+            {
+                topics = topics.Take(64)
+                .Select(t => new
+                {
+                    chatId = t.Id,
+                    title = t.Title,
+                    description = t.TopicDescription,
+                    agentId = t.RuntimeReference?.Id,
+                    agentName = t.AgentName,
+                    status = manager.GetSession(t.Id)?.Status.ToString() ?? "Closed"
+                }).ToArray(),
+                hasMore = topics.Length > 64
+            };
         });
 
     [McpServerTool(Name = "delegate_topic", UseStructuredContent = true)]
@@ -148,10 +158,19 @@ internal sealed class BuiltInToDotMcpServerTools
             var tasks = await ToDotTaskStore.ReadAsync(root.Runtime.SavedStorageRoot!, cancellationToken);
             var own = tasks.Where(t => t.ToDotChatId == root.Id).Reverse().ToArray();
             var active = own.Where(t => t.State != ToDotTaskState.Delivered).ToArray();
-            return new { tasks = active.Take(64).Concat(own.Where(t => t.State == ToDotTaskState.Delivered).Take(8))
-                .Select(t => new { taskId = t.Id, topic = t.Topic, status = t.State.ToString(),
+            return new
+            {
+                tasks = active.Take(64).Concat(own.Where(t => t.State == ToDotTaskState.Delivered).Take(8))
+                .Select(t => new
+                {
+                    taskId = t.Id,
+                    topic = t.Topic,
+                    status = t.State.ToString(),
                     result = t.State == ToDotTaskState.DeliveryFailed ? t.Result is { Length: > 4000 } ? t.Result[..4000] + "…" : t.Result : null,
-                    error = t.Error }).ToArray(), hasMore = active.Length > 64 };
+                    error = t.Error
+                }).ToArray(),
+                hasMore = active.Length > 64
+            };
         });
 
     [McpServerTool(Name = "describe_topic", UseStructuredContent = true)]

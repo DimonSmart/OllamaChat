@@ -11,7 +11,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
 
     public IReadOnlyList<ChatContextMarkInfo> ListContextMarks()
     {
-        lock (_lifecycleLock) return _contextMarks.List();
+        lock (_lifecycleLock)
+            return _contextMarks.List();
     }
 
     public ChatContextOperation RequestContextOperation(ChatContextOperationKind kind, string name)
@@ -30,8 +31,10 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
     private async Task FinalizeContextOperationAsync(long generation, string? nativeAssistantMessageId, Guid? finalMessageId, string? nativeInputId)
     {
         ChatContextOperation? operation;
-        lock (_lifecycleLock) operation = _contextMarks.Pending;
-        if (operation is null) return;
+        lock (_lifecycleLock)
+            operation = _contextMarks.Pending;
+        if (operation is null)
+            return;
         string message;
         ChatContextMarkEvent? markEvent = null;
         var messages = GetMessageSnapshot();
@@ -71,7 +74,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
             else
             {
                 ChatContextMark mark;
-                lock (_lifecycleLock) mark = _contextMarks.GetMark(operation.Name);
+                lock (_lifecycleLock)
+                    mark = _contextMarks.GetMark(operation.Name);
                 var restored = await agent.DeserializeSessionAsync(mark.Session, cancellationToken: token);
                 lock (_lifecycleLock)
                 {
@@ -94,7 +98,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
         }
         finally
         {
-            lock (_lifecycleLock) _contextMarks.ClearPending();
+            lock (_lifecycleLock)
+                _contextMarks.ClearPending();
         }
         if (generation == Interlocked.Read(ref _generation) && !_resetting)
         {

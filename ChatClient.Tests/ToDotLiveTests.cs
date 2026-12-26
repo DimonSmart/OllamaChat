@@ -43,7 +43,11 @@ public sealed class ToDotLiveTests
             var serverId = Guid.NewGuid();
             await services.GetRequiredService<ILlmServerConfigService>().CreateAsync(new LlmServerConfig
             {
-                Id = serverId, Name = "ToDot live test", BaseUrl = url!, ServerType = ServerType.ChatGpt, ApiKey = "local-test"
+                Id = serverId,
+                Name = "ToDot live test",
+                BaseUrl = url!,
+                ServerType = ServerType.ChatGpt,
+                ApiKey = "local-test"
             });
             await services.GetRequiredService<IModelRuntimeLimitsRepository>().SaveAllAsync([
                 new ModelRuntimeLimits { ServerId = serverId, ModelName = model!, ContextWindowTokens = 8192, MaxOutputTokens = 1024 }
@@ -63,9 +67,12 @@ public sealed class ToDotLiveTests
             var saved = services.GetRequiredService<ISavedChatService>();
             var toDot = await manager.CreateAsync(new ChatEngineSessionStartRequest
             {
-                Configuration = new AppChatConfiguration(model!, []), Agents = [],
-                RuntimeReference = resolved.RuntimeReference, RuntimeDefaultModel = resolved.DefaultModel,
-                RuntimeParticipant = resolved.PresentationParticipant, RuntimeInputs = resolved.Inputs,
+                Configuration = new AppChatConfiguration(model!, []),
+                Agents = [],
+                RuntimeReference = resolved.RuntimeReference,
+                RuntimeDefaultModel = resolved.DefaultModel,
+                RuntimeParticipant = resolved.PresentationParticipant,
+                RuntimeInputs = resolved.Inputs,
                 LaunchBehavior = resolved.Descriptor.LaunchBehavior
             }, token);
             await dispatcher.StartAsync(token);
@@ -103,7 +110,8 @@ public sealed class ToDotLiveTests
             async Task<string> Send(string input)
             {
                 var old = (await ToDotTaskStore.ReadAsync(chatRoot, token)).Select(t => t.Id).ToHashSet();
-                while (toDot.IsBusy) await Task.Delay(250, token);
+                while (toDot.IsBusy)
+                    await Task.Delay(250, token);
                 Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(toDot.Id, input, cancellationToken: token));
                 var accepted = (await ToDotTaskStore.ReadAsync(chatRoot, token)).Where(t => !old.Contains(t.Id)).ToArray();
                 Assert.Single(accepted);
@@ -132,7 +140,8 @@ public sealed class ToDotLiveTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
         }
     }
 
@@ -159,7 +168,7 @@ public sealed class ToDotLiveTests
             var source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "ChatClient.Api"));
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = source, EnvironmentName = "Development" });
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["Storage:RootPath"] = root.FullName, ["AgentFileMemory:RootPath"] = Path.Combine(root.FullName, "Memory") });
+            { ["Storage:RootPath"] = root.FullName, ["AgentFileMemory:RootPath"] = Path.Combine(root.FullName, "Memory") });
             builder.Services.AddApplicationServices(builder.Configuration, builder.Environment);
             await using var app = builder.Build();
             await using var scope = app.Services.CreateAsyncScope();
@@ -169,18 +178,20 @@ public sealed class ToDotLiveTests
             await services.GetRequiredService<SandboxProfileSeeder>().SeedAsync();
             var serverId = Guid.NewGuid();
             await services.GetRequiredService<ILlmServerConfigService>().CreateAsync(new LlmServerConfig
-                { Id = serverId, Name = "ToDot coding live test", BaseUrl = url!, ServerType = ServerType.ChatGpt, ApiKey = "local-test" });
+            { Id = serverId, Name = "ToDot coding live test", BaseUrl = url!, ServerType = ServerType.ChatGpt, ApiKey = "local-test" });
             await services.GetRequiredService<IModelRuntimeLimitsRepository>().SaveAllAsync([
                 new ModelRuntimeLimits { ServerId = serverId, ModelName = model!, ContextWindowTokens = 8192, MaxOutputTokens = 1024 }
             ], token);
             var sandbox = Assert.Single(await services.GetRequiredService<ISandboxProfileService>().GetAllAsync());
             var workspace = await services.GetRequiredService<IWorkspaceService>().CreateAsync(new WorkspaceDefinition
-                { Name = "Isolated live test workspace", Path = workspaceRoot }, token);
+            { Name = "Isolated live test workspace", Path = workspaceRoot }, token);
             var coder = new AgentTemplateDefinition
             {
-                AgentName = "Coding test agent", Summary = "Clone public repositories and inspect source using the Docker shell.",
+                AgentName = "Coding test agent",
+                Summary = "Clone public repositories and inspect source using the Docker shell.",
                 Content = "You must inspect the real repository using the run_shell tool in the sandbox. Report only verified file contents. Never push changes.",
-                EnableShell = true, DefaultSandboxProfileId = sandbox.Id
+                EnableShell = true,
+                DefaultSandboxProfileId = sandbox.Id
             };
             await services.GetRequiredService<IAgentTemplateService>().CreateAsync(coder);
             await services.GetRequiredService<IUserSettingsService>().SaveSettingsAsync(new UserSettings
@@ -198,8 +209,11 @@ public sealed class ToDotLiveTests
             var saved = services.GetRequiredService<ISavedChatService>();
             var parent = await manager.CreateAsync(new ChatEngineSessionStartRequest
             {
-                Configuration = new AppChatConfiguration(model!, []), Agents = [], RuntimeReference = resolved.RuntimeReference,
-                RuntimeDefaultModel = resolved.DefaultModel, RuntimeParticipant = resolved.PresentationParticipant
+                Configuration = new AppChatConfiguration(model!, []),
+                Agents = [],
+                RuntimeReference = resolved.RuntimeReference,
+                RuntimeDefaultModel = resolved.DefaultModel,
+                RuntimeParticipant = resolved.PresentationParticipant
             }, token);
             await dispatcher.StartAsync(token);
             try

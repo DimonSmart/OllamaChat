@@ -24,7 +24,8 @@ internal static class ToDotDeliveryText
 
     internal static string ModelText(ToDotDeliveryMetadata? metadata, string content)
     {
-        if (metadata is null) return content;
+        if (metadata is null)
+            return content;
         // The historical envelope is part of the source hash in existing Dreaming manifests.
         var brand = metadata.EnvelopeVersion == ToDotDeliveryMetadata.LegacyEnvelopeVersion ? "Dot" : "ToDot";
         if (metadata.Kind == ToDotDeliveryKind.Request)
@@ -39,7 +40,8 @@ internal static class ToDotDeliveryText
 
     internal static void Tag(ChatMessage message, ToDotDeliveryMetadata? metadata)
     {
-        if (metadata is null) return;
+        if (metadata is null)
+            return;
         message.AdditionalProperties ??= new AdditionalPropertiesDictionary();
         message.AdditionalProperties[KindKey] = metadata.Kind.ToString();
         message.AdditionalProperties[TaskKey] = metadata.TaskId.ToString("D");

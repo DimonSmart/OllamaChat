@@ -26,8 +26,10 @@ public sealed class ToDotStorageCompatibilityTests
 
         var unrelated = new McpServerSessionBinding
         {
-            ServerId = Guid.NewGuid(), ServerName = "Built-in Dot",
-            SelectAllTools = false, SelectedTools = ["report_to_dot"]
+            ServerId = Guid.NewGuid(),
+            ServerName = "Built-in Dot",
+            SelectAllTools = false,
+            SelectedTools = ["report_to_dot"]
         };
         Assert.False(unrelated.IsToDotServer);
         Assert.Equal("report_to_dot", Assert.Single(unrelated.Clone().SelectedTools));
@@ -47,9 +49,14 @@ public sealed class ToDotStorageCompatibilityTests
             var topic = Guid.NewGuid();
             var json = JsonSerializer.Serialize(new
             {
-                Id = id, DotChatId = coordinator, TopicChatId = topic,
-                Topic = "FigVam", Request = "Set cover", Created = DateTimeOffset.UtcNow,
-                State = ToDotTaskState.Delivering, Result = "Cover set"
+                Id = id,
+                DotChatId = coordinator,
+                TopicChatId = topic,
+                Topic = "FigVam",
+                Request = "Set cover",
+                Created = DateTimeOffset.UtcNow,
+                State = ToDotTaskState.Delivering,
+                Result = "Cover set"
             });
             await File.WriteAllTextAsync(Path.Combine(directory, $"{id:N}.json"), json, token);
 

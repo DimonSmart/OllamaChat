@@ -156,8 +156,10 @@ public sealed class DemoAgentCatalogTests
         assistant.Content = assistant.Content.Split("\n\n", StringSplitOptions.None)[0];
         assistant.McpServerBindings.RemoveAll(b => !b.Matches(BuiltInUserProfileMcpServerTools.Descriptor));
         assistant.ModelName = "my-model";
-        if (customized) assistant.Content += " My own instruction.";
-        if (explicitlyDisabled) assistant.McpServerBindings[0].Enabled = false;
+        if (customized)
+            assistant.Content += " My own instruction.";
+        if (explicitlyDisabled)
+            assistant.McpServerBindings[0].Enabled = false;
         var previousContent = assistant.Content;
         await fixture.Seeder.SeedAsync();
         var migrated = Assert.Single(fixture.Agents, a => a.Id == assistant.Id);
@@ -190,7 +192,8 @@ public sealed class DemoAgentCatalogTests
         var assistant = Assert.Single(fixture.Agents, agent => agent.AgentName == "Default Assistant");
         assistant.Content = assistant.Content.Split("\n\nWhen the user asks to connect", StringSplitOptions.None)[0];
         assistant.McpServerBindings.RemoveAll(b => b.Matches(BuiltInMcpManagerTools.Descriptor));
-        if (customized) assistant.Content += " My custom rule.";
+        if (customized)
+            assistant.Content += " My custom rule.";
         await fixture.Seeder.SeedAsync();
         var refreshed = Assert.Single(fixture.Agents, agent => agent.Id == assistant.Id);
         if (customized)

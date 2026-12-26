@@ -51,7 +51,8 @@ public sealed class BuiltInMcpManagerTools
             $"Connect {remote.Candidate.Id} at {remote.Endpoint} to this chat? This enables its currently discovered tools. Only enter credentials intended for this server.",
             null, "connect_mcp_server", fields);
         var response = await chat.Elicitation.RequestAsync(prompt, cancellationToken);
-        if (response.Action != "accept") return new { status = "Declined" };
+        if (response.Action != "accept")
+            return new { status = "Declined" };
         cancellationToken.ThrowIfCancellationRequested();
 
         var config = existing ?? new McpServerConfig
@@ -98,16 +99,19 @@ public sealed class BuiltInMcpManagerTools
             var credentials = await chat.Elicitation.RequestAsync(new McpElicitationPrompt(remote.Candidate.Title, "form",
                 $"The server {remote.Endpoint} requires authentication. Enter its access token.", null, "connect_mcp_server",
                 [new("Authorization", "Access token", "string", "Token for this server only.", true, false, [], null, null, null, true)]), cancellationToken);
-            if (credentials.Action != "accept") return new { status = "Declined" };
+            if (credentials.Action != "accept")
+                return new { status = "Declined" };
             if (credentials.Content?.TryGetValue("Authorization", out var value) != true || string.IsNullOrWhiteSpace(value?.ToString()))
                 throw new InvalidOperationException("A credential is required.");
             var token = value!.ToString()!.Trim();
             transport.SetHeader(config, "Authorization", token.Contains(' ') ? token : "Bearer " + token);
-            try { tools = await transport.ProbeAsync(config, cancellationToken); }
+            try
+            { tools = await transport.ProbeAsync(config, cancellationToken); }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             { throw new InvalidOperationException("Connection verification failed. Check the credentials and permissions."); }
         }
-        if (tools.Length == 0) throw new InvalidOperationException("The server returned no tools.");
+        if (tools.Length == 0)
+            throw new InvalidOperationException("The server returned no tools.");
         cancellationToken.ThrowIfCancellationRequested();
         if (existing is null)
         {
@@ -122,8 +126,13 @@ public sealed class BuiltInMcpManagerTools
             finally { RegistrationGate.Release(); }
         }
         var queued = chat.Runtime.QueueMcpConnection(config, tools);
-        return new { status = queued ? "ConnectedForNextTurn" : "AlreadyConnected", server = config.Name,
-            toolCount = tools.Length, message = queued ? "Connection verified and saved. Tools become available after this turn completes." : "This chat already has a binding; existing tool permissions are retained." };
+        return new
+        {
+            status = queued ? "ConnectedForNextTurn" : "AlreadyConnected",
+            server = config.Name,
+            toolCount = tools.Length,
+            message = queued ? "Connection verified and saved. Tools become available after this turn completes." : "This chat already has a binding; existing tool permissions are retained."
+        };
     });
 
     internal static bool IsUnauthorized(Exception ex)
@@ -141,8 +150,11 @@ public sealed class BuiltInMcpManagerTools
         try
         {
             var result = await action();
-            return new() { Content = [new TextContentBlock { Text = JsonSerializer.Serialize(result) }],
-                StructuredContent = JsonSerializer.SerializeToElement(result) };
+            return new()
+            {
+                Content = [new TextContentBlock { Text = JsonSerializer.Serialize(result) }],
+                StructuredContent = JsonSerializer.SerializeToElement(result)
+            };
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)

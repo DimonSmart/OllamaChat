@@ -6,7 +6,8 @@ internal static class ApplicationNavigation
 {
     internal static ActivitySection SectionFor(Uri uri)
     {
-        if (ChatRoutes.IsChat(uri)) return ActivitySection.Chats;
+        if (ChatRoutes.IsChat(uri))
+            return ActivitySection.Chats;
         return uri.AbsolutePath.TrimEnd('/').ToLowerInvariant() switch
         {
             "/workflow-definitions" => ActivitySection.Workflows,

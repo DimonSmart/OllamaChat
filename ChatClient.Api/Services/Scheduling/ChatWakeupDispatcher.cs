@@ -44,7 +44,8 @@ public sealed class ChatWakeupDispatcher(
                 }
                 return false;
             }
-            if (inFlight.Count >= 64) return false;
+            if (inFlight.Count >= 64)
+                return false;
             deliveringRevision[id] = current.Revision;
             inFlight[id] = Task.Run(() => DeliverAsync(id, generation, current.Revision, delivery, firedAt, stopping.Token));
         }
@@ -97,7 +98,8 @@ public sealed class ChatWakeupDispatcher(
                 finally { state.Gate.Release(); }
                 if (turn is null)
                 {
-                    if (!Current(id, generation, revision)) break;
+                    if (!Current(id, generation, revision))
+                        break;
                     await Task.Delay(TimeSpan.FromMilliseconds(500), token);
                     continue;
                 }
@@ -143,25 +145,31 @@ public sealed class ChatWakeupDispatcher(
             {
                 inFlight.Remove(id);
                 deliveringRevision.Remove(id);
-                if (deferred.Remove(id, out var item)) next = item;
+                if (deferred.Remove(id, out var item))
+                    next = item;
             }
-            if (next is { } queued) Enqueue(id, queued.Generation, queued.FiredAt);
+            if (next is { } queued)
+                Enqueue(id, queued.Generation, queued.FiredAt);
             NotifyChanged();
         }
     }
 
     private void NotifyChanged()
     {
-        if (Changed is not { } subscribers) return;
+        if (Changed is not { } subscribers)
+            return;
         foreach (Action subscriber in subscribers.GetInvocationList())
-            try { subscriber(); } catch (Exception ex) { logger.LogDebug(ex, "Wakeup observer failed"); }
+            try
+            { subscriber(); }
+            catch (Exception ex) { logger.LogDebug(ex, "Wakeup observer failed"); }
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         Task[] tasks;
-        lock (gate) { stopping.Cancel(); tasks = inFlight.Values.ToArray(); }
+        lock (gate)
+        { stopping.Cancel(); tasks = inFlight.Values.ToArray(); }
         await Task.WhenAll(tasks).WaitAsync(cancellationToken);
     }
 }

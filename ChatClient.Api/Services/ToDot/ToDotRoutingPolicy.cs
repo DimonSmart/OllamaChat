@@ -14,14 +14,21 @@ internal static class ToDotRoutingPolicy
         foreach (var id in policy.AgentTemplateIds.Distinct().Where(policy.Allows).Where(id => id != ToDotAgentDefinitions.TopicId).Take(32))
         {
             var descriptor = await catalog.FindAsync(Reference(id), token);
-            if (descriptor is null || descriptor.DefinitionProblems.Count != 0) continue;
+            if (descriptor is null || descriptor.DefinitionProblems.Count != 0)
+                continue;
             var capabilities = descriptor.LaunchCapabilities;
-            agents.Add(new { agentId = id, name = descriptor.Name, description = descriptor.Description,
-                workspaceRequired = capabilities.SupportsWorkspace, sandboxRequired = capabilities.SupportsSandboxProfile,
+            agents.Add(new
+            {
+                agentId = id,
+                name = descriptor.Name,
+                description = descriptor.Description,
+                workspaceRequired = capabilities.SupportsWorkspace,
+                sandboxRequired = capabilities.SupportsSandboxProfile,
                 mcpServers = descriptor.DefaultMcpServerBindings.Where(b => b.Enabled).Take(8).Select(b => new
                 { name = b.ServerName, tools = b.SelectAllTools ? ["all"] : b.SelectedTools.Take(16).ToArray() }),
                 configured = (!capabilities.SupportsWorkspace || policy.WorkspaceId is not null) &&
-                    (!capabilities.SupportsSandboxProfile || descriptor.ConfiguredSandboxProfileId is Guid sandboxId && sandboxId != Guid.Empty) });
+                    (!capabilities.SupportsSandboxProfile || descriptor.ConfiguredSandboxProfileId is Guid sandboxId && sandboxId != Guid.Empty)
+            });
         }
         return agents.ToArray();
     }
@@ -88,11 +95,13 @@ internal static class ToDotRoutingPolicy
         var root = Path.GetFullPath(basePath);
         RequirePlainDirectory(root);
         var child = Path.Combine(root, "todot-" + Guid.NewGuid().ToString("N"));
-        if (Directory.Exists(child) || File.Exists(child)) throw new IOException("Topic workspace already exists.");
+        if (Directory.Exists(child) || File.Exists(child))
+            throw new IOException("Topic workspace already exists.");
         Directory.CreateDirectory(child);
         // A Docker UID can write only when the user-approved base permits it. Preserve its
         // Unix mode (the process umask otherwise removes explicit group/other write permissions).
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(child, File.GetUnixFileMode(root));
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(child, File.GetUnixFileMode(root));
         return ValidateExistingWorkspace(root, child);
     }
 
@@ -126,8 +135,11 @@ internal static class ToDotRoutingPolicy
         copy.McpServerBindings.RemoveAll(b => b.IsToDotServer);
         copy.McpServerBindings.Add(new McpServerSessionBinding
         {
-            ServerId = ToDotAgentDefinitions.McpServerId, ServerName = ToDotAgentDefinitions.McpServerName,
-            Enabled = true, SelectAllTools = false, SelectedTools = ["describe_topic", ToDotAgentDefinitions.ReportTool]
+            ServerId = ToDotAgentDefinitions.McpServerId,
+            ServerName = ToDotAgentDefinitions.McpServerName,
+            Enabled = true,
+            SelectAllTools = false,
+            SelectedTools = ["describe_topic", ToDotAgentDefinitions.ReportTool]
         });
         return copy;
     }

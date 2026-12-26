@@ -66,8 +66,10 @@ public sealed class CliConfigurationStore
     private static bool Permission(IConfiguration config, string key, bool fallback)
     {
         var value = Value(config, "permissions:" + key);
-        if (value is null) return fallback;
-        if (bool.TryParse(value, out var granted)) return granted;
+        if (value is null)
+            return fallback;
+        if (bool.TryParse(value, out var granted))
+            return granted;
         throw new CliUsageException("Invalid boolean for permissions." + key + ".");
     }
 
@@ -97,7 +99,8 @@ public sealed class CliConfigurationStore
         var overrides = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         void Override(string key, string? value)
         {
-            if (value is not null) overrides[key] = value;
+            if (value is not null)
+                overrides[key] = value;
         }
         Override("server", command.Server);
         Override("model", command.Model);
@@ -194,14 +197,22 @@ public sealed class CliConfigurationStore
             var resolved = Resolve(new CliArguments(CliCommandKind.Run));
             return JsonSerializer.Serialize(new
             {
-                agent = resolved.Agent, workflow = resolved.Workflow,
-                server = resolved.Server, model = resolved.Model,
-                workspace = resolved.Workspace, workspaceId = resolved.WorkspaceId,
-                sandbox = resolved.Sandbox, timeout = FormatTimeout(resolved.Timeout),
-                progress = resolved.Progress, inputs = resolved.Inputs,
-                permissions = new {
-                    read = resolved.AllowRead, write = resolved.AllowWrite,
-                    shell = resolved.AllowShell, fileMemory = resolved.AllowFileMemory
+                agent = resolved.Agent,
+                workflow = resolved.Workflow,
+                server = resolved.Server,
+                model = resolved.Model,
+                workspace = resolved.Workspace,
+                workspaceId = resolved.WorkspaceId,
+                sandbox = resolved.Sandbox,
+                timeout = FormatTimeout(resolved.Timeout),
+                progress = resolved.Progress,
+                inputs = resolved.Inputs,
+                permissions = new
+                {
+                    read = resolved.AllowRead,
+                    write = resolved.AllowWrite,
+                    shell = resolved.AllowShell,
+                    fileMemory = resolved.AllowFileMemory
                 }
             }, JsonOptions);
         }
@@ -252,13 +263,18 @@ public sealed class CliConfigurationStore
             }
             inputs[key["inputs.".Length..]] = value;
         }
-        else root[key] = key.Equals("progress", StringComparison.OrdinalIgnoreCase)
+        else
+            root[key] = key.Equals("progress", StringComparison.OrdinalIgnoreCase)
             ? JsonValue.Create(bool.Parse(value)) : JsonValue.Create(value);
 
-        if (key.Equals("agent", StringComparison.OrdinalIgnoreCase)) root.Remove("workflow");
-        if (key.Equals("workflow", StringComparison.OrdinalIgnoreCase)) root.Remove("agent");
-        if (key.Equals("workspace", StringComparison.OrdinalIgnoreCase)) root.Remove("workspaceId");
-        if (key.Equals("workspaceId", StringComparison.OrdinalIgnoreCase)) root.Remove("workspace");
+        if (key.Equals("agent", StringComparison.OrdinalIgnoreCase))
+            root.Remove("workflow");
+        if (key.Equals("workflow", StringComparison.OrdinalIgnoreCase))
+            root.Remove("agent");
+        if (key.Equals("workspace", StringComparison.OrdinalIgnoreCase))
+            root.Remove("workspaceId");
+        if (key.Equals("workspaceId", StringComparison.OrdinalIgnoreCase))
+            root.Remove("workspace");
         WriteDocument(path, root);
     }
 
@@ -273,7 +289,8 @@ public sealed class CliConfigurationStore
             if (root["permissions"] is JsonObject permissions)
             {
                 permissions.Remove(key["permissions.".Length..]);
-                if (permissions.Count == 0) root.Remove("permissions");
+                if (permissions.Count == 0)
+                    root.Remove("permissions");
             }
         }
         else if (key.StartsWith("inputs.", StringComparison.OrdinalIgnoreCase))
@@ -281,10 +298,12 @@ public sealed class CliConfigurationStore
             if (root["inputs"] is JsonObject inputs)
             {
                 inputs.Remove(key["inputs.".Length..]);
-                if (inputs.Count == 0) root.Remove("inputs");
+                if (inputs.Count == 0)
+                    root.Remove("inputs");
             }
         }
-        else root.Remove(key);
+        else
+            root.Remove(key);
         WriteDocument(path, root);
     }
 
@@ -296,7 +315,8 @@ public sealed class CliConfigurationStore
 
     private static JsonObject ReadDocument(string path)
     {
-        if (!File.Exists(path)) return new JsonObject();
+        if (!File.Exists(path))
+            return new JsonObject();
         try
         {
             return JsonNode.Parse(File.ReadAllText(path)) as JsonObject
@@ -321,7 +341,8 @@ public sealed class CliConfigurationStore
         }
         finally
         {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            if (File.Exists(temporary))
+                File.Delete(temporary);
         }
     }
 

@@ -40,7 +40,8 @@ public sealed class ToDotDreamingRecallResumeTests
 
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
-                ContentRootPath = source, EnvironmentName = "Development"
+                ContentRootPath = source,
+                EnvironmentName = "Development"
             });
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -121,7 +122,8 @@ public sealed class ToDotDreamingRecallResumeTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, true);
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
         }
     }
 }

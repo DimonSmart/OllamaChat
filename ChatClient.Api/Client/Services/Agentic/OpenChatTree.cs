@@ -23,10 +23,16 @@ public static class OpenChatTree
 
             switch (getStatus(child))
             {
-                case OpenChatStatus.WaitingForUser: waiting++; break;
-                case OpenChatStatus.Error: errors++; break;
+                case OpenChatStatus.WaitingForUser:
+                    waiting++;
+                    break;
+                case OpenChatStatus.Error:
+                    errors++;
+                    break;
                 case OpenChatStatus.Running:
-                case OpenChatStatus.WaitingForDependency: running++; break;
+                case OpenChatStatus.WaitingForDependency:
+                    running++;
+                    break;
             }
 
             foreach (var descendant in children[id])

@@ -17,7 +17,7 @@ public class AgentTemplateServiceTests
         try
         {
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-                { ["AgentTemplates:FilePath"] = tempFile }).Build();
+            { ["AgentTemplates:FilePath"] = tempFile }).Build();
             using var loggerFactory = new LoggerFactory();
             AgentTemplateService NewService() => new(new AgentTemplateRepository(config, loggerFactory.CreateLogger<AgentTemplateRepository>()));
             var template = new AgentTemplateDefinition { AgentName = "Coding", EnableShell = true, Content = "Inspect files." };

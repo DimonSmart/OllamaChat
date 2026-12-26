@@ -72,11 +72,13 @@ public sealed class DreamingService(
 
     public async Task<IReadOnlyList<DreamingEpisode>> GetEpisodesAsync(string? root, Guid id, CancellationToken token = default)
     {
-        if (root is null) return [];
+        if (root is null)
+            return [];
         var dir = DirectoryPath(root, id);
         var gate = Gate(dir);
         await gate.WaitAsync(token);
-        try { return await GetEpisodesCoreAsync(root, id, dir, token); }
+        try
+        { return await GetEpisodesCoreAsync(root, id, dir, token); }
         finally { gate.Release(); }
     }
 
@@ -84,14 +86,19 @@ public sealed class DreamingService(
     {
         try
         {
-            if (!await IsEnabledAsync(token) || !File.Exists(Index(dir))) return [];
+            if (!await IsEnabledAsync(token) || !File.Exists(Index(dir)))
+                return [];
             var chat = await chats.GetAsync(root, id, token);
-            if (chat is null || !Safe(chat)) return [];
+            if (chat is null || !Safe(chat))
+                return [];
             var episodes = await LoadAsync(dir, token);
-            if (episodes.Length == 0) return [];
+            if (episodes.Length == 0)
+                return [];
             using var index = new SqliteConnection(new SqliteConnectionStringBuilder
             {
-                DataSource = Index(dir), Mode = SqliteOpenMode.ReadOnly, Pooling = false
+                DataSource = Index(dir),
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
             }.ToString());
             await index.OpenAsync(token);
             using var command = index.CreateCommand();
@@ -101,7 +108,8 @@ public sealed class DreamingService(
             command.Parameters.AddWithValue("$dimensions", profile.Dimensions);
             var indexedPaths = new HashSet<string>(StringComparer.Ordinal);
             await using var reader = await command.ExecuteReaderAsync(token);
-            while (await reader.ReadAsync(token)) indexedPaths.Add(reader.GetString(0));
+            while (await reader.ReadAsync(token))
+                indexedPaths.Add(reader.GetString(0));
             var positions = DreamingEpisodes.SourcePositions(chat);
             return DreamingEpisodes.Unambiguous(episodes.Where(e => indexedPaths.Contains(e.FileName) && File.Exists(Path.Combine(dir, e.FileName)) &&
                 DreamingEpisodes.Source(chat, e, positions) is not null));
@@ -125,15 +133,18 @@ public sealed class DreamingService(
     internal async Task<int?> ConsolidateAsync(string root, Guid id, CancellationToken token = default,
         DateTime? expectedActivityUtc = null)
     {
-        if (!await IsEnabledAsync(token)) return null;
+        if (!await IsEnabledAsync(token))
+            return null;
         var dir = DirectoryPath(root, id);
         var gate = Gate(dir);
-        if (!running.TryAdd(dir, 0)) return null;
+        if (!running.TryAdd(dir, 0))
+            return null;
         var held = false;
         try
         {
             var chat = await chats.GetAsync(root, id, token);
-            if (chat is null || !Safe(chat) || chat.Launch.Model is null) return 0;
+            if (chat is null || !Safe(chat) || chat.Launch.Model is null)
+                return 0;
             var activity = expectedActivityUtc ?? chat.ActivityAtUtc;
             // A catalogue snapshot may be stale by the time the full document has been read.
             if (!await IsStillIdleAsync(chat, activity, token) || await HasPendingToDotWorkAsync(root, id, token))
@@ -150,19 +161,22 @@ public sealed class DreamingService(
                     await gate.WaitAsync(token);
                     held = true;
                     var current = await chats.GetAsync(root, id, token);
-                    if (current is null || !await IsStillIdleAsync(current, activity, token)) return null;
+                    if (current is null || !await IsStillIdleAsync(current, activity, token))
+                        return null;
                     await ReindexAsync(dir, valid, token);
                 }
                 return 0;
             }
             using var scope = scopes.CreateScope();
             if (scope.ServiceProvider.GetService<IModelCapabilityService>() is { } capabilities &&
-                !await capabilities.SupportsFunctionCallingAsync(chat.Launch.Model, token)) return 0;
+                !await capabilities.SupportsFunctionCallingAsync(chat.Launch.Model, token))
+                return 0;
             using var model = await scope.ServiceProvider.GetRequiredService<ILlmChatClientFactory>().CreateAsync(chat.Launch.Model, token);
             var beforeInference = await chats.GetAsync(root, id, token);
             if (beforeInference is null || !Safe(beforeInference) ||
                 !await IsStillIdleAsync(beforeInference, activity, token) ||
-                await HasPendingToDotWorkAsync(root, id, token)) return null;
+                await HasPendingToDotWorkAsync(root, id, token))
+                return null;
             var input = JsonSerializer.Serialize(turns.Select(t => new
             {
                 turn = t.Ordinal,
@@ -183,10 +197,13 @@ public sealed class DreamingService(
             // invalidates the proposed sleep; it must wait for a new idle interval.
             var latest = await chats.GetAsync(root, id, token);
             if (latest is null || !Safe(latest) || !await IsStillIdleAsync(latest, activity, token) ||
-                await HasPendingToDotWorkAsync(root, id, token)) return null;
-            if (proposed.Length == 0) return 0;
+                await HasPendingToDotWorkAsync(root, id, token))
+                return null;
+            if (proposed.Length == 0)
+                return 0;
             var latestPositions = DreamingEpisodes.SourcePositions(latest);
-            if (proposed.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null)) return null;
+            if (proposed.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null))
+                return null;
             Directory.CreateDirectory(dir);
             var combined = valid.Concat(proposed).ToArray();
             foreach (var e in proposed)
@@ -196,16 +213,19 @@ public sealed class DreamingService(
             await ReindexAsync(dir, combined, token);
             latest = await chats.GetAsync(root, id, token);
             if (latest is null || !Safe(latest) || !await IsStillIdleAsync(latest, activity, token) ||
-                await HasPendingToDotWorkAsync(root, id, token)) return null;
+                await HasPendingToDotWorkAsync(root, id, token))
+                return null;
             latestPositions = DreamingEpisodes.SourcePositions(latest);
-            if (combined.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null)) return null;
+            if (combined.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null))
+                return null;
             await AtomicWriteAsync(Manifest(dir), JsonSerializer.Serialize(combined, DreamingEpisodes.Json), token);
             Changed?.Invoke(root, id);
             return proposed.Length;
         }
         finally
         {
-            if (held) gate.Release();
+            if (held)
+                gate.Release();
             running.TryRemove(dir, out _);
         }
     }
@@ -227,7 +247,8 @@ public sealed class DreamingService(
 
     public async Task<IReadOnlyList<DreamingHit>> SearchAsync(string? root, Guid id, string query, CancellationToken token = default, IReadOnlySet<Guid>? allowedEpisodeIds = null)
     {
-        if (root is null || string.IsNullOrWhiteSpace(query) || query.Length > 1000) return [];
+        if (root is null || string.IsNullOrWhiteSpace(query) || query.Length > 1000)
+            return [];
         var dir = DirectoryPath(root, id);
         var gate = Gate(dir);
         await gate.WaitAsync(token);
@@ -235,10 +256,12 @@ public sealed class DreamingService(
         {
             var episodes = (await GetEpisodesCoreAsync(root, id, dir, token))
                 .Where(e => allowedEpisodeIds is null || allowedEpisodeIds.Contains(e.Id)).ToArray();
-            if (episodes.Length == 0) return [];
+            if (episodes.Length == 0)
+                return [];
             await using var library = Open(dir, episodes);
             var hits = await library.RetrieveAsync(new(query.Trim(), SearchMode.Hybrid, 10, IncludeGlobs: episodes.Select(e => e.FileName).ToArray()), token);
-            if (hits.Warning is not null) return [];
+            if (hits.Warning is not null)
+                return [];
             var byFile = episodes.ToDictionary(e => e.FileName);
             return hits.Results.Where(h => byFile.ContainsKey(h.Match.Path))
                 .GroupBy(h => h.Match.Path).Take(5)
@@ -252,12 +275,15 @@ public sealed class DreamingService(
 
     public async Task<DreamingRead?> ReadAsync(string? root, Guid id, Guid episodeId, int offset = 0, CancellationToken token = default)
     {
-        if (root is null || offset < 0) return null;
+        if (root is null || offset < 0)
+            return null;
         var episode = (await GetEpisodesAsync(root, id, token)).FirstOrDefault(e => e.Id == episodeId);
-        if (episode is null) return null;
+        if (episode is null)
+            return null;
         var chat = await chats.GetAsync(root, id, token);
         var source = chat is null ? null : DreamingEpisodes.Source(chat, episode);
-        if (source is null || offset >= source.Length) return null;
+        if (source is null || offset >= source.Length)
+            return null;
         var messages = source.Skip(offset).Take(4).Select(m =>
             new DreamingMessage(m.Id, m.Role.ToString(), DreamingEpisodes.VisibleText(m))).ToArray();
         var next = offset + messages.Length;

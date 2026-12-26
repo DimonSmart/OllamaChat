@@ -84,7 +84,8 @@ public static class CliCommands
             return new CliArguments(CliCommandKind.Help);
         if (args.SequenceEqual(["agents", "list"]))
             return new CliArguments(CliCommandKind.ListAgents);
-        if (args[0] == "config") return ParseConfig(args);
+        if (args[0] == "config")
+            return ParseConfig(args);
         var offset = args[0] == "run" ? 1 : 0;
 
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -96,7 +97,8 @@ public static class CliCommands
             var key = args[index];
             if (key is "--allow-mcp" or "--no-mcp")
                 throw new CliUsageException("MCP bindings must be configured in the Saved Agent UI; --allow-mcp and --no-mcp are not supported.");
-            if (key == "-a") key = "--agent";
+            if (key == "-a")
+                key = "--agent";
             if (key is "--overwrite" or "--allow-read" or "--allow-write" or
                 "--allow-shell" or "--allow-file-memory" or "--progress" or "--stdin")
             {
@@ -291,7 +293,8 @@ public static class CliCommands
         string? workspace = null;
         if (options.Workspace is not null)
         {
-            try { workspace = Path.GetFullPath(options.Workspace); }
+            try
+            { workspace = Path.GetFullPath(options.Workspace); }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 await error.WriteLineAsync("Invalid workspace path.");

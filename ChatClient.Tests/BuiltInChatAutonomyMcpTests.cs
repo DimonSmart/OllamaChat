@@ -24,7 +24,10 @@ public sealed class BuiltInChatAutonomyMcpTests
         Assert.Equal(new[] { "cancel_schedule", "list_schedules", "schedule" }, tools.Select(t => t.Name).Order().ToArray());
         var result = await schedule.CallToolAsync("schedule", new Dictionary<string, object?>
         {
-            ["name"] = "watch", ["message"] = "check", ["delayMinutes"] = 5, ["repeat"] = true
+            ["name"] = "watch",
+            ["message"] = "check",
+            ["delayMinutes"] = 5,
+            ["repeat"] = true
         }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(result.IsError);
     }

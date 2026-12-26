@@ -25,15 +25,19 @@ internal sealed class ContextMarkTags
         Guid? previous = null;
         foreach (var row in rows)
         {
-            if (row.Role != AppChatRole.System) { previous = row.Id; continue; }
-            if (row.ContextMarkEvent is not { } mark) continue;
+            if (row.Role != AppChatRole.System)
+            { previous = row.Id; continue; }
+            if (row.ContextMarkEvent is not { } mark)
+                continue;
             // Old audit records lack the anchor. Attach them to the previous message, but never
             // silently relocate a new tag if its actual message was deleted.
             var anchor = mark.TranscriptMessageId ?? previous;
-            if (anchor is not Guid id || !messageIds.Contains(id)) continue;
+            if (anchor is not Guid id || !messageIds.Contains(id))
+                continue;
             var count = mark.IsRewind ? mark.GotoCount : counts[(mark.Name, mark.CreatedAtUtc)];
             var replaced = !mark.IsRewind && current.TryGetValue(mark.Name, out var latest) && latest != mark.CreatedAtUtc;
-            if (!byMessage.TryGetValue(id, out var tags)) byMessage[id] = tags = [];
+            if (!byMessage.TryGetValue(id, out var tags))
+                byMessage[id] = tags = [];
             tags.Add(new(row.Id, mark, count, replaced, row.Content));
             attached.Add(row.Id);
         }

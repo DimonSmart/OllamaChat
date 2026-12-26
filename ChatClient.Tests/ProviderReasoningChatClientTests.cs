@@ -31,8 +31,10 @@ public sealed class ProviderReasoningChatClientTests
             new Dictionary<string, AgenticRegisteredTool>());
         var stream = new StreamingAppChatMessage("", DateTime.Now, AppChatRole.Assistant);
         foreach (var responseEvent in events)
-            if (responseEvent is HarnessReasoningDelta reasoning) stream.AppendReasoning(reasoning.Text);
-            else if (responseEvent is HarnessTextDelta text) stream.Append(text.Text);
+            if (responseEvent is HarnessReasoningDelta reasoning)
+                stream.AppendReasoning(reasoning.Text);
+            else if (responseEvent is HarnessTextDelta text)
+                stream.Append(text.Text);
         var view = AppChatMessageViewModel.CreateFromDomainModel(stream);
         Assert.Equal("answer", view.Content);
         Assert.Equal("one two", Assert.Single(view.ThinkSegments));
