@@ -1,0 +1,68 @@
+# ToDot: native routing on small local language models
+
+This experiment exercises the actual application service graph (`ChatManager`, native Agent Framework/Harness, `ToDotTaskDispatcher`, persisted chat and task store, built-in MCP tools, scoped File Memory). It does not replace the language model with a stub or count pseudo-JSON as a tool call. All facts and conversations are synthetic; no real user data, repositories, credentials, Docker commands or external write tools were involved. Docker was not available on the cloud host, so this is not a Docker execution benchmark.
+
+## Setup
+
+- Dot Cloud Linux CPU host, 9 logical CPUs, 9.7 GiB RAM; no GPU offload.
+- .NET 10.0.405, llama.cpp b13722, loopback OpenAI-compatible endpoint via a transparent HTTP/SSE log relay. The relay only records traffic and never changes payloads.
+- Official Qwen3-1.7B-GGUF Q8_0 (SHA256 `061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a`) and Qwen2.5-1.5B-Instruct-GGUF Q8_0 (SHA256 `d7efb072e7724d25048a4fda0a3e10b04bdef5d06b1403a1c93bd9f1240a63c8`). Both public Apache-2.0 artifacts. Models ran real CPU inference; Qwen3 thinking disabled explicitly. A simple standalone smoke verified genuine tool calling before the native test.
+- `-ngl 0 -c 8192 -np 1 -t 7 -tb 7 --reasoning off --temp 0.1 --seed 42`; Qwen3 additionally `--chat-template-kwargs '{"enable_thinking":false}'`. The app context limit 8192, maximum output 256 tokens. SHA/checkpoint for every tested source below.
+
+## Scenario
+
+Five human turns: Hello; ask Alpha to remember BLUE-47; ask Beta to remember 73; close Alpha and root and restore root, ask Alpha to recall its color; one request addressing both topics separately with exact ALPHA-OK and BETA-OK outputs. Expected genuine routed task counts 0,1,1,1,2. Check saved chat IDs, accepted task store, file-memory tools and acknowledgments, actual child results, restored identity, isolation, exactly-once root delivery. Acknowledgment correctness does not prove a successful durable write; inspect actual tool invocation and result.
+
+## Results before memory ordering fix
+
+| Scenario | Baseline Qwen3 1.7B `e923586` | Baseline Qwen2.5 1.5B `e923586` | Candidate A Qwen3 `e86cd0c` | Scope-corrected Candidate Qwen2.5 `a3dd1de` |
+|---|---|---|---|---|
+| Hello, sensible direct answer/no child | Fail: repeated fake Cedar/JSON; no child | Pass (verbose) | Pass, genuine `answer_direct` | Pass, genuine `answer_direct` (verbose) |
+| Alpha route, acknowledgment | No task | Correct route/ack, wrote global profile | Correct route/ack, scoped file write | Correct route/ack, scoped file write |
+| Beta route, acknowledgment | No task | Correct route/ack, wrote global profile | Correct route, scoped write; ack omitted 73 | Correct route/ack; no durable write (read-only profile call; misleading claim) |
+| Alpha reuse/recall after close/restore | No task | Correct value from root, no child call | Correct same child and value, actual scoped read | Correct same child and value (from child history) |
+| Two distinct delegates in one prompt | 1/2, Beta only | 0/2 | 2/2, reused both IDs | 2/2, reused both IDs |
+| Independent ALPHA-OK/BETA-OK outputs | 0/2 scenario incomplete; Beta actual BETA-OK | 0/2 | Fail both stale/memory-index answers | 1/2, Beta includes BETA-OK; Alpha stale value |
+| Genuine tasks accepted (out of 5) | 1 | 2 | 5 | 5 |
+| Accepted task delivered once | 1/1 | 2/2 | 5/5 | 5/5 |
+| Distinct persistent topic IDs | Only Beta | 2 | 2 | 2 |
+| Native elapsed | 136.4 s | 139.2 s | 213.2 s | 138.7 s |
+
+Do **not** compare total xUnit checks as a denominator: the test adds one conditional delivery check per accepted task, so the fixed scenario-level oracles above are the meaningful comparison. A complete run also executes more work than a failed early routing run; elapsed time is not a fair standalone performance score.
+
+## Concrete findings
+
+1. Baseline Qwen3 with both normal and explicit non-thinking mode produced recognizable pseudo-tool JSON as plain assistant content and failed genuine routing. A literal Cedar example in the old shipped prompt contaminated the Hello response. Even explicit thinking-off and 256-token limit did not solve this. The first Hello prompt consumed 1419 tokens and generated 256 malformed output tokens before truncation. Candidate A shortened the prompt to 1081 tokens, produced a genuine 16-token answer_direct call and a 20-token greeting. Native routing recovery is now truthful when no verified call exists. The app must not parse fake tool calls from prose.
+2. Root routing reduced the tool surface from six to five by removing the global profile mutation capability. Both candidate runs accepted all five requested tasks and delivered each exactly once. Native state survived the deliberate close/restore; each topic had one persistent chat ID.
+3. Baseline Qwen2.5 used `profile_set` for both topic facts, mutating global user profile. This is cross-topic risk despite apparently successful acknowledgments. The corrected generic topic no longer exposes `profile_set`; exact specialist bindings remain distinct. The latest Qwen2.5 Alpha wrote `project_alpha_color.md` containing only BLUE-47; however Beta merely read global profile and claimed 73 had been stored. A successful tool call and a truthful acknowledgment are independent oracles.
+4. Genuine candidate A and scope-corrected candidate fan-out failed at child output, not task queue. Transport records show `The following is your memory index...` as the **last user message**, after the actual delegated request. One child then answered the memory index; another reused old memory instead of its ALPHA-OK task. The source attribution is provided by Microsoft Agent Framework `AIContextProvider` / `Microsoft.Agents.AI.FileMemoryProvider`. A narrow typed context ordering correction is preferable to string matching or changing trust roles.
+
+## Reproduction
+
+Build the opt-in `ChatClient.Tests/ToDotSmallModelExperimentTests.cs` within each exact checkout. Set `OLLAMACHAT_TODOT_TEST_URL`, `OLLAMACHAT_TODOT_TEST_MODEL`, `OLLAMACHAT_TODOT_EVAL_TRACE` to a real compatible local server and a fresh trace path. Execute:
+
+```sh
+dotnet restore ChatClient.Tests/ChatClient.Tests.csproj
+dotnet build ChatClient.Tests/ChatClient.Tests.csproj --no-restore -c Release -m:1
+dotnet ChatClient.Tests/bin/Release/net10.0/ChatClient.Tests.dll \
+  -class ChatClient.Tests.ToDotSmallModelExperimentTests
+```
+
+The fixture skips unless all three environment variables are set. It creates a new temporary root for each run, invokes the actual dispatcher and saves chat state; it removes its own temporary data when done. The trace is an external JSONL file written by the test. The loopback relay captures actual SSE messages (`trace_proxy.py`) and a machine-readable amalgamation is created by `summarize_eval.py`; see compressed machine-readable evidence (`evidence.json.gz`) for exact task IDs, actual tool calls, text responses and timings. Raw synthetic SSE and application logs retained in isolated cloud evaluation folder.
+
+## Iterated live verification (source and failure details)
+
+- Exact PR #294 `e73c1dc`: Qwen3 5/5 tasks accepted, 5/5 delivered once, two scoped successful writes and exact acknowledgments, correct restored Alpha recall. One fan-out child answered stale memory rather than its new request (203.33 s). Qwen2.5 4/5 genuine accepted, both scoped writes succeeded, recall returned truthful routing failure, both fan-out children invoked `ask_user` and remained outstanding after the 5-minute observation window; xUnit finished incomplete at 458.3 s (no human input was fabricated).
+- Diagnostic rerun of `e73c1dc` with metadata-only logging confirmed Microsoft Agent Framework 1.29.0 reclassifies current external user messages into `ChatHistory` / `Microsoft.Agents.AI.Compaction.CompactionProvider` following an actual tool call. An External-only selector then loses the current request (`chosen index=-1`), even though message ID and typed ToDot delivery tag survive. That explained both extra root Auto calls after confirmed queue acceptance and some memory ordering faults. Diagnostic run also showed irrelevant scheduling and report tools can be selected by a tiny model; all effects stayed in synthetic test stores. Diagnostic instrumentation was not shipped.
+- Exact PR #294 `2cb0eaf` (native provenance fix), Qwen3 memory run: 5/5 genuine tasks, 5/5 delivered once, separate persistent IDs and successful scoped writes; Alpha correctly recalled BLUE-47 after both close/restore. Root made one routing inference per ordinary task; no extra Auto call after verified acceptance, no trailing memory index. Fan-out Beta returned BETA-OK, Alpha included both ALPHA-OK and BETA-OK in its result, so strict isolation failed despite correct dispatch. Elapsed 192.86 s.
+- Tiny **routing-only** probe on same `2cb0eaf`, Qwen2.5: Hello direct pass; Alpha requested only `For Project Alpha reply ALPHA-17.` and accepted a genuine delegate in 4.45 s. Child invoked `ask_user` with the exact request instead of replying. The test was interrupted without fake user input, rather than sit another 5 minutes. This isolates capability selection from the separate memory-write/recall task.
+
+## Local-only generic capability experiments (not production changes)
+
+All specialist templates remain exactly as configured. In the 9-tool variant, only the shipped generic TopicId's inherited MCP bindings are cleared, retaining `describe_topic`, `report_to_todot` and seven native file memory tools. Its built-in prompt is shortened to align with actual capability; no unavailable scheduling or profile tools are mentioned. The coordinator stays unchanged with five root tools. This is a combined reduction of tool schemas and instructions, not a pure independent token-ablation. See `minimal-generic-experiment.patch` for exact isolated changes.
+
+Same Qwen2.5 routing-only first child prompt: 2787→1750 tokens (-37.2%); actual CPU prompt evaluation 19.0→12.44 s (host load varies). The 18-tool version blocked on ask_user; the 9-tool variant instead called `report_to_todot(ALPHA-17)` during its ordinary delegated reply. This created a second `Later topic update` task for the very same chat. Both original and extra tasks delivered; the strict test correctly failed with more than one matching task, proving duplicate delivery is possible when a later-background-update capability is exposed for routine work.
+
+Qwen3 9-tool memory experiment: first child prompt 2808→1774 (-36.8%); scoped writes and acknowledgment both correct, restored Alpha value correct. Fan-out 2/2 root tasks accepted; one child saw prior Alpha memory and produced stale answer, another called `report_to_todot` for both topics and created an extra later-update task. Test failed on duplicate. Crucially, transparent wire evidence reveals the stale child request with `message_count=7` had **no current delegated request at all** in user-role messages, just two previous user requests and a fresh memory index. This cannot be repaired by ordering an index around a task that was dropped. It warrants a separate native history/session/compaction investigation. The application still recorded the new task, so saved task presence alone does not prove model input delivery.
+
+An eight-tool generic variant removes `report_to_todot` only for the memory-only built-in template; specialized scheduled workers retain it. See `lean-generic-experiment.patch`. A possible further experiment is to order the original request's relevant reference context before the authoritative scoped delegated request, but the persisted historical envelope and Dreaming hashes must remain stable in a production solution. Do not parse pseudo-tool JSON as assistant actions, and do not conflate reducing available capabilities with guaranteeing model correctness.
