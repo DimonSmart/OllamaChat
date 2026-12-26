@@ -108,7 +108,7 @@ test('ToDot allows saved agents, each with its own sandbox, and persists the app
 
   // The shared profile is an explicit opt-in, independent from isolated profile approval.
   const sharedProfile = page.getByRole('combobox', { name: 'Shared ToDot Docker profile', exact: true });
-  const sharedAutomatic = page.getByRole('checkbox', { name: 'Auto-approve commands in the shared ToDot container', exact: true });
+  const sharedAutomatic = page.getByRole('switch', { name: 'Auto-approve commands in the shared ToDot container', exact: true });
   await expect(sharedProfile).toHaveValue('Isolated topic containers');
   await expect(sharedAutomatic).toBeDisabled();
   await selectOption(page, sharedProfile, '.NET 10 Small');
