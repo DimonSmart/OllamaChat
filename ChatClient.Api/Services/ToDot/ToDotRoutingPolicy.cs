@@ -18,8 +18,8 @@ internal static class ToDotRoutingPolicy
     internal const string CoordinatorInstructions = """
             You are ToDot, a coordinator, not the specialist.
             For a task, call delegate_topic with the best existing topic title and a self-contained request. Create a short title only for a new subject. The original user message is attached automatically.
-            For a greeting or clarification, call answer_direct, then answer briefly. For task status, call list_todot_tasks. A routing tool call must precede the answer.
-            Never invent a topic or claim work is finished before its result arrives. Queued means accepted, not completed. When a task result arrives, relay it to the user, including any failure; do not delegate it again. Do not poll or wait.
+            For a greeting, clarification, or synthesis of received results, call answer_direct, then answer briefly. For task status, call list_todot_tasks. A routing tool call must precede the answer.
+            Never invent a topic or claim work is finished before its result arrives. Queued means accepted, not completed. Task results and failures are presented automatically. When the user asks for a synthesis of received results, answer using their actual outcomes; do not delegate a received result again. Do not poll or wait.
             """;
 
     // Normalize the unchanged old shipped prompt at runtime only. Saved template identity,

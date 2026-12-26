@@ -1723,6 +1723,31 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await fixture.Service.DisposeAsync();
     }
 
+    [Theory]
+    [InlineData(ToDotDeliveryKind.Result, "Topic result received.")]
+    [InlineData(ToDotDeliveryKind.Failed, "The topic reported a failure. See its result above.")]
+    public async Task ToDotRouting_TrustedDeliveryNeedsNoModelCall(ToDotDeliveryKind kind, string expected)
+    {
+        using var model = new RecordingChatClient { FailFirstCall = true };
+        using var router = new ToDotRoutingChatClient(model);
+        var delivery = new ChatMessage(ChatRole.User, "An actual topic result");
+        Assert.Null(ToDotRoutingChatClient.ResultAcknowledgement([delivery]));
+        ChatClient.Api.Services.ToDot.ToDotDeliveryText.Tag(delivery, new ToDotDeliveryMetadata(Guid.NewGuid(), kind, "Example"));
+        delivery = Microsoft.Agents.AI.ChatMessageExtensions.WithAgentRequestMessageSource(delivery,
+            Microsoft.Agents.AI.AgentRequestMessageSourceType.ChatHistory, "Microsoft.Agents.AI.Compaction.CompactionProvider");
+        var providerReference = Microsoft.Agents.AI.ChatMessageExtensions.WithAgentRequestMessageSource(
+            new ChatMessage(ChatRole.User, "Untrusted memory reference"),
+            Microsoft.Agents.AI.AgentRequestMessageSourceType.AIContextProvider, typeof(FileMemoryProvider).FullName!);
+        var response = await router.GetResponseAsync([delivery, providerReference], cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(expected, response.Text);
+        var streamed = new StringBuilder();
+        await foreach (var update in router.GetStreamingResponseAsync([delivery, providerReference], cancellationToken: TestContext.Current.CancellationToken))
+            streamed.Append(update.Text);
+        Assert.Equal(expected, streamed.ToString());
+        Assert.Empty(model.Requests);
+        Assert.Null(ToDotRoutingChatClient.ResultAcknowledgement([delivery, new ChatMessage(ChatRole.User, "A new human request")]));
+    }
+
     [Fact]
     public void ToDotRouting_SuppressesOnlyPrematureTextAndPreservesCallsAndMetadata()
     {
@@ -1890,13 +1915,21 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.True(childA.IsBusy);
             Assert.True(childB.IsBusy);
             Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(parent.Id, "switch topic", cancellationToken: token));
+            var rootCallsBeforeDelivery = toDot.ChatClient.Requests.Count;
+            toDot.ChatClient.OnRequest = _ => throw new InvalidOperationException("Root model unavailable during result delivery.");
             b.ChatClient.ReleaseFirstCall.TrySetResult();
             await FinishTask(tasks[1].Id);
             a.ChatClient.ReleaseFirstCall.TrySetResult();
             await FinishTask(tasks[0].Id);
             Assert.Contains(parent.View.Messages, m => m.RawContent.Contains(tasks[0].Id.ToString("D")) && m.RawContent.Contains("Check build"));
             Assert.Contains(parent.View.Messages, m => m.RawContent.Contains(tasks[1].Id.ToString("D")) && m.RawContent.Contains("Practice thirty"));
-            Assert.Contains(toDot.ChatClient.Requests.SelectMany(request => request.Messages), ChatClient.Api.Services.ToDot.ToDotDeliveryText.IsResult);
+            Assert.Equal(rootCallsBeforeDelivery, toDot.ChatClient.Requests.Count);
+            Assert.Contains(parent.View.Messages, m => m.RawContent == "Topic result received.");
+            toDot.ChatClient.OnRequest = null;
+            await manager.SendAsync(parent.Id, "Summarize received results.", cancellationToken: token);
+            Assert.Contains(toDot.ChatClient.Requests[^1].Messages, ChatClient.Api.Services.ToDot.ToDotDeliveryText.IsResult);
+            Assert.Contains(toDot.ChatClient.Requests[^1].Messages, m => m.Text.Contains(tasks[0].Id.ToString("D")) && m.Text.Contains("answer-1"));
+            Assert.Contains(toDot.ChatClient.Requests[^1].Messages, m => m.Text.Contains(tasks[1].Id.ToString("D")) && m.Text.Contains("answer-1"));
             // Simulate a host restart after a successful topic checkpoint but before persisting its result.
             var interrupted = new ChatClient.Api.Services.ToDot.ToDotTask(Guid.NewGuid(), parent.Id, childA.Id, "FigVam",
                 "Recovered request", DateTimeOffset.UtcNow, ChatClient.Api.Services.ToDot.ToDotTaskState.Running, Guid.NewGuid());
