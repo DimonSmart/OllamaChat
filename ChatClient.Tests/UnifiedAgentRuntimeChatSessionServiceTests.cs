@@ -1723,13 +1723,13 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             await manager.SendAsync(parent.Id, "first user request", cancellationToken: token);
             await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
-                dispatcher, "figvam", "Check build", token);
+                dispatcher, Mock.Of<IWorkspaceResolver>(), "figvam", "Check build", token);
             await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
-                dispatcher, "Spanish", "Practice thirty", token);
+                dispatcher, Mock.Of<IWorkspaceResolver>(), "Spanish", "Practice thirty", token);
             await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
-                dispatcher, "FIGVAM", "Check build", token);
+                dispatcher, Mock.Of<IWorkspaceResolver>(), "FIGVAM", "Check build", token);
             var tasks = (await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(root, token)).ToArray();
             Assert.Equal(2, tasks.Length);
             Assert.Equal(childA.Id, tasks[0].TopicChatId);
@@ -1868,6 +1868,92 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.Contains(chat.View.Messages, m => m.RawContent == "new request");
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task ToDot_DelegationLaunchesAllowedTemplateWithIsolatedWorkspaceAndPersistentMemory()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("todot-specialist-");
+        try
+        {
+            var chatRoot = Path.Combine(root.FullName, "Chats");
+            var workspaceRoot = Directory.CreateDirectory(Path.Combine(root.FullName, "Workspaces")).FullName;
+            var coder = Guid.NewGuid();
+            var workspaceId = Guid.NewGuid();
+            var serverId = Guid.NewGuid();
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["AgentFileMemory:RootPath"] = Path.Combine(root.FullName, "Memory") }).Build();
+            var userSettings = new UserSettings
+            {
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = chatRoot },
+                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder], WorkspaceId = workspaceId }
+            };
+            var settings = new Mock<IUserSettingsService>();
+            settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(userSettings);
+            var workspaceResolver = new Mock<IWorkspaceResolver>(MockBehavior.Strict);
+            workspaceResolver.Setup(x => x.ResolveAsync(new WorkspaceSelection(WorkspaceId: workspaceId), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ResolvedWorkspace(workspaceId, workspaceRoot));
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var saved = new SavedChatService(settings.Object, repository);
+            var title = new FirstMessageChatTitleGenerator();
+            var parentIdentity = new ChatSessionIdentity();
+            var childIdentity = new ChatSessionIdentity();
+            var parentFixture = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
+                sessionIdentity: parentIdentity, fixedTemplateId: ToDotAgentDefinitions.ToDotId, fixedServerId: serverId);
+            var childFixture = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
+                sessionIdentity: childIdentity, fixedTemplateId: coder, fixedServerId: serverId,
+                supportsFunctionCalling: true, configuration: configuration);
+            await using var provider = CreateManagerProvider((parentIdentity, parentFixture), (childIdentity, childFixture));
+            await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+            using var dispatcher = new ChatClient.Api.Services.ToDot.ToDotTaskDispatcher(manager,
+                provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatClient.Api.Services.ToDot.ToDotTaskDispatcher>.Instance);
+            var parent = await manager.CreateAsync(parentFixture.Request, token);
+            var descriptor = new AgentDefinitionDescriptor
+            {
+                Reference = childFixture.Request.RuntimeReference!, Name = "Coding", RuntimeKind = AgentRuntimeKind.LlmAgent,
+                LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true },
+                ConfiguredModel = new ServerModelSelection(serverId, "test-model")
+            };
+            var catalog = new Mock<IAgentDefinitionCatalog>(MockBehavior.Strict);
+            catalog.Setup(x => x.FindAsync(descriptor.Reference, It.IsAny<CancellationToken>())).ReturnsAsync(descriptor);
+            var request = "Clone https://github.com/DimonSmart/DslKit.git and inspect README.md.";
+            await manager.SendAsync(parent.Id, "Please inspect the repository we discussed.", cancellationToken: token);
+            var queued = await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, parentIdentity, repository,
+                catalog.Object, childFixture.Resolver.Object, settings.Object, dispatcher, workspaceResolver.Object,
+                "DslKit coding", request, token, agentId: coder.ToString("D"));
+            var result = JsonSerializer.SerializeToElement(queued);
+            Assert.Equal("Queued", result.GetProperty("status").GetString());
+            var childId = result.GetProperty("chatId").GetGuid();
+            var document = (await saved.GetAsync(childId, token))!;
+            Assert.Equal(coder, Guid.Parse(document.Launch.RuntimeReference!.Id));
+            Assert.True(document.Launch.Overrides.IsToDotTopic);
+            Assert.Equal(workspaceRoot, Path.GetDirectoryName(document.Launch.Overrides.WorkspacePath));
+            Assert.True(manager.GetSession(childId)!.Runtime.IsToDotTopic);
+            var task = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token));
+            Assert.Equal(request, task.Request);
+            Assert.Equal("Please inspect the repository we discussed.", task.OriginalUserMessage);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            while (true)
+            {
+                var current = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, timeout.Token));
+                if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered) break;
+                Assert.NotEqual(ChatClient.Api.Services.ToDot.ToDotTaskState.DeliveryFailed, current.State);
+                await dispatcher.AdvanceAsync(chatRoot, current, saved, timeout.Token);
+                await Task.Delay(20, timeout.Token);
+            }
+            var child = manager.GetSession(childId)!;
+            Assert.Equal($"topics/{childId:N}", (await child.Runtime.GetSessionStateAsync(token))!.FileMemory!.WorkingFolder);
+            Assert.Contains(childFixture.ChatClient.Requests.SelectMany(x => x.Messages), message => message.Text.Contains(request, StringComparison.Ordinal));
+            Assert.Contains(parent.View.Messages, message => message.RawContent.Contains(task.Id.ToString("D")));
+            Assert.True((await saved.GetAsync(childId, token))!.Launch.Overrides.IsToDotTopic);
+            var denied = await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, parentIdentity, repository,
+                catalog.Object, childFixture.Resolver.Object, settings.Object, dispatcher, workspaceResolver.Object,
+                "DslKit coding", request, token, agentId: ToDotAgentDefinitions.TopicId.ToString("D"));
+            Assert.Equal("TopicAgentMismatch", Assert.IsType<ModelContextProtocol.Protocol.CallToolResult>(denied).StructuredContent!.Value.GetProperty("code").GetString());
+        }
+        finally { root.Delete(true); }
     }
 
     [Fact]

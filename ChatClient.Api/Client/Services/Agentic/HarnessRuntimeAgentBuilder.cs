@@ -162,7 +162,7 @@ internal static class HarnessRuntimeAgentBuilder
         ArgumentNullException.ThrowIfNull(toolSet);
         ArgumentNullException.ThrowIfNull(loggerFactory);
 
-        var persistentMemory = request.Agent.Id == ToDotAgentDefinitions.TopicId &&
+        var persistentMemory = (request.RuntimeResources.IsToDotTopic || request.Agent.Id == ToDotAgentDefinitions.TopicId) &&
             request.RuntimeResources.PersistentChatId is Guid chatId && fileMemoryStore is not null
             ? new FileMemoryProvider(fileMemoryStore,
                 _ => new FileMemoryState { WorkingFolder = $"topics/{chatId:N}" })

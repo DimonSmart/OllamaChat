@@ -3,6 +3,7 @@ using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
+using ChatClient.Api.Services.ToDot;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
@@ -33,6 +34,8 @@ internal sealed class ChatSessionRuntimeBuilder(
                 .ToList();
         }
 
+        if (request.Overrides.IsToDotTopic && template.Id != ToDotAgentDefinitions.TopicId)
+            template = ToDotRoutingPolicy.WithTopicTools(template);
         var resolved = ResolvedChatAgentFactory.Resolve(template, request.RuntimeDefaultModel);
         var build = await runtimeAgentFactory.CreateAsync(new AgentRunRequest
         {
@@ -41,7 +44,7 @@ internal sealed class ChatSessionRuntimeBuilder(
             Configuration = request.Configuration,
             Conversation = [],
             UserMessage = string.Empty,
-            RuntimeResources = BuildRuntimeResources(persistentChatId, request.Overrides.WorkspacePath, approvalCoordinator, approvalPolicy, sandboxSession)
+            RuntimeResources = BuildRuntimeResources(persistentChatId, request.Overrides.WorkspacePath, approvalCoordinator, approvalPolicy, sandboxSession, request.Overrides.IsToDotTopic)
         }, cancellationToken: cancellationToken);
         return build;
     }
@@ -51,9 +54,10 @@ internal sealed class ChatSessionRuntimeBuilder(
         string? workspacePath,
         ISessionToolApprovalCoordinator approvalCoordinator,
         SessionToolApprovalPolicy approvalPolicy,
-        SandboxSessionHandle? sandboxSession) => new()
+        SandboxSessionHandle? sandboxSession, bool isToDotTopic = false) => new()
         {
             PersistentChatId = persistentChatId,
+            IsToDotTopic = isToDotTopic,
             WorkspacePath = sandboxSession?.WorkspacePath ?? workspacePath,
             Sandbox = sandboxSession?.Instance,
             ToolApprovalCoordinator = approvalCoordinator,

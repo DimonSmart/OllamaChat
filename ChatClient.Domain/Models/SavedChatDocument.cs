@@ -40,6 +40,8 @@ public sealed class SavedChatOverrides
     [JsonPropertyName("mcpServerBindings")] public List<McpServerSessionBinding>? McpServerBindings { get; set; }
     [JsonPropertyName("workspacePath")] public string? WorkspacePath { get; set; }
     [JsonPropertyName("sandboxProfileId")] public Guid? SandboxProfileId { get; set; }
+    [JsonPropertyName("isToDotTopic"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsToDotTopic { get; set; }
 }
 
 public sealed record SavedChatRuntimeReference([property: JsonPropertyName("kind")] string Kind, [property: JsonPropertyName("id")] string Id);

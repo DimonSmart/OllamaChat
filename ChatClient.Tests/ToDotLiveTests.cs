@@ -135,4 +135,108 @@ public sealed class ToDotLiveTests
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public async Task ToDotDelegatesRepositoryCloneToASavedCodingTemplate()
+    {
+        var url = Environment.GetEnvironmentVariable("OLLAMACHAT_TODOT_TEST_URL");
+        var model = Environment.GetEnvironmentVariable("OLLAMACHAT_TODOT_TEST_MODEL");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("OLLAMACHAT_TODOT_DOCKER_TEST") == "1" &&
+            !string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(model),
+            "Opt in with OLLAMACHAT_TODOT_DOCKER_TEST=1, a real Docker installation and local tool-capable model URL/name.");
+        var root = Directory.CreateTempSubdirectory("todot-coding-live-");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(8));
+        var token = timeout.Token;
+        try
+        {
+            var chatRoot = Path.Combine(root.FullName, "Chats");
+            var workspaceRoot = Directory.CreateDirectory(Path.Combine(root.FullName, "Workspaces")).FullName;
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(workspaceRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
+            var source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "ChatClient.Api"));
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = source, EnvironmentName = "Development" });
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                { ["Storage:RootPath"] = root.FullName, ["AgentFileMemory:RootPath"] = Path.Combine(root.FullName, "Memory") });
+            builder.Services.AddApplicationServices(builder.Configuration, builder.Environment);
+            await using var app = builder.Build();
+            await using var scope = app.Services.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            await services.GetRequiredService<AgentTemplateSeeder>().SeedAsync();
+            await services.GetRequiredService<CompactionProfileSeeder>().SeedAsync();
+            await services.GetRequiredService<SandboxProfileSeeder>().SeedAsync();
+            var serverId = Guid.NewGuid();
+            await services.GetRequiredService<ILlmServerConfigService>().CreateAsync(new LlmServerConfig
+                { Id = serverId, Name = "ToDot coding live test", BaseUrl = url!, ServerType = ServerType.ChatGpt, ApiKey = "local-test" });
+            await services.GetRequiredService<IModelRuntimeLimitsRepository>().SaveAllAsync([
+                new ModelRuntimeLimits { ServerId = serverId, ModelName = model!, ContextWindowTokens = 8192, MaxOutputTokens = 1024 }
+            ], token);
+            var sandbox = Assert.Single(await services.GetRequiredService<ISandboxProfileService>().GetAllAsync());
+            var workspace = await services.GetRequiredService<IWorkspaceService>().CreateAsync(new WorkspaceDefinition
+                { Name = "Isolated live test workspace", Path = workspaceRoot }, token);
+            var coder = new AgentTemplateDefinition
+            {
+                AgentName = "Coding test agent", Summary = "Clone public repositories and inspect source using the Docker shell.",
+                Content = "You must inspect the real repository using the run_shell tool in the sandbox. Report only verified file contents. Never push changes.",
+                EnableShell = true
+            };
+            await services.GetRequiredService<IAgentTemplateService>().CreateAsync(coder);
+            await services.GetRequiredService<IUserSettingsService>().SaveSettingsAsync(new UserSettings
+            {
+                DefaultModel = new ServerModelSelection(serverId, model),
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = chatRoot },
+                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder.Id], WorkspaceId = workspace.Id, SandboxProfileId = sandbox.Id }
+            }, token);
+            var resolver = services.GetRequiredService<IAgentSessionDefinitionResolver>();
+            var resolved = await resolver.ResolveAsync(new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, ToDotAgentDefinitions.ToDotId.ToString("D")),
+                new AgentSessionDefinitionRequest { UiModelSelection = new ServerModelSelection(serverId, model), UseCompleteModelSelection = true }, token);
+            Assert.True(resolved.Validation.CanLaunch);
+            var manager = services.GetRequiredService<ChatManager>();
+            var dispatcher = services.GetRequiredService<ToDotTaskDispatcher>();
+            var saved = services.GetRequiredService<ISavedChatService>();
+            var parent = await manager.CreateAsync(new ChatEngineSessionStartRequest
+            {
+                Configuration = new AppChatConfiguration(model!, []), Agents = [], RuntimeReference = resolved.RuntimeReference,
+                RuntimeDefaultModel = resolved.DefaultModel, RuntimeParticipant = resolved.PresentationParticipant
+            }, token);
+            await dispatcher.StartAsync(token);
+            try
+            {
+                await manager.SendAsync(parent.Id, "Repository for this project: https://github.com/DimonSmart/DslKit.git. Reply directly acknowledging the URL.", cancellationToken: token);
+                await manager.SendAsync(parent.Id, "Delegate to the configured coding test agent in a new topic: clone the repository we just identified with git clone --depth 1 into repo, read its real README.md first heading and report it verbatim. Include the exact repository URL from the preceding message in the request.", cancellationToken: token);
+                var tasks = await ToDotTaskStore.ReadAsync(chatRoot, token);
+                var task = tasks.Last();
+                Assert.Contains("github.com/DimonSmart/DslKit", task.Request, StringComparison.OrdinalIgnoreCase);
+                // Approvals are never bypassed in product code. This opt-in experiment approves only its own isolated clone commands.
+                while (true)
+                {
+                    var current = (await ToDotTaskStore.ReadAsync(chatRoot, token)).Single(t => t.Id == task.Id);
+                    Assert.NotEqual(ToDotTaskState.DeliveryFailed, current.State);
+                    if (current.State == ToDotTaskState.Delivered)
+                    {
+                        Assert.Null(current.Error);
+                        Assert.Contains("small languages, native C#", current.Result!, StringComparison.OrdinalIgnoreCase);
+                        break;
+                    }
+                    if (manager.GetSession(task.TopicChatId)?.Runtime is { PendingToolApproval: { } approval } runtime)
+                    {
+                        Assert.Equal(ChatClient.Application.Services.Sandbox.SandboxToolNames.RunShell, approval.ToolName);
+                        await runtime.RespondToToolApprovalAsync(ToolApprovalDecision.ApproveForSession, token);
+                    }
+                    await Task.Delay(250, token);
+                }
+                var document = (await saved.GetAsync(task.TopicChatId, token))!;
+                Assert.Equal(coder.Id, Guid.Parse(document.Launch.RuntimeReference!.Id));
+                Assert.True(document.Launch.Overrides.IsToDotTopic);
+                var checkout = Path.Combine(document.Launch.Overrides.WorkspacePath!, "repo");
+                Assert.True(Directory.Exists(Path.Combine(checkout, ".git")));
+                Assert.StartsWith("# DslKit", await File.ReadAllTextAsync(Path.Combine(checkout, "README.md"), token));
+            }
+            finally { await dispatcher.StopAsync(CancellationToken.None); await manager.StopAsync(CancellationToken.None); }
+        }
+        finally { root.Delete(true); }
+    }
+
 }

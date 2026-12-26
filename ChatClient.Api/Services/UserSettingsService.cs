@@ -29,6 +29,8 @@ public class UserSettingsService(IUserSettingsRepository repository, ILogger<Use
         settings.Embedding ??= new EmbeddingSettings();
         settings.VoiceInput ??= new VoiceInputSettings();
         settings.SavedChats ??= new SavedChatsSettings();
+        settings.ToDotRouting ??= new ToDotRoutingSettings();
+        settings.ToDotRouting.AgentTemplateIds ??= [];
         settings.SavedChats.TitleGeneration ??= new ChatTitleGenerationSettings();
         if (!SavedChatsSettings.IsValidDreamingIdleMinutes(settings.SavedChats.DreamingIdleMinutes))
         {
@@ -44,6 +46,9 @@ public class UserSettingsService(IUserSettingsRepository repository, ILogger<Use
 
     public async Task SaveSettingsAsync(UserSettings settings, CancellationToken cancellationToken = default)
     {
+        settings.ToDotRouting ??= new ToDotRoutingSettings();
+        settings.ToDotRouting.AgentTemplateIds = (settings.ToDotRouting.AgentTemplateIds ?? [])
+            .Where(id => id != Guid.Empty && id != ToDotAgentDefinitions.ToDotId && id != ToDotAgentDefinitions.TopicId).Distinct().Take(32).ToList();
         if (!SavedChatsSettings.IsValidDreamingIdleMinutes(settings.SavedChats.DreamingIdleMinutes))
             throw new ArgumentOutOfRangeException(nameof(settings.SavedChats.DreamingIdleMinutes),
                 $"Dreaming inactivity must be between {SavedChatsSettings.MinimumDreamingIdleMinutes} and {SavedChatsSettings.MaximumDreamingIdleMinutes} minutes.");

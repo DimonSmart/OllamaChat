@@ -665,7 +665,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             await savedChatService.RenameAsync(address.StorageRoot, address.Id, title);
     }
     internal bool IsToDotRoot => IsDirectSavedAgent && ToDotAgentDefinitions.IsToDot(_parameters?.RuntimeReference?.Id);
-    internal bool IsToDotTopic => IsDirectSavedAgent && ToDotAgentDefinitions.IsTopic(_parameters?.RuntimeReference?.Id);
+    internal bool IsToDotTopic => IsDirectSavedAgent &&
+        (_parameters?.Overrides.IsToDotTopic == true || ToDotAgentDefinitions.IsTopic(_parameters?.RuntimeReference?.Id));
     internal Task SaveToDotCheckpointAsync() => CheckpointCurrentAsync();
     internal bool IsDirectSavedAgent => _parameters?.RuntimeReference?.Kind == AgentDefinitionKind.SavedAgent;
 
@@ -1077,7 +1078,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
     private AgentSessionRuntimeResources BuildRuntimeResources() =>
         ChatSessionRuntimeBuilder.BuildRuntimeResources(Id, _parameters?.Overrides.WorkspacePath,
-            _toolApprovalCoordinator!, _toolApprovalPolicy!, _sandboxSession);
+            _toolApprovalCoordinator!, _toolApprovalPolicy!, _sandboxSession, IsToDotTopic);
 
     public async ValueTask DisposeAsync()
     {
@@ -1673,6 +1674,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     {
                         WorkspacePath = _parameters.Overrides.WorkspacePath,
                         SandboxProfileId = _parameters.Overrides.SandboxProfileId,
+                        IsToDotTopic = _parameters.Overrides.IsToDotTopic,
                         McpServerBindings = _parameters.Overrides.McpServerBindings?.Select(static binding => binding.Clone()).ToList()
                     }
                 },
@@ -1887,7 +1889,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 .ToList()
                 .AsReadOnly(),
             WorkspacePath = overrides.WorkspacePath,
-            SandboxProfileId = overrides.SandboxProfileId
+            SandboxProfileId = overrides.SandboxProfileId,
+            IsToDotTopic = overrides.IsToDotTopic
         };
 
     private void EnsureNoIncompleteBackgroundTasks(AIAgent agent, AgentSession session, string operation)

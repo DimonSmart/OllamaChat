@@ -60,7 +60,7 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
             {
                 var parent = await OpenAsync(root, task.ToDotChatId, saved, token);
                 var topic = await OpenAsync(root, task.TopicChatId, saved, token);
-                if (parent is null || !parent.Runtime.IsToDotRoot || topic is null || topic.ParentChatId != task.ToDotChatId)
+                if (parent is null || !parent.Runtime.IsToDotRoot || topic is null || topic.ParentChatId != task.ToDotChatId || !topic.Runtime.IsToDotTopic)
                 {
                     await Save(task with { State = ToDotTaskState.Ready, Error = "Topic or ToDot was removed." });
                     return;

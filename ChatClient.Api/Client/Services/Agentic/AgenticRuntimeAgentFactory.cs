@@ -2,6 +2,7 @@ using ChatClient.Application.Repositories;
 using ChatClient.Api.Services;
 using ChatClient.Api.Services.Sandbox;
 using ChatClient.Api.Services.Dreaming;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
@@ -83,18 +84,22 @@ public sealed class AgenticRuntimeAgentFactory(
     ISavedChatRepository? savedChatRepository = null,
     IUserSettingsService? toDotSettings = null,
     DreamingService? dreaming = null,
-    ChatSessionIdentity? sessionIdentity = null)
+    ChatSessionIdentity? sessionIdentity = null,
+    IAgentDefinitionCatalog? definitionCatalog = null)
 {
     internal static async Task<string> ReadToDotTopicCatalogAsync(ISavedChatRepository repository,
-        IUserSettingsService settings, ChatSessionIdentity? identity, Guid toDotId, CancellationToken token)
+        IUserSettingsService settings, ChatSessionIdentity? identity, Guid toDotId, CancellationToken token,
+        IAgentDefinitionCatalog? catalog = null)
     {
-        var storage = identity?.SavedAddress?.StorageRoot ??
-            (await settings.GetSettingsAsync(token)).SavedChats.StorageRoot;
+        var configuration = await settings.GetSettingsAsync(token);
+        var storage = identity?.SavedAddress?.StorageRoot ?? configuration.SavedChats.StorageRoot;
         var topics = (await repository.GetAllAsync(storage, token))
             .Where(t => t.ParentChatId == toDotId).ToArray();
         return System.Text.Json.JsonSerializer.Serialize(new
         {
-            topics = topics.Take(32).Select(t => new { title = t.Title, description = t.TopicDescription }),
+            topics = topics.Take(32).Select(t => new { title = t.Title, description = t.TopicDescription,
+                agentId = t.RuntimeReference?.Id, agentName = t.AgentName }),
+            allowedAgents = catalog is null ? [] : await ToDotRoutingPolicy.DescribeAgentsAsync(configuration.ToDotRouting, catalog, token),
             hasMore = topics.Length > 32
         });
     }
@@ -301,7 +306,7 @@ public sealed class AgenticRuntimeAgentFactory(
                 ? null
                 : new SessionWorkspaceAgentFileStore(
                     workspacePath ?? throw new InvalidOperationException("A workspace directory is required for File Access."),
-                    strictWorkspaceBoundary: isCliExecution);
+                    strictWorkspaceBoundary: isCliExecution || request.RuntimeResources.IsToDotTopic);
             var memoryRoot = request.Agent.EnableFileMemory
                 ? StoragePathResolver.ResolveUserPath(
                     configuration ?? throw new InvalidOperationException("Application configuration is required for File Memory."),
@@ -352,7 +357,7 @@ public sealed class AgenticRuntimeAgentFactory(
                         request.RuntimeResources.PersistentChatId is not Guid toDotId) return null;
                     try
                     {
-                        return await ReadToDotTopicCatalogAsync(savedChatRepository, toDotSettings, sessionIdentity, toDotId, token);
+                        return await ReadToDotTopicCatalogAsync(savedChatRepository, toDotSettings, sessionIdentity, toDotId, token, definitionCatalog);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {

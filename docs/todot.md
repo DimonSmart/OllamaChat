@@ -14,6 +14,16 @@ ToDot's root chat remains available while topics work independently. Task accept
 
 Existing saved Dot conversations are recognized by their stable IDs and keep their original history, archives and queued work after the name change. The agent manages note consolidation; this is not a guarantee of perfect recall. A sufficiently capable tool-calling model matters. Native compaction, not the UI transcript, determines the model history. No separate topic registry or vector index is required. Optional [Dreaming](dreaming.md) adds background episode archiving and local vector search to saved direct-agent chats, including ToDot and its topics.
 
+## Delegate repository work to a configured agent
+
+The default Topic Agent works with its own notes; it cannot clone or inspect a repository unless it has suitable tools. To give ToDot a coding specialist:
+
+1. In **Agents**, prepare a saved coding template with **Enable shell in sandbox** or the necessary repository MCP tools.
+2. In **Application Settings → ToDot**, add that template to the allowed topic agents. Select a saved base workspace and sandbox profile if the template requires them. Use **Browse…** to register a base directory. For a public `git clone`, select a Docker profile with network `bridge` and a compatible container user; the base directory permissions must allow the sandbox user to write.
+3. Save settings, then ask ToDot to inspect a repository. It sees the allowed agent names and capabilities and uses `delegate_topic(topic, request, agentId)` for a new specialized topic. The request should carry the exact repository owner/name or URL even when it was identified in an earlier turn.
+
+New topics receive distinct generated subdirectories of the approved workspace. ToDot cannot supply an arbitrary path or sandbox profile. Existing topics retain their template, model, tools and launch resources; if the same subject now needs another template, use a distinct topic title. A specialized topic also receives the standard topic memory and routing tools. Shell and other sensitive operations still require the normal approvals in the topic chat; the parent does not grant them automatically.
+
 ## Local-model experiment
 
 Opt-in test using the real runtime (not a mock LLM):
@@ -26,5 +36,7 @@ dotnet ChatClient.Tests/bin/Debug/net10.0/ChatClient.Tests.dll -class "*ToDotLiv
 ```
 
 The test creates isolated temporary application storage, delegates two distinct facts, closes/reopens a topic and the root, checks that the original topic is reused, and verifies a native memory file contains the remembered fact. It requires a local OpenAI-compatible endpoint and runs independently of the user's normal settings. Standard deterministic tests cover concurrent tasks and durable folder identity.
+
+To exercise an actual public repository clone, also set `OLLAMACHAT_TODOT_DOCKER_TEST=1` with a running Docker engine and a tool-capable local model. The opt-in `ToDotDelegatesRepositoryCloneToASavedCodingTemplate` test uses fresh temporary storage, verifies the physical cloned repository and README, and approves shell only in the isolated test.
 
 For a worked request journey and the distinction between the original transcript, UI and model context, see [ToDot and Dreaming: developer notes (Russian)](todot-and-dreaming-article.md).
