@@ -31,7 +31,8 @@ public sealed class SandboxProviderRegistry : ISandboxProviderRegistry
             .Select(static provider => new SandboxProviderDescriptor(
                 provider.Type,
                 provider.DisplayName,
-                provider.DefaultConfiguration))
+                provider.DefaultConfiguration,
+                provider.SupportsAutoApproveShellCommands))
             .ToList();
 
     public ISandboxProvider GetRequired(string providerType) =>

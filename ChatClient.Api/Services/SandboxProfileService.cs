@@ -25,6 +25,9 @@ public sealed class SandboxProfileService(
         }
 
         var provider = sandboxProviderRegistry.GetRequired(profile.ProviderType);
+        if (profile.AutoApproveShellCommands && !provider.SupportsAutoApproveShellCommands)
+            throw new ArgumentException("This sandbox provider does not support automatic shell approval.", nameof(profile));
+
         var definition = provider.ParseDefinition(profile.Configuration);
         var validation = provider.ValidateDefinition(definition);
         if (!validation.IsValid)

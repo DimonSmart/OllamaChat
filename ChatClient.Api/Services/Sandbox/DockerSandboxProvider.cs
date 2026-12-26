@@ -23,6 +23,8 @@ public sealed class DockerSandboxProvider(
 
     public string DisplayName => "Docker";
 
+    public bool SupportsAutoApproveShellCommands => true;
+
     public string DefaultConfiguration =>
         """
         image: mcr.microsoft.com/dotnet/sdk:10.0-noble

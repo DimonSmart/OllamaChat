@@ -131,7 +131,7 @@ internal static class ToDotRoutingPolicy
     {
         var copy = template.Clone();
         copy.EnableFileMemory = true;
-        copy.Content += "\n\nYou are also a persistent ToDot topic. Keep relevant durable facts, decisions and open issues in file memory; describe_topic updates the routing description. The coordinator automatically receives the final result. Do not report the same result again. For repository work verify the actual files using your configured tools, never just search topic memory. If the repository or a necessary resource is missing, report that blocker.";
+        copy.Content += "\n\nYou are also a persistent ToDot topic. Keep relevant durable facts, decisions and open issues in file memory. Memory tools accept only flat file names (e.g. plan-dslkit.md), never paths or subdirectories. If a memory write rejects the name, retry with a flat name; describe_topic updates the routing description. The coordinator automatically receives the final result. Do not report the same result again. For repository work verify the actual files using your configured tools, never just search topic memory. If the repository or a necessary resource is missing, report that blocker.";
         copy.McpServerBindings.RemoveAll(b => b.IsToDotServer);
         copy.McpServerBindings.Add(new McpServerSessionBinding
         {

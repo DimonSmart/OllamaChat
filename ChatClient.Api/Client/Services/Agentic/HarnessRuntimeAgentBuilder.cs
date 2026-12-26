@@ -96,22 +96,8 @@ internal static class HarnessRuntimeAgentBuilder
                     $"Tool name '{SandboxToolNames.RunShell}' is already registered for this agent.");
             }
 
-            var isApprovedCliShell = request.RuntimeResources.ExecutionPolicy is { Mode: AgentExecutionMode.CliNonInteractive, AllowShell: true, AllowWrite: true };
-            var shellFunction = isApprovedCliShell
-                ? shellExecutor.AsAIFunction(name: SandboxToolNames.RunShell, requireApproval: false)
-                : isBackgroundAgent
-                ? shellExecutor.AsCoordinatedAIFunction(
-                    request.RuntimeResources.ToolApprovalCoordinator
-                        ?? throw new InvalidOperationException("A tool approval coordinator is required for a shell-enabled Background Agent."),
-                    request.RuntimeResources.ToolApprovalPolicy
-                        ?? throw new InvalidOperationException("A tool approval policy is required for a shell-enabled Background Agent."),
-                    request.Agent.AgentId,
-                    request.RuntimeResources.WorkspacePath
-                        ?? throw new InvalidOperationException("A workspace directory is required for a shell-enabled Background Agent."),
-                    name: SandboxToolNames.RunShell)
-                : shellExecutor.AsAIFunction(
-                    name: SandboxToolNames.RunShell,
-                    requireApproval: true);
+            var shellFunction = CreateSandboxShellFunction(shellExecutor, request.RuntimeResources,
+                request.Agent.AgentId, isBackgroundAgent);
             registeredTools.Add(shellFunction);
         }
 
@@ -138,6 +124,30 @@ internal static class HarnessRuntimeAgentBuilder
         }
 
         return chatClient.AsHarnessAgent(agentOptions);
+    }
+
+    internal static AIFunction CreateSandboxShellFunction(
+        SessionSandboxShellExecutor shellExecutor,
+        AgentSessionRuntimeResources resources,
+        string runtimeAgentId,
+        bool isBackgroundAgent)
+    {
+        var isApprovedCliShell = resources.ExecutionPolicy is { Mode: AgentExecutionMode.CliNonInteractive, AllowShell: true, AllowWrite: true };
+        // Only the native shell is preapproved, not a name-based grant to another agent or MCP.
+        if (isApprovedCliShell || (!resources.IsHeadlessExecution && resources.AutoApproveSandboxShellCommands))
+            return shellExecutor.AsAIFunction(name: SandboxToolNames.RunShell, requireApproval: false);
+
+        return isBackgroundAgent
+            ? shellExecutor.AsCoordinatedAIFunction(
+                resources.ToolApprovalCoordinator
+                    ?? throw new InvalidOperationException("A tool approval coordinator is required for a shell-enabled Background Agent."),
+                resources.ToolApprovalPolicy
+                    ?? throw new InvalidOperationException("A tool approval policy is required for a shell-enabled Background Agent."),
+                runtimeAgentId,
+                resources.WorkspacePath
+                    ?? throw new InvalidOperationException("A workspace directory is required for a shell-enabled Background Agent."),
+                name: SandboxToolNames.RunShell)
+            : shellExecutor.AsAIFunction(name: SandboxToolNames.RunShell, requireApproval: true);
     }
 
     internal static HarnessAgentOptions BuildHarnessAgentOptions(

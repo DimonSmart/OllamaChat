@@ -99,7 +99,8 @@ public sealed class SandboxSessionFactory(
                 ProviderType = profile.ProviderType,
                 Summary = summary,
                 WorkspacePath = normalizedWorkspacePath,
-                Instance = sandbox
+                Instance = sandbox,
+                AutoApproveShellCommands = provider.SupportsAutoApproveShellCommands && profile.AutoApproveShellCommands
             };
         }
         catch

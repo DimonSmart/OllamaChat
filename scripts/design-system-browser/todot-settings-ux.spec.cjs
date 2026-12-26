@@ -106,3 +106,30 @@ test('ToDot allows saved agents, each with its own sandbox, and persists the app
   await page.getByText('Allow saved agents to handle persistent topics.', { exact: false }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('todot-settings.png') });
 });
+
+
+test('Docker shell auto-approval is opt-in and saved with only the selected profile', async ({ page }) => {
+  test.skip(process.env.VISUAL_REVISION !== 'after' || !storage, 'Requires the isolated after-revision visual fixture.');
+  const profilesFile = path.join(storage, 'UserData', 'sandbox_profiles.json');
+  const savedProfile = () => JSON.parse(fs.readFileSync(profilesFile, 'utf8')).find(item => (item.Name ?? item.name) === '.NET 10 Small');
+  const row = page.getByRole('row').filter({ hasText: '.NET 10 Small' });
+  const edit = row.getByRole('button', { name: 'Edit profile', exact: true });
+  const modal = page.locator('.mud-dialog:visible');
+  const automatic = modal.getByRole('checkbox', { name: 'Automatically approve sandbox shell commands', exact: true });
+  await page.goto(base + '/sandbox-profiles');
+  await expect(edit).toBeVisible({ timeout: 30000 });
+  await edit.click();
+  await expect(automatic).not.toBeChecked();
+  await automatic.check();
+  await modal.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(modal).not.toBeVisible();
+  expect(savedProfile().AutoApproveShellCommands ?? savedProfile().autoApproveShellCommands).toBe(true);
+  await page.reload();
+  await expect(edit).toBeVisible({ timeout: 30000 });
+  await edit.click();
+  await expect(automatic).toBeChecked();
+  await automatic.uncheck();
+  await modal.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(modal).not.toBeVisible();
+  expect(savedProfile().AutoApproveShellCommands ?? savedProfile().autoApproveShellCommands).toBe(false);
+});
