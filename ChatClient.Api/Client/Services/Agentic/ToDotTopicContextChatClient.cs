@@ -2,67 +2,33 @@ using Microsoft.Agents.AI;
 using ChatClient.Api.Services.ToDot;
 using Microsoft.Extensions.AI;
 
+#pragma warning disable MAAI001
+
 namespace ChatClient.Api.Client.Services.Agentic;
 
-/// <summary>
-/// MAF 1.29 appends its file-memory index as an AIContextProvider user message.
-/// Keep the genuine current topic request after that reference material at the
-/// model boundary, without changing native history or elevating memory to system authority.
-/// </summary>
+/// <summary>Fail a delegated operation if a native context provider loses its current request.</summary>
 internal sealed class ToDotTopicContextChatClient(IChatClient inner) : DelegatingChatClient(inner)
 {
-    internal static IReadOnlyList<ChatMessage> Project(IReadOnlyList<ChatMessage> input)
+    internal static void RequireCurrentRequest(IReadOnlyList<ChatMessage> input, IEnumerable<ChatMessage>? original)
     {
-        // The SDK stamps the actual current user as ChatHistory after a tool loop.
-        // Both external and historical conversation users are genuine, unlike provider data.
-        var current = -1;
-        for (var i = 0; i < input.Count; i++)
-        {
-            var message = input[i];
-            if (message.Role == ChatRole.User && message.GetAgentRequestMessageSourceType() != AgentRequestMessageSourceType.AIContextProvider)
-                current = i;
-        }
-
-        if (current < 0)
-            return input;
-        // A tool loop may stamp the current delegated request as ChatHistory.
-        // Require its trusted host request tag before moving context in that case;
-        // an unrelated historical user is not the current external task.
-        if (input[current].GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.ChatHistory &&
-            !ToDotDeliveryText.IsRequest(input[current]))
-            return input;
-
-        List<ChatMessage> memory = [];
-        for (var i = current + 1; i < input.Count; i++)
-        {
-            if (IsMemoryIndex(input[i]))
-                memory.Add(input[i]);
-        }
-
-        if (memory.Count == 0)
-            return input;
-
-        List<ChatMessage> projected = new(input.Count);
-        for (var i = 0; i < input.Count; i++)
-        {
-            if (i == current)
-                projected.AddRange(memory);
-            if (i <= current || !IsMemoryIndex(input[i]))
-                projected.Add(input[i]);
-        }
-        return projected;
+        var expected = original?.LastOrDefault(ToDotDeliveryText.IsRequest);
+        if (expected is not null && (string.IsNullOrEmpty(expected.MessageId) ||
+            !input.Any(m => ToDotDeliveryText.IsRequest(m) && m.MessageId == expected.MessageId)))
+            throw new InvalidOperationException("The current ToDot task is missing from the model context. No model call was made.");
     }
 
-    private static bool IsMemoryIndex(ChatMessage message) =>
-        message.Role == ChatRole.User &&
-        message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.AIContextProvider &&
-        string.Equals(message.GetAgentRequestMessageSourceId(), typeof(FileMemoryProvider).FullName, StringComparison.Ordinal);
+    private static IReadOnlyList<ChatMessage> Checked(IEnumerable<ChatMessage> messages)
+    {
+        var input = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
+        RequireCurrentRequest(input, AIAgent.CurrentRunContext?.RequestMessages);
+        return input;
+    }
 
     public override Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages,
         ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-        base.GetResponseAsync(Project(messages as IReadOnlyList<ChatMessage> ?? messages.ToArray()), options, cancellationToken);
+        base.GetResponseAsync(Checked(messages), options, cancellationToken);
 
     public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
         ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-        base.GetStreamingResponseAsync(Project(messages as IReadOnlyList<ChatMessage> ?? messages.ToArray()), options, cancellationToken);
+        base.GetStreamingResponseAsync(Checked(messages), options, cancellationToken);
 }
