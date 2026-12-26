@@ -928,5 +928,17 @@ test('ToDot surfaces a real blocking topic question from its root', async ({ pag
   const dialog = page.locator('.mud-dialog:visible');
   await dialog.getByRole('button', { name: "Reply", exact: true }).click();
   await expect(dialog).not.toBeVisible({ timeout: 30000 });
+  // Wait for the actual returned result before closing. Closing a busy root while
+  // a result is still queued intentionally lets the dispatcher restore that root.
+  await showOpenChats(page);
+  const rootRow = page.locator('.open-chat-list .open-chat-live').filter({
+    has: page.getByRole('button', { name: 'ToDot', exact: true })
+  });
+  await rootRow.locator('.open-chat-select').click();
+  const returned = page.locator('.chat-messages-content .chat-message').filter({
+    has: page.getByRole('button', { name: 'From Question fixture', exact: true })
+  });
+  await expect(returned.getByText('Nested item', { exact: true })).toBeVisible({ timeout: 60000 });
+  await expect(rootRow.getByRole('img', { name: 'Idle', exact: true })).toBeVisible({ timeout: 30000 });
   await closeAllChats(page);
 });

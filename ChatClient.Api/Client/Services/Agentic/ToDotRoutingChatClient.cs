@@ -35,7 +35,7 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
             return options;
         var lastUser = -1;
         for (var i = 0; i < messages.Count; i++)
-            if (messages[i].Role == ChatRole.User && messages[i].GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External &&
+            if (messages[i].Role == ChatRole.User && messages[i].GetAgentRequestMessageSourceType() != AgentRequestMessageSourceType.AIContextProvider &&
                 messages[i].Contents.OfType<TextContent>().Any())
                 lastUser = i;
         if (lastUser < 0)
@@ -83,7 +83,7 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
     {
         var index = -1;
         for (var i = 0; i < messages.Count; i++)
-            if (messages[i].Role == ChatRole.User && messages[i].GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External &&
+            if (messages[i].Role == ChatRole.User && messages[i].GetAgentRequestMessageSourceType() != AgentRequestMessageSourceType.AIContextProvider &&
                 messages[i].Contents.OfType<TextContent>().Any())
                 index = i;
         if (index < 0 || ToDotDeliveryText.IsResult(messages[index]))
@@ -96,14 +96,27 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
         foreach (var call in calls)
         {
             var result = turn.OfType<FunctionResultContent>().LastOrDefault(r => r.CallId == call.CallId);
-            if (result?.Result is null)
+            if (result is null || !IsSuccessfulResult(result))
                 return null;
             try
             {
-                var data = JsonSerializer.SerializeToElement(result.Result);
-                if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("structuredContent", out var structured) ||
-                    structured.ValueKind != JsonValueKind.Object || !structured.TryGetProperty("taskId", out var id) ||
-                    !id.TryGetGuid(out _) || !structured.TryGetProperty("status", out var status) ||
+                JsonElement structured;
+                if ((result.RawRepresentation as ModelContextProtocol.Protocol.CallToolResult ??
+                    result.Result as ModelContextProtocol.Protocol.CallToolResult) is { } protocol)
+                {
+                    if (protocol.IsError == true || protocol.StructuredContent is not JsonElement payload)
+                        return null;
+                    structured = payload;
+                }
+                else
+                {
+                    var data = JsonSerializer.SerializeToElement(result.Result);
+                    if (data.ValueKind != JsonValueKind.Object || !TryProperty(data, "structuredContent", "StructuredContent", out structured))
+                        return null;
+                }
+
+                if (structured.ValueKind != JsonValueKind.Object || !TryProperty(structured, "taskId", "TaskId", out var id) ||
+                    !id.TryGetGuid(out _) || !TryProperty(structured, "status", "Status", out var status) ||
                     status.GetString() is not ("Queued" or "Running" or "Ready" or "Delivering"))
                     return null;
                 if (call.Arguments?.TryGetValue("topic", out var topic) != true)
@@ -118,6 +131,9 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
             return null;
         return $"Queued: {string.Join(", ", topics.Distinct(StringComparer.OrdinalIgnoreCase))}. The result will appear here.";
     }
+
+    private static bool TryProperty(JsonElement value, string camelCase, string pascalCase, out JsonElement property) =>
+        value.TryGetProperty(camelCase, out property) || value.TryGetProperty(pascalCase, out property);
 
     private async Task<IReadOnlyList<ChatMessage>> ProjectAsync(IReadOnlyList<ChatMessage> input,
         ChatOptions? options, CancellationToken token)

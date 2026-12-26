@@ -1,4 +1,5 @@
 using Microsoft.Agents.AI;
+using ChatClient.Api.Services.ToDot;
 using Microsoft.Extensions.AI;
 
 namespace ChatClient.Api.Client.Services.Agentic;
@@ -12,15 +13,23 @@ internal sealed class ToDotTopicContextChatClient(IChatClient inner) : Delegatin
 {
     internal static IReadOnlyList<ChatMessage> Project(IReadOnlyList<ChatMessage> input)
     {
+        // The SDK stamps the actual current user as ChatHistory after a tool loop.
+        // Both external and historical conversation users are genuine, unlike provider data.
         var current = -1;
         for (var i = 0; i < input.Count; i++)
         {
             var message = input[i];
-            if (message.Role == ChatRole.User && message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External)
+            if (message.Role == ChatRole.User && message.GetAgentRequestMessageSourceType() != AgentRequestMessageSourceType.AIContextProvider)
                 current = i;
         }
 
         if (current < 0)
+            return input;
+        // A tool loop may stamp the current delegated request as ChatHistory.
+        // Require its trusted host request tag before moving context in that case;
+        // an unrelated historical user is not the current external task.
+        if (input[current].GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.ChatHistory &&
+            !ToDotDeliveryText.IsRequest(input[current]))
             return input;
 
         List<ChatMessage> memory = [];
