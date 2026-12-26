@@ -1,0 +1,291 @@
+diff --git a/ChatClient.Api/Client/Services/Agentic/HarnessRuntimeAgentBuilder.cs b/ChatClient.Api/Client/Services/Agentic/HarnessRuntimeAgentBuilder.cs
+index 616daaa..f95aeae 100644
+--- a/ChatClient.Api/Client/Services/Agentic/HarnessRuntimeAgentBuilder.cs
++++ b/ChatClient.Api/Client/Services/Agentic/HarnessRuntimeAgentBuilder.cs
+@@ -182,7 +182,10 @@ internal static class HarnessRuntimeAgentBuilder
+         var providers = BuildContextProviders(request, knowledgeSearchService, hasConfiguredKnowledge,
+             ragConfiguration, loggerFactory, todoProfile, shellExecutor, ragTraceSink);
+         if (persistentMemory is not null)
++        {
+             providers.Add(persistentMemory);
++            providers.Add(new ToDotTopicContextProvider());
++        }
+ 
+         var chatOptions = AgentChatOptions.Create(request.ResolvedModel, request.Agent, serverType);
+         chatOptions.Instructions = NormalizeOptionalText(request.Agent.Content);
+diff --git a/ChatClient.Api/Client/Services/Agentic/ToDotTopicContextChatClient.cs b/ChatClient.Api/Client/Services/Agentic/ToDotTopicContextChatClient.cs
+index 5dbd5e1..a0bf693 100644
+--- a/ChatClient.Api/Client/Services/Agentic/ToDotTopicContextChatClient.cs
++++ b/ChatClient.Api/Client/Services/Agentic/ToDotTopicContextChatClient.cs
+@@ -2,67 +2,32 @@ using Microsoft.Agents.AI;
+ using ChatClient.Api.Services.ToDot;
+ using Microsoft.Extensions.AI;
+ 
++#pragma warning disable MAAI001
++
+ namespace ChatClient.Api.Client.Services.Agentic;
+ 
+-/// <summary>
+-/// MAF 1.29 appends its file-memory index as an AIContextProvider user message.
+-/// Keep the genuine current topic request after that reference material at the
+-/// model boundary, without changing native history or elevating memory to system authority.
+-/// </summary>
++/// <summary>Fail a delegated operation if a native context provider loses its current request.</summary>
+ internal sealed class ToDotTopicContextChatClient(IChatClient inner) : DelegatingChatClient(inner)
+ {
+-    internal static IReadOnlyList<ChatMessage> Project(IReadOnlyList<ChatMessage> input)
++    internal static void RequireCurrentRequest(IReadOnlyList<ChatMessage> input, IEnumerable<ChatMessage>? original)
+     {
+-        // The SDK stamps the actual current user as ChatHistory after a tool loop.
+-        // Both external and historical conversation users are genuine, unlike provider data.
+-        var current = -1;
+-        for (var i = 0; i < input.Count; i++)
+-        {
+-            var message = input[i];
+-            if (message.Role == ChatRole.User && message.GetAgentRequestMessageSourceType() != AgentRequestMessageSourceType.AIContextProvider)
+-                current = i;
+-        }
+-
+-        if (current < 0)
+-            return input;
+-        // A tool loop may stamp the current delegated request as ChatHistory.
+-        // Require its trusted host request tag before moving context in that case;
+-        // an unrelated historical user is not the current external task.
+-        if (input[current].GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.ChatHistory &&
+-            !ToDotDeliveryText.IsRequest(input[current]))
+-            return input;
+-
+-        List<ChatMessage> memory = [];
+-        for (var i = current + 1; i < input.Count; i++)
+-        {
+-            if (IsMemoryIndex(input[i]))
+-                memory.Add(input[i]);
+-        }
+-
+-        if (memory.Count == 0)
+-            return input;
+-
+-        List<ChatMessage> projected = new(input.Count);
+-        for (var i = 0; i < input.Count; i++)
+-        {
+-            if (i == current)
+-                projected.AddRange(memory);
+-            if (i <= current || !IsMemoryIndex(input[i]))
+-                projected.Add(input[i]);
+-        }
+-        return projected;
++        var expected = original?.LastOrDefault(ToDotDeliveryText.IsRequest);
++        if (expected is not null && !input.Any(m => ToDotDeliveryText.IsRequest(m) && m.MessageId == expected.MessageId))
++            throw new InvalidOperationException("The current ToDot task is missing from the model context. No model call was made.");
+     }
+ 
+-    private static bool IsMemoryIndex(ChatMessage message) =>
+-        message.Role == ChatRole.User &&
+-        message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.AIContextProvider &&
+-        string.Equals(message.GetAgentRequestMessageSourceId(), typeof(FileMemoryProvider).FullName, StringComparison.Ordinal);
++    private static IReadOnlyList<ChatMessage> Checked(IEnumerable<ChatMessage> messages)
++    {
++        var input = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
++        RequireCurrentRequest(input, AIAgent.CurrentRunContext?.RequestMessages);
++        return input;
++    }
+ 
+     public override Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages,
+         ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+-        base.GetResponseAsync(Project(messages as IReadOnlyList<ChatMessage> ?? messages.ToArray()), options, cancellationToken);
++        base.GetResponseAsync(Checked(messages), options, cancellationToken);
+ 
+     public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+         ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+-        base.GetStreamingResponseAsync(Project(messages as IReadOnlyList<ChatMessage> ?? messages.ToArray()), options, cancellationToken);
++        base.GetStreamingResponseAsync(Checked(messages), options, cancellationToken);
+ }
+diff --git a/ChatClient.Api/Services/ToDot/ToDotRoutingPolicy.cs b/ChatClient.Api/Services/ToDot/ToDotRoutingPolicy.cs
+index 652a18e..c5c8266 100644
+--- a/ChatClient.Api/Services/ToDot/ToDotRoutingPolicy.cs
++++ b/ChatClient.Api/Services/ToDot/ToDotRoutingPolicy.cs
+@@ -159,7 +159,9 @@ internal static class ToDotRoutingPolicy
+         copy.EnableFileMemory = true;
+         if (copy.Id == ToDotAgentDefinitions.TopicId)
+         {
+-            copy.Content += "\n\nWhen asked to remember a fact, call file_memory_write and acknowledge only a successful write; reading memory or profile is not saving. Store topic facts only in file_memory, using only flat file names such as notes.md. Retry a rejected name without slashes. If genuinely blocked, call ask_user; otherwise answer the request. The coordinator automatically receives your reply.";
++            // EXPERIMENT ONLY: memory-first built-in topic; specialist templates unchanged.
++            copy.McpServerBindings.Clear();
++            copy.Content = "You own the named topic. Answer the delegated request directly in the user's language. Use a tool only if the task needs it; an ordinary reply needs no tool. Read or write memory only when the delegated request needs stored facts. Use the original user message only for exact values, names and constraints relevant to this topic. When asked to remember a fact, call file_memory_write and acknowledge only a successful write. Store topic facts only in file_memory, using flat file names such as notes.md. Read relevant existing memory when needed. Use describe_topic only when the subject changes. If blocked, explain the missing information in your reply. The coordinator automatically receives your final reply.";
+         }
+         else
+         {
+@@ -167,20 +169,6 @@ internal static class ToDotRoutingPolicy
+         }
+         if (copy.EnableShell && copy.AgentModeProviderProfileId == ApplicationStartupExtensions.DemoAgentModeProviderProfileId)
+             copy.Content += "\nFor the shipped plan/execute profile, a concrete delegated task is already approved. If a saved previous turn left you in plan mode, switch to execute with mode_set rather than asking the same approval again.";
+-        if (copy.Id == ToDotAgentDefinitions.TopicId)
+-        {
+-            copy.Content += "\nStore topic facts only in this topic's file_memory tools. The global User Profile is read-only for this generic topic agent.";
+-            foreach (var binding in copy.McpServerBindings.Where(b => b.Matches(BuiltInUserProfileMcpServerTools.Descriptor)))
+-            {
+-                var selected = binding.SelectAllTools
+-                    ? new[] { "profile_get", "profile_get_all" }
+-                    : binding.GetCompatibleSelectedTools().Where(name => name is "profile_get" or "profile_get_all").ToArray();
+-                binding.SelectAllTools = false;
+-                binding.SelectedTools = selected.ToList();
+-                if (selected.Length == 0)
+-                    binding.Enabled = false;
+-            }
+-        }
+         copy.McpServerBindings.RemoveAll(b => b.IsToDotServer);
+         copy.McpServerBindings.Add(new McpServerSessionBinding
+         {
+@@ -188,10 +176,10 @@ internal static class ToDotRoutingPolicy
+             ServerName = ToDotAgentDefinitions.McpServerName,
+             Enabled = true,
+             SelectAllTools = false,
+-            SelectedTools = ["describe_topic", ToDotAgentDefinitions.ReportTool]
++            SelectedTools = copy.Id == ToDotAgentDefinitions.TopicId ? ["describe_topic"] : ["describe_topic", ToDotAgentDefinitions.ReportTool]
+         });
+         var humanInput = BuiltInUserInteractionMcpServerTools.Descriptor;
+-        if (!copy.McpServerBindings.Any(binding => binding.Matches(humanInput)))
++        if (copy.Id != ToDotAgentDefinitions.TopicId && !copy.McpServerBindings.Any(binding => binding.Matches(humanInput)))
+         {
+             copy.McpServerBindings.Add(new McpServerSessionBinding
+             {
+diff --git a/ChatClient.Tests/HarnessSteeringInjectionGateTests.cs b/ChatClient.Tests/HarnessSteeringInjectionGateTests.cs
+index acb3f00..9ff08a5 100644
+--- a/ChatClient.Tests/HarnessSteeringInjectionGateTests.cs
++++ b/ChatClient.Tests/HarnessSteeringInjectionGateTests.cs
+@@ -87,6 +87,38 @@ public sealed class HarnessSteeringInjectionGateTests
+         Assert.Single(pending, m => m.Role == ChatRole.User && m.Text == "undelivered after checkpoint");
+     }
+ 
++#pragma warning disable MAAI001
++    [Theory]
++    [InlineData(false)]
++    [InlineData(true)]
++    public async Task RepeatedNativeMemoryIndex_CurrentRequestIsPreservedBeforeCompaction(bool projectBeforeCompaction)
++    {
++        using var model = new RecordingClient(blockFirstCall: false);
++        var agent = CreateHarness(model);
++        var token = TestContext.Current.CancellationToken;
++        AgentSession session = await agent.CreateSessionAsync(token);
++        var compaction = new Microsoft.Agents.AI.Compaction.CompactionProvider(
++            new Microsoft.Agents.AI.Compaction.ContextWindowCompactionStrategy(16000, 2000));
++        var projection = new ChatClient.Api.Client.Services.Agentic.ToDotTopicContextProvider();
++        ChatMessage Memory() => new ChatMessage(ChatRole.User, "unchanged file memory index")
++            .WithAgentRequestMessageSource(AgentRequestMessageSourceType.AIContextProvider, typeof(FileMemoryProvider).FullName!);
++        async Task<AIContext> Invoke(AgentSession currentSession, params ChatMessage[] messages)
++        {
++            var context = new AIContext { Messages = messages };
++            if (projectBeforeCompaction)
++                context = await projection.InvokingAsync(new AIContextProvider.InvokingContext(agent, currentSession, context), token);
++            return await compaction.InvokingAsync(new AIContextProvider.InvokingContext(agent, currentSession, context), token);
++        }
++        var first = new ChatMessage(ChatRole.User, "first request");
++        var next = new ChatMessage(ChatRole.User, "new task after restore");
++        await Invoke(session, first, Memory());
++        var checkpoint = await agent.SerializeSessionAsync(session, cancellationToken: token);
++        session = await agent.DeserializeSessionAsync(checkpoint, cancellationToken: token);
++        var actual = await Invoke(session, first, new ChatMessage(ChatRole.Assistant, "first answer"), next, Memory());
++        Assert.Equal(projectBeforeCompaction, actual.Messages!.Any(m => m.Text == next.Text));
++    }
++
++#pragma warning restore MAAI001
+     private static HarnessAgent CreateHarness(IChatClient client) => new(client, new HarnessAgentOptions
+     {
+         DisableTodoProvider = true,
+diff --git a/ChatClient.Tests/UnifiedAgentRuntimeChatSessionServiceTests.cs b/ChatClient.Tests/UnifiedAgentRuntimeChatSessionServiceTests.cs
+index 02cfaa4..b242ac4 100644
+--- a/ChatClient.Tests/UnifiedAgentRuntimeChatSessionServiceTests.cs
++++ b/ChatClient.Tests/UnifiedAgentRuntimeChatSessionServiceTests.cs
+@@ -2172,13 +2172,13 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
+             new ChatMessage(ChatRole.User, "Other context"),
+             Microsoft.Agents.AI.AgentRequestMessageSourceType.AIContextProvider, "OtherProvider");
+         IReadOnlyList<ChatMessage> input = [history, current, call, result, memory, unrelated];
+-        var output = ToDotTopicContextChatClient.Project(input);
++        var output = ToDotTopicContextProvider.Project(input);
+         Assert.Equal(new[] { history, memory, current, call, result, unrelated }, output);
+         Assert.Equal(new[] { history, current, call, result, memory, unrelated }, input);
+         Assert.Equal(ChatRole.User, memory.Role);
+-        Assert.Same(output, ToDotTopicContextChatClient.Project(output));
++        Assert.Same(output, ToDotTopicContextProvider.Project(output));
+         IReadOnlyList<ChatMessage> historyOnly = [history, call, result, memory];
+-        Assert.Same(historyOnly, ToDotTopicContextChatClient.Project(historyOnly));
++        Assert.Same(historyOnly, ToDotTopicContextProvider.Project(historyOnly));
+     }
+ 
+     [Fact]
+diff --git a/ChatClient.Api/Client/Services/Agentic/ToDotTopicContextProvider.cs b/ChatClient.Api/Client/Services/Agentic/ToDotTopicContextProvider.cs
+new file mode 100644
+index 0000000..631e15f
+--- /dev/null
++++ b/ChatClient.Api/Client/Services/Agentic/ToDotTopicContextProvider.cs
+@@ -0,0 +1,70 @@
++using Microsoft.Agents.AI;
++using Microsoft.Extensions.AI;
++using ChatClient.Api.Services.ToDot;
++
++#pragma warning disable MAAI001
++
++namespace ChatClient.Api.Client.Services.Agentic;
++
++/// <summary>Apply the same typed memory projection before Harness compaction sees context.</summary>
++internal sealed class ToDotTopicContextProvider : AIContextProvider
++{
++    protected override ValueTask<AIContext> InvokingCoreAsync(InvokingContext context, CancellationToken cancellationToken = default)
++    {
++        var input = context.AIContext;
++        return ValueTask.FromResult(new AIContext
++        {
++            Instructions = input.Instructions,
++            Messages = input.Messages is null ? null : Project(input.Messages.ToArray()),
++            Tools = input.Tools
++        });
++    }
++
++    internal static IReadOnlyList<ChatMessage> Project(IReadOnlyList<ChatMessage> input)
++    {
++        // The SDK stamps the actual current user as ChatHistory after a tool loop.
++        // Both external and historical conversation users are genuine, unlike provider data.
++        var current = -1;
++        for (var i = 0; i < input.Count; i++)
++        {
++            var message = input[i];
++            if (message.Role == ChatRole.User && message.GetAgentRequestMessageSourceType() != AgentRequestMessageSourceType.AIContextProvider)
++                current = i;
++        }
++
++        if (current < 0)
++            return input;
++        // A tool loop may stamp the current delegated request as ChatHistory.
++        // Require its trusted host request tag before moving context in that case;
++        // an unrelated historical user is not the current external task.
++        if (input[current].GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.ChatHistory &&
++            !ToDotDeliveryText.IsRequest(input[current]))
++            return input;
++
++        List<ChatMessage> memory = [];
++        for (var i = current + 1; i < input.Count; i++)
++        {
++            if (IsMemoryIndex(input[i]))
++                memory.Add(input[i]);
++        }
++
++        if (memory.Count == 0)
++            return input;
++
++        List<ChatMessage> projected = new(input.Count);
++        for (var i = 0; i < input.Count; i++)
++        {
++            if (i == current)
++                projected.AddRange(memory);
++            if (i <= current || !IsMemoryIndex(input[i]))
++                projected.Add(input[i]);
++        }
++        return projected;
++    }
++
++    private static bool IsMemoryIndex(ChatMessage message) =>
++        message.Role == ChatRole.User &&
++        message.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.AIContextProvider &&
++        string.Equals(message.GetAgentRequestMessageSourceId(), typeof(FileMemoryProvider).FullName, StringComparison.Ordinal);
++
++}
