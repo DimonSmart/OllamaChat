@@ -29,3 +29,5 @@ dotnet ChatClient.Tests/bin/Debug/net10.0/ChatClient.Tests.dll -class "*DotDream
 ```
 
 It uses three topics, adds short interleaved discussions in two of them, waits for the real idle worker, and verifies the isolated indexes and recall routed through the root. The optional test can take minutes on CPU.
+
+To retain the synthetic checkpoint of a multi-topic experiment (even if one topic fails to classify), set `OLLAMACHAT_DOT_TEST_RECALL_FIXTURE_OUT` to a new/empty directory. Resume it with `OLLAMACHAT_DOT_TEST_RECALL_FIXTURE` and run `dotnet ChatClient.Tests/bin/Debug/net10.0/ChatClient.Tests.dll -class "*DotDreamingRecallResumeTests"`. This copies only the generated fixture into isolated test storage, restores the actual Dot and FigVam sessions and verifies explicit recall. Use the same local model; `OLLAMACHAT_DOT_TEST_URL` can override its loopback endpoint. Do not copy real user chats into the fixture. The full multi-topic experiment remains strict; a successful resume is a separate recall result, not a pass of a failed full run.

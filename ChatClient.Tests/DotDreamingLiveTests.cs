@@ -137,20 +137,38 @@ public sealed class DotDreamingLiveTests
                 Console.WriteLine("All delegated work delivered. Starting the real idle Dreaming worker on closed topics.");
                 await worker.StartAsync(token);
                 workerStarted = true;
-                IReadOnlyList<DreamingEpisode> figMemories;
-                IReadOnlyList<DreamingEpisode> sqlMemories;
+                IReadOnlyList<DreamingEpisode> figMemories = [];
+                IReadOnlyList<DreamingEpisode> sqlMemories = [];
                 using (var sleepTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     sleepTimeout.CancelAfter(TimeSpan.FromMinutes(6));
-                    do
+                    try
                     {
-                        await Task.Delay(1500,sleepTimeout.Token);
-                        figMemories = await dreaming.GetEpisodesAsync(chatRoot,fig,sleepTimeout.Token);
-                        sqlMemories = await dreaming.GetEpisodesAsync(chatRoot,sql,sleepTimeout.Token);
-                    } while (!HasFact(figOriginal,figMemories,hidden) || !HasFact(sqlOriginal,sqlMemories,hiddenSql));
+                        do
+                        {
+                            await Task.Delay(1500, sleepTimeout.Token);
+                            figMemories = await dreaming.GetEpisodesAsync(chatRoot, fig, sleepTimeout.Token);
+                            sqlMemories = await dreaming.GetEpisodesAsync(chatRoot, sql, sleepTimeout.Token);
+                        } while (!HasFact(figOriginal, figMemories, hidden) || !HasFact(sqlOriginal, sqlMemories, hiddenSql));
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        // Preserve the observations even if one of the model's
+                        // independent classification attempts omitted a fact.
+                        Console.WriteLine("Idle worker wait expired; checking published archives separately.");
+                    }
                 }
                 await worker.StopAsync(CancellationToken.None);
                 workerStarted = false;
+                figMemories = await dreaming.GetEpisodesAsync(chatRoot, fig, token);
+                sqlMemories = await dreaming.GetEpisodesAsync(chatRoot, sql, token);
+                if (Environment.GetEnvironmentVariable("OLLAMACHAT_DOT_TEST_RECALL_FIXTURE_OUT") is { Length: > 0 } fixtureOut)
+                    ExportSyntheticFixture(root, fixtureOut);
+                // Keep the strict multi-topic experiment strict. The optional
+                // resume test can independently validate recall in a real,
+                // published archive even if another topic was not classified.
+                Assert.True(HasFact(figOriginal, figMemories, hidden), "FigVam did not publish the expected diagnostic fact.");
+                Assert.True(HasFact(sqlOriginal, sqlMemories, hiddenSql), "DslKit did not publish the expected diagnostic fact.");
                 Inspect("FigVam", fig, figOriginal, figMemories);
                 Inspect("DslKit", sql, sqlOriginal, sqlMemories);
                 Assert.Empty(await dreaming.GetEpisodesAsync(chatRoot,numbers,token));
@@ -248,6 +266,40 @@ public sealed class DotDreamingLiveTests
             // No normal user storage is touched; the fixture contains only generated non-secret values.
             if (Directory.Exists(root)) Directory.Delete(root,true);
         }
+    }
+
+    internal const string FixtureMarker = ".dot-dreaming-synthetic-fixture";
+
+    private static void ExportSyntheticFixture(string root, string destination)
+    {
+        destination = Path.GetFullPath(destination);
+        if (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
+            throw new InvalidOperationException("The generated experiment fixture destination must be empty.");
+        Directory.CreateDirectory(destination);
+        // Only the isolated experiment's saved state, not the shared E5 model,
+        // temporary files or normal application data. SQLite backup captures
+        // a consistent index even when a WAL file still exists.
+        foreach (var directory in new[] { "UserData", "Chats" })
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, directory), "*", SearchOption.AllDirectories))
+        {
+            if (file.EndsWith("-wal", StringComparison.Ordinal) || file.EndsWith("-shm", StringComparison.Ordinal) ||
+                file.EndsWith(".tmp", StringComparison.Ordinal) || Path.GetFileName(file).Contains(".tmp-", StringComparison.Ordinal))
+                continue;
+            var target = Path.Combine(destination, Path.GetRelativePath(root, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            if (Path.GetFileName(file) == "index.sqlite")
+            {
+                using var source = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+                using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = target, Pooling = false }.ToString());
+                source.Open();
+                backup.Open();
+                source.BackupDatabase(backup);
+            }
+            else File.Copy(file, target);
+        }
+        File.WriteAllText(Path.Combine(destination, FixtureMarker), "Generated synthetic Dot Dreaming experiment only.\n");
     }
 
     private static bool HasFact(SavedChatDocument original,IReadOnlyList<DreamingEpisode> memories,string fact) =>
