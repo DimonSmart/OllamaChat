@@ -182,7 +182,10 @@ internal static class HarnessRuntimeAgentBuilder
         var providers = BuildContextProviders(request, knowledgeSearchService, hasConfiguredKnowledge,
             ragConfiguration, loggerFactory, todoProfile, shellExecutor, ragTraceSink);
         if (persistentMemory is not null)
+        {
             providers.Add(persistentMemory);
+            providers.Add(new ToDotTopicContextProvider());
+        }
 
         var chatOptions = AgentChatOptions.Create(request.ResolvedModel, request.Agent, serverType);
         chatOptions.Instructions = NormalizeOptionalText(request.Agent.Content);

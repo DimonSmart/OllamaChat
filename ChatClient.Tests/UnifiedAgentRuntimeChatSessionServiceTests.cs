@@ -2172,13 +2172,13 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             new ChatMessage(ChatRole.User, "Other context"),
             Microsoft.Agents.AI.AgentRequestMessageSourceType.AIContextProvider, "OtherProvider");
         IReadOnlyList<ChatMessage> input = [history, current, call, result, memory, unrelated];
-        var output = ToDotTopicContextChatClient.Project(input);
+        var output = ToDotTopicContextProvider.Project(input);
         Assert.Equal(new[] { history, memory, current, call, result, unrelated }, output);
         Assert.Equal(new[] { history, current, call, result, memory, unrelated }, input);
         Assert.Equal(ChatRole.User, memory.Role);
-        Assert.Same(output, ToDotTopicContextChatClient.Project(output));
+        Assert.Same(output, ToDotTopicContextProvider.Project(output));
         IReadOnlyList<ChatMessage> historyOnly = [history, call, result, memory];
-        Assert.Same(historyOnly, ToDotTopicContextChatClient.Project(historyOnly));
+        Assert.Same(historyOnly, ToDotTopicContextProvider.Project(historyOnly));
     }
 
     [Fact]
