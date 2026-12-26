@@ -24,7 +24,6 @@ test('ToDot allows saved agents, each with its own sandbox, and persists the app
   test.setTimeout(120000);
   const workspaceName = 'ToDot visual fixture base';
   const agentName = 'Programming/C# Code Assistant';
-  const questionAgentId = '1a90eda6-3a4d-45cd-b17b-76af055ea381';
   const settingsFile = path.join(storage, 'UserData', 'user_settings.json');
   const agentsFile = path.join(storage, 'UserData', 'agent_templates.json');
   const policy = () => JSON.parse(fs.readFileSync(settingsFile, 'utf8')).toDotRouting;
@@ -50,8 +49,7 @@ test('ToDot allows saved agents, each with its own sandbox, and persists the app
   await page.reload();
   await expect(missingWorkspace).toBeVisible({ timeout: 30000 });
   await expect(missingSandbox).toBeVisible();
-  expect(policy().agentTemplateIds).toHaveLength(2);
-  expect(policy().agentTemplateIds).toContain(questionAgentId);
+  expect(policy().agentTemplateIds).toHaveLength(1);
   expect(policy().workspaceId).toBeNull();
   expect(policy()).not.toHaveProperty('sandboxProfileId');
 
@@ -95,8 +93,7 @@ test('ToDot allows saved agents, each with its own sandbox, and persists the app
   await save.click();
   await expect(page.getByText('Application settings saved successfully', { exact: true })).toBeVisible();
   const complete = policy();
-  expect(complete.agentTemplateIds).toHaveLength(2);
-  expect(complete.agentTemplateIds).toContain(questionAgentId);
+  expect(complete.agentTemplateIds).toHaveLength(1);
   expect(complete.workspaceId).toBeTruthy();
   expect(complete).not.toHaveProperty('sandboxProfileId');
   await page.reload();

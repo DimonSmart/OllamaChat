@@ -191,12 +191,16 @@ internal static class ToDotRoutingPolicy
     {
         var copy = template.Clone();
         copy.EnableFileMemory = true;
-        // The minimal stock topic already has its complete tool surface. Explicitly configured
-        // topic or specialist templates retain their existing bindings and overlay.
+        // The stock topic needs only memory, routing description and blocking questions.
+        // Explicitly configured topic or specialist templates retain their existing bindings and overlay.
         if (copy.Id == ToDotAgentDefinitions.TopicId && copy.Content == MinimalTopicInstructions &&
             copy.McpServerBindings.Count == 1 && copy.McpServerBindings[0] is { IsToDotServer: true, Enabled: true, SelectAllTools: false } route &&
             route.SelectedTools.SequenceEqual(["describe_topic"]))
+        {
+            copy.Content += "\nIf a missing decision genuinely blocks the task, call ask_user so ToDot can show the question. Continue after the answer; otherwise reply directly.";
+            EnsureHumanInput(copy);
             return copy;
+        }
         if (copy.Id == ToDotAgentDefinitions.TopicId)
         {
             copy.Content += "\n\nWhen asked to remember a fact, call file_memory_write and acknowledge only a successful write; reading memory or profile is not saving. Store topic facts only in file_memory, using only flat file names such as notes.md. Retry a rejected name without slashes. If genuinely blocked, call ask_user; otherwise answer the request. The coordinator automatically receives your reply.";
@@ -230,6 +234,12 @@ internal static class ToDotRoutingPolicy
             SelectAllTools = false,
             SelectedTools = ["describe_topic", ToDotAgentDefinitions.ReportTool]
         });
+        EnsureHumanInput(copy);
+        return copy;
+    }
+
+    private static void EnsureHumanInput(AgentTemplateDefinition copy)
+    {
         var humanInput = BuiltInUserInteractionMcpServerTools.Descriptor;
         if (!copy.McpServerBindings.Any(binding => binding.Matches(humanInput)))
         {
@@ -242,6 +252,5 @@ internal static class ToDotRoutingPolicy
                 SelectedTools = [HumanInputTool.Name]
             });
         }
-        return copy;
     }
 }

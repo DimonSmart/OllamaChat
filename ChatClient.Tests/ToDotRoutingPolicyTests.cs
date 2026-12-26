@@ -189,7 +189,7 @@ public sealed class ToDotRoutingPolicyTests
     }
 
     [Fact]
-    public void MinimalStockTopicDoesNotAcquireUnrequestedTools()
+    public void MinimalStockTopicRetainsBlockingQuestionsWithoutUnrelatedTools()
     {
         var source = new AgentTemplateDefinition
         {
@@ -205,8 +205,10 @@ public sealed class ToDotRoutingPolicyTests
         };
         var topic = ToDotRoutingPolicy.WithTopicTools(source);
         Assert.True(topic.EnableFileMemory);
-        Assert.Equal(source.Content, topic.Content);
-        Assert.Equal("describe_topic", Assert.Single(Assert.Single(topic.McpServerBindings).SelectedTools));
+        Assert.Contains(source.Content, topic.Content);
+        Assert.Contains("ask_user", topic.Content);
+        Assert.Equal(2, topic.McpServerBindings.Count);
+        Assert.Equal(new[] { "ask_user", "describe_topic" }, topic.McpServerBindings.SelectMany(b => b.SelectedTools).Order().ToArray());
     }
 
     [Fact]
