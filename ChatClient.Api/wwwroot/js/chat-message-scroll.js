@@ -97,6 +97,16 @@
     customElements.define('chat-message-scroll', ChatMessageScroll);
     window.chatMessageScroll = {
         follow: element => element?.follow(),
-        resume: element => element?.resume()
+        resume: element => element?.resume(),
+        revealElement: id => {
+            const target = document.getElementById(id);
+            if (!target) return;
+            const scroller = target.closest('chat-message-scroll');
+            if (scroller) {
+                scroller.followTail = false;
+                scroller.userScrollUntil = performance.now() + 500;
+            }
+            target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        }
     };
 })();

@@ -57,7 +57,7 @@
         }
 
         messageIndex++;
-            <MudXChat Dense="true" Class="@(message.Steering is null ? "chat-message" : "chat-message chat-message-has-steering")" ChatPosition="@(message.Role == AppChatRole.Assistant ? ChatBubblePosition.Start : ChatBubblePosition.End)" @key="@($"{messageIndex}_{message.Id}")">
+            <MudXChat id="@($"chat-message-{message.Id:N}")" Dense="true" Class="@((message.Steering is null ? "chat-message" : "chat-message chat-message-has-steering") + (message.Id == SourceMessageId ? " chat-message--source" : ""))" ChatPosition="@(message.Role == AppChatRole.Assistant ? ChatBubblePosition.Start : ChatBubblePosition.End)" @key="@($"{messageIndex}_{message.Id}")">
                 <MudXChatHeader>
                     <time class="chat-message-time" title="@message.MsgDateTime.ToString("g")">@message.MsgDateTime.ToString("g")</time>
                     @if (message.Steering is { } steering)
@@ -393,9 +393,12 @@
     [Parameter] public IReadOnlyList<McpServerSessionBinding>? McpBindings { get; set; }
     [Parameter] public Guid ChatId { get; set; }
     [Parameter] public string? SavedStorageRoot { get; set; }
+    [Parameter] public Guid? SourceMessageId { get; set; }
     private IReadOnlyList<DreamingEpisode> episodes = [];
     private readonly HashSet<Guid> expandedEpisodes = [];
     private string? loadedDreamingRoot;
+    private Guid? lastSourceMessage;
+    private Guid? pendingSourceMessage;
     private void ToggleEpisode(Guid id)
     {
         if (!expandedEpisodes.Add(id)) expandedEpisodes.Remove(id);
@@ -408,7 +411,26 @@
             loadedDreamingRoot = SavedStorageRoot;
             episodes = await Dreaming.GetEpisodesAsync(SavedStorageRoot, ChatId);
         }
+        if (lastSourceMessage != SourceMessageId)
+        {
+            lastSourceMessage = SourceMessageId;
+            if (SourceMessageId is Guid id)
+            {
+                if (episodes.FirstOrDefault(e => e.MessageIds.Contains(id)) is { } memory)
+                    expandedEpisodes.Add(memory.Id);
+                pendingSourceMessage = id;
+            }
+        }
     }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (pendingSourceMessage is not Guid id) return;
+        pendingSourceMessage = null;
+        try { await JSRuntime.InvokeVoidAsync("chatMessageScroll.revealElement", $"chat-message-{id:N}"); }
+        catch (JSDisconnectedException) { }
+    }
+
     private void OnDreamingChanged(string root, Guid id)
     {
         if (id != ChatId || disposed || SavedStorageRoot != root) return;
@@ -416,6 +438,8 @@
         {
             if (disposed) return;
             episodes = await Dreaming.GetEpisodesAsync(root, id);
+            if (SourceMessageId is Guid source && episodes.FirstOrDefault(e => e.MessageIds.Contains(source)) is { } memory)
+                expandedEpisodes.Add(memory.Id);
             if (!disposed) StateHasChanged();
         });
     }

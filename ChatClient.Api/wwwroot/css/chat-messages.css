@@ -352,3 +352,6 @@ button.mcp-call-technical { display: block; margin-bottom: 0.25rem; }
 .chat-dialog--single .mudx-chat-start.chat-message > .tool-call-list { grid-column:1; justify-self:start; }
 .chat-dialog--single .mudx-chat-end.chat-message > .chat-message-bubble,
 .chat-dialog--single .mudx-chat-end.chat-message > .mudx-chat-footer { grid-column:1; justify-self:end; }
+
+/* A source link from the memory browser reveals and highlights the original message. */
+.chat-message--source { outline: 1px solid var(--mud-palette-primary); outline-offset: 3px; border-radius: 6px; }

@@ -42,3 +42,27 @@ With the application running, execute `npm run test:autonomy` in this directory.
 ### Live MCP Registry smoke
 
 Seed an isolated storage root with `python registry-fixture.py seed <root>` and run the fixture model with `python registry-fixture.py serve`. Start the app using that storage root, then run `npm run test:registry`. The test uses the real public MCP Registry and Microsoft Learn MCP with a deterministic local model. It declines the GitHub token dialog (no actual credential is needed), confirms the Microsoft Learn connection, and calls its documentation tool from the same chat.
+
+## Memory browser evidence
+
+Use an isolated generated `DotDreamingLiveTests` checkpoint exported with
+`OLLAMACHAT_DOT_TEST_RECALL_FIXTURE_OUT`. Start the actual backend with a separate
+empty `Chats` directory and the fixture's test `UserData` (adjust
+`savedChats.storageRoot` and the loopback model port to that isolated root).
+The following script replays the **real** pre-sleep transcript and the actual
+published Markdown/SQLite archive into that separate app root:
+
+```bash
+MEMORY_VISUAL_FIXTURE=/path/to/generated-fixture \
+MEMORY_VISUAL_STORAGE=/path/to/isolated-app-root \
+MEMORY_LLAMA_SERVER=/path/to/llama-server \
+MEMORY_LLAMA_MODEL=/path/to/qwen3-1.7b-q4_k_m.gguf \
+VISUAL_EVIDENCE_DIR=/path/to/screenshots \
+node scripts/design-system-browser/memory-evidence.cjs
+```
+
+The optional model server is started on loopback port 18120 after the memory
+view is verified; adjust the fixture copy's local LLM server to that port.
+The script refuses to run on non-synthetic fixtures or an existing chat
+directory. It exercises empty, original, archived map, linked timeline,
+responsive width, and jump-to-original states.

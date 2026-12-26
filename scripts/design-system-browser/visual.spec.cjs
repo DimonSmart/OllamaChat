@@ -515,8 +515,9 @@ for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
     await showOpenChats(page);
     await assertSection(page, 'Chats');
     expect((await activity(page).boundingBox()).width).toBe(48);
-    await expect(activity(page).getByRole('link')).toHaveCount(6);
-    for (const label of ['Chats', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings'])
+    const hasMemory = verify || await activityLink(page, 'Memory').count() > 0;
+    await expect(activity(page).getByRole('link')).toHaveCount(hasMemory ? 7 : 6);
+    for (const label of ['Chats', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', ...(hasMemory ? ['Memory'] : []), 'Settings'])
       await expect(activityLink(page, label)).toHaveAttribute('title', label);
     await expect(page.locator('#local-navigation')).toHaveCount(0);
     await capture(page, theme, width, height, 'navigation-default');
@@ -537,7 +538,7 @@ if (verify) {
     test.setTimeout(180000);
     await open(page, '/chat', p => launchControl(p), 'dark', 1280, 800);
     for (const [label, route] of [['Workflows','/workflow-definitions'], ['Scheduled Tasks','/scheduled-tasks'],
-      ['Agents','/agent-templates'], ['Knowledge','/knowledge-stores'], ['Settings','/app-settings']]) {
+      ['Agents','/agent-templates'], ['Knowledge','/knowledge-stores'], ['Memory','/memory'], ['Settings','/app-settings']]) {
       await activityLink(page, label).focus();
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(baseUrl + route);

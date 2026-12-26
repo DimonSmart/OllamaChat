@@ -1,0 +1,400 @@
+@page "/memory"
+@using ChatClient.Api.Client.Services
+@using ChatClient.Api.Client.Services.Agentic
+@using ChatClient.Api.Services.Dreaming
+@using ChatClient.Domain.Models
+@implements IAsyncDisposable
+@inject ISavedChatService SavedChats
+@inject IUserSettingsService Settings
+@inject DreamingService Dreaming
+@inject ChatManager Chats
+@inject ILogger<Memory> Logger
+
+<AppPage Title="Memory">
+    <div class="memory-browser">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="memory-toolbar">
+            @if (roots.Count > 0)
+            {
+                <MudSelect T="Guid" Label="Conversation" Value="rootId" ValueChanged="ChangeRoot" Variant="Variant.Outlined" Margin="Margin.Dense" Class="memory-root-select">
+                    @foreach (var root in roots)
+                    {
+                        <MudSelectItem T="Guid" Value="@root.Id">@root.Title</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            <MudButton Variant="@(timelineMode ? Variant.Outlined : Variant.Filled)" Color="@(timelineMode ? Color.Default : Color.Primary)" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.AccountTree" OnClick="ShowMap" aria-pressed="@(!timelineMode ? "true" : "false")">Map</MudButton>
+            <MudButton Variant="@(timelineMode ? Variant.Filled : Variant.Outlined)" Color="@(timelineMode ? Color.Primary : Color.Default)" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Timeline" OnClick="ShowTimeline" aria-pressed="@(timelineMode ? "true" : "false")">Timeline</MudButton>
+            <MudSpacer />
+            <MudTextField T="string" Value="@search" ValueChanged="SearchChanged" Immediate="true"
+                          Placeholder="Find a memory…" aria-label="Find a memory" Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Class="memory-search" />
+            <MudTooltip Text="Refresh memory"><MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" OnClick="RefreshAsync" aria-label="Refresh memory" /></MudTooltip>
+        </MudStack>
+
+        @if (loading)
+        {
+            <AppLoadingState Message="Loading saved conversations…" />
+        }
+        else if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true">@error <MudButton Size="Size.Small" OnClick="RefreshAsync">Retry</MudButton></MudAlert>
+        }
+        else if (roots.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">No saved conversations yet. Start a chat to build your memory.</MudText>
+            <MudButton Href="/chat" Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small">Open chat</MudButton>
+        }
+        else
+        {
+            @if (!dreamingEnabled)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Dreaming is disabled. Saved conversations are still available. <MudLink Href="/app-settings">Application settings</MudLink></MudAlert>
+            }
+            <div class="memory-summary">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@Math.Max(0, topics.Count - 1) topics · @topics.Sum(t => t.Memories.Count) memories · @topics.Sum(t => t.Memories.Sum(m => m.MessageIds.Length)) archived messages</MudText>
+                @if (timelineMode && selectedTopic is Guid currentTopic)
+                {
+                    <button class="memory-topic-toggle" type="button" aria-pressed="@(!allTopics ? "true" : "false")" @onclick="ToggleTopicScope">
+                        @(allTopics ? $"Focus {TopicTitle(currentTopic)}" : "Show all topics")
+                    </button>
+                }
+            </div>
+
+            <div class="memory-workspace">
+                <div class="memory-main">
+                    @if (!timelineMode)
+                    {
+                        <MemoryMap RootId="rootId" RootTitle="@TopicTitle(rootId)" TopicCount="@Math.Max(0, topics.Count - 1)"
+                                   Topics="@MapPage" Search="@search" SelectedMemory="@selectedMemory"
+                                   OnTopic="OpenTopicAsync" OnMemory="SelectMemoryAsync" />
+                        @if (MapTopics.Length > mapPageSize)
+                        {
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.Center" Spacing="1">
+                                <MudIconButton Icon="@Icons.Material.Filled.NavigateBefore" Size="Size.Small" aria-label="Previous topics" Disabled="@(mapPage == 0)" OnClick="@(() => mapPage--)" />
+                                <MudText Typo="Typo.caption">@(mapPage + 1) / @MapPageCount</MudText>
+                                <MudIconButton Icon="@Icons.Material.Filled.NavigateNext" Size="Size.Small" aria-label="Next topics" Disabled="@(mapPage + 1 >= MapPageCount)" OnClick="@(() => mapPage++)" />
+                            </MudStack>
+                        }
+                        @if (topics.Sum(t => t.Memories.Count) == 0)
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">No published memories yet. Dreaming can archive eligible completed discussions when saved chats are idle.</MudText>
+                        }
+                    }
+                    else
+                    {
+                        var rows = VisibleRows;
+                        var selectedIndices = rows.Select((r, i) => (r, i)).Where(x => IsSelected(x.r)).Select(x => x.i).ToArray();
+                        var first = selectedIndices.FirstOrDefault(-1);
+                        var last = selectedIndices.LastOrDefault(-1);
+                        @if (FilteredRows.Length > rows.Length)
+                        {
+                            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => visibleCount += 50)" StartIcon="@Icons.Material.Filled.ExpandLess">Show older messages</MudButton>
+                        }
+                        @if (rows.Length == 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@(string.IsNullOrWhiteSpace(search) ? "No messages in this conversation yet." : "No matching messages or memories.")</MudText>
+                        }
+                        <ol class="memory-timeline" aria-label="Chronological memory timeline">
+                            @for (var index = 0; index < rows.Length; index++)
+                            {
+                                var row = rows[index];
+                                var selected = IsSelected(row);
+                                var connected = first >= 0 && index >= first && index <= last;
+                                var focused = selectedTopic == row.ChatId;
+                                <li @key="row.FirstMessageId" id="@RowId(row.FirstMessageId)"
+                                    class="memory-timeline-row @(connected ? "is-connected" : "") @(selected ? "is-selected" : "") @(focused ? "is-focused" : "")">
+                                    <div class="memory-time">
+                                        <time datetime="@row.Timestamp.ToString("O")">@row.Timestamp.ToString("MMM d")<br />@row.Timestamp.ToString("HH:mm")</time>
+                                    </div>
+                                    <div class="memory-rail"><span></span></div>
+                                    <div class="memory-timeline-content">
+                                        @if (row.Memory is { } memory && row.Fragment is { } fragment)
+                                        {
+                                            <button type="button" class="memory-timeline-entry memory-archive-entry"
+                                                    aria-pressed="@(selected ? "true" : "false")" @onclick="() => SelectMemoryAsync((row.ChatId, memory.Id))">
+                                                <span class="memory-entry-header">
+                                                    <span class="memory-topic-label">@row.ChatTitle</span>
+                                                    <strong>@memory.Title</strong>
+                                                    <small>@(fragment.Total > 1 ? $"Part {fragment.Part}/{fragment.Total} · " : "")@fragment.MessageCount messages</small>
+                                                </span>
+                                                <span class="memory-excerpt">@row.Excerpt</span>
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <div class="memory-timeline-entry">
+                                                <div class="memory-entry-header"><span class="memory-topic-label">@row.ChatTitle</span><small>@row.Messages.Count messages · Original</small></div>
+                                                <div class="memory-excerpt">@row.Excerpt</div>
+                                            </div>
+                                        }
+                                        <a class="memory-source-link" href="@OriginalUrl(row.ChatId, row.FirstMessageId)">Open original</a>
+                                    </div>
+                                </li>
+                            }
+                        </ol>
+                    }
+                </div>
+
+                <aside class="memory-inspector" aria-label="Memory details">
+                    @if (Selected is { } memoryDetails && selectedMemoryChat is Guid chatId)
+                    {
+                        <MudStack Spacing="2">
+                            <MudStack Row="true" AlignItems="AlignItems.Center">
+                                <MudText Typo="Typo.h6">@memoryDetails.Title</MudText>
+                                <MudSpacer />
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Close memory details" OnClick="ClearSelection" />
+                            </MudStack>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@TopicTitle(chatId) · @memoryDetails.CreatedAtUtc.ToLocalTime().ToString("g")</MudText>
+                            <MudText Typo="Typo.subtitle2">Summary</MudText>
+                            <MudText Typo="Typo.body2" Class="memory-detail-summary">@memoryDetails.Summary</MudText>
+                            <MudDivider />
+                            <MudText Typo="Typo.subtitle2">@SelectedFragments.Length source fragments</MudText>
+                            @foreach (var fragment in SelectedFragments)
+                            {
+                                <div class="memory-source-fragment">
+                                    <button type="button" class="memory-fragment-jump" @onclick="() => JumpToFragmentAsync(fragment.FirstMessageId)">
+                                        <MudIcon Icon="@Icons.Material.Filled.Description" Size="Size.Small" />
+                                        <span><strong>Part @fragment.Fragment!.Part/@fragment.Fragment.Total</strong><small>@fragment.Timestamp.ToString("g") · @fragment.Messages.Count messages</small></span>
+                                    </button>
+                                    <a class="memory-source-link" href="@OriginalUrl(fragment.ChatId, fragment.FirstMessageId)">Open original</a>
+                                </div>
+                            }
+                            <MudButton Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small" StartIcon="@Icons.Material.Filled.Timeline"
+                                       OnClick="ShowSelectedTimeline">Show in timeline</MudButton>
+                        </MudStack>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.subtitle2">Memory details</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Select a memory to inspect its summary and original fragments. Select a topic to see its place in the conversation timeline.</MudText>
+                        @if (selectedTopic is Guid topicId)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Small" Href="@($"/chat?open={topicId:D}")">Open @TopicTitle(topicId)</MudButton>
+                        }
+                    }
+                </aside>
+            </div>
+        }
+    </div>
+</AppPage>
+
+@code {
+    private const int mapPageSize = 6;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly SemaphoreSlim refreshGate = new(1,1);
+    private IReadOnlyList<SavedChatSummary> catalog = [];
+    private IReadOnlyList<SavedChatSummary> roots = [];
+    private IReadOnlyList<MemoryTopic> topics = [];
+    private IReadOnlyList<MemoryTimelineRow> timeline = [];
+    private string? storageRoot;
+    private string search = "";
+    private string? error;
+    private bool loading = true;
+    private bool disposed;
+    private bool dreamingEnabled;
+    private bool timelineMode;
+    private bool allTopics = true;
+    private Guid rootId;
+    private Guid? selectedTopic;
+    private Guid? selectedMemory;
+    private Guid? selectedMemoryChat;
+    private int mapPage;
+    private int visibleCount = 50;
+    private Guid? pendingJump;
+    private MemoryTopic[] MapTopics => topics.Where(t => (t.Chat.Id != rootId || t.Memories.Count != 0 || topics.Count == 1) &&
+        MemoryBrowserProjection.Matches(t, search)).ToArray();
+    private int MapPageCount => Math.Max(1, (MapTopics.Length + mapPageSize - 1) / mapPageSize);
+    private IReadOnlyList<MemoryTopic> MapPage => MapTopics.Skip(Math.Min(mapPage, MapPageCount - 1) * mapPageSize).Take(mapPageSize).ToArray();
+    private MemoryTimelineRow[] FilteredRows => timeline.Where(r => (allTopics || selectedTopic is null || r.ChatId == selectedTopic) &&
+        (string.IsNullOrWhiteSpace(search) || r.ChatTitle.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+         r.Memory is { } m && MemoryBrowserProjection.Matches(m, search) || r.Excerpt.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase))).ToArray();
+    private MemoryTimelineRow[] VisibleRows => FilteredRows.TakeLast(visibleCount).ToArray();
+    private DreamingEpisode? Selected => topics.FirstOrDefault(t => t.Chat.Id == selectedMemoryChat)?.Memories.FirstOrDefault(m => m.Id == selectedMemory);
+    private MemoryTimelineRow[] SelectedFragments => timeline.Where(IsSelected).ToArray();
+    private bool IsSelected(MemoryTimelineRow row) => row.Memory is not null && row.Memory.Id == selectedMemory && row.ChatId == selectedMemoryChat;
+    private string TopicTitle(Guid id) => catalog.FirstOrDefault(c => c.Id == id)?.Title ?? "Conversation";
+    private static string RowId(Guid id) => $"memory-row-{id:N}";
+    private static string OriginalUrl(Guid chatId, Guid messageId) => $"/chat?open={chatId:D}&source={messageId:D}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Dreaming.Changed += OnDreamingChanged;
+        await ReloadAsync(force: true);
+        _ = ObserveChatsAsync();
+    }
+
+    private async Task ObserveChatsAsync()
+    {
+        try
+        {
+            while (!lifetime.IsCancellationRequested)
+            {
+                await Chats.NextStateChange().WaitAsync(lifetime.Token);
+                await Task.Delay(300, lifetime.Token);
+                await InvokeAsync(() => ReloadAsync(force: false));
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Logger.LogDebug(ex, "Memory browser observation stopped."); }
+    }
+
+    private void OnDreamingChanged(string root, Guid id)
+    {
+        if (disposed || storageRoot != root || !topics.Any(t => t.Chat.Id == id)) return;
+        _ = InvokeAsync(() => ReloadAsync(force: true));
+    }
+
+    private Task RefreshAsync() => ReloadAsync(force: true);
+    private async Task ReloadAsync(bool force)
+    {
+        if (disposed) return;
+        try
+        {
+            await refreshGate.WaitAsync(lifetime.Token);
+            try
+            {
+                var settings = (await Settings.GetSettingsAsync(lifetime.Token)).SavedChats;
+                var updated = await SavedChats.GetAllAsync(lifetime.Token);
+                if (!force && catalog.SequenceEqual(updated) && storageRoot == Path.GetFullPath(settings.StorageRoot) &&
+                    dreamingEnabled == (settings.AutoSaveEnabled && settings.DreamingEnabled)) return;
+                catalog = updated;
+                storageRoot = Path.GetFullPath(settings.StorageRoot);
+                dreamingEnabled = settings.AutoSaveEnabled && settings.DreamingEnabled;
+                roots = MemoryBrowserProjection.Roots(catalog);
+                if (!roots.Any(r => r.Id == rootId))
+                {
+                    rootId = roots.FirstOrDefault()?.Id ?? Guid.Empty;
+                    ClearSelection();
+                    selectedTopic = null;
+                }
+                List<MemoryTopic> loaded = [];
+                foreach (var chat in MemoryBrowserProjection.Family(catalog, rootId))
+                    loaded.Add(new(chat, await Dreaming.GetEpisodesAsync(storageRoot, chat.Id, lifetime.Token)));
+                topics = loaded;
+                if (Selected is null) ClearSelection();
+                if (selectedTopic is Guid topic && !topics.Any(t => t.Chat.Id == topic)) selectedTopic = null;
+                if (timelineMode || selectedMemory is not null) await LoadTimelineCoreAsync();
+                else timeline = [];
+                error = null;
+            }
+            finally { refreshGate.Release(); }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Unable to load memory browser.");
+            error = "Could not load saved memories.";
+        }
+        finally
+        {
+            loading = false;
+            if (!disposed) StateHasChanged();
+        }
+    }
+
+    private async Task LoadTimelineCoreAsync()
+    {
+        List<MemoryTimelineRow> rows = [];
+        foreach (var topic in topics)
+        {
+            var doc = await SavedChats.GetAsync(storageRoot!, topic.Chat.Id, lifetime.Token);
+            if (doc is not null) rows.AddRange(MemoryBrowserProjection.Timeline(doc, topic.Memories));
+        }
+        timeline = MemoryBrowserProjection.MergeTimelines(rows);
+    }
+
+    private async Task ChangeRoot(Guid id)
+    {
+        rootId = id;
+        selectedTopic = null;
+        ClearSelection();
+        timelineMode = false;
+        allTopics = true;
+        mapPage = 0;
+        visibleCount = 50;
+        await ReloadAsync(force: true);
+    }
+
+    private void SearchChanged(string value)
+    {
+        search = value ?? "";
+        mapPage = 0;
+        visibleCount = 50;
+    }
+
+    private void ShowMap() => timelineMode = false;
+    private async Task ShowTimeline()
+    {
+        timelineMode = true;
+        await ReloadAsync(force: true);
+    }
+
+    private async Task OpenTopicAsync(Guid id)
+    {
+        selectedTopic = id;
+        allTopics = true;
+        ClearSelection();
+        await ShowTimeline();
+        var last = timeline.LastOrDefault(r => r.ChatId == id);
+        if (last is not null) QueueJump(last.FirstMessageId);
+    }
+
+    private async Task SelectMemoryAsync((Guid ChatId, Guid MemoryId) value)
+    {
+        selectedMemoryChat = value.ChatId;
+        selectedMemory = value.MemoryId;
+        selectedTopic = value.ChatId;
+        if (timeline.Count == 0) await ReloadAsync(force: true);
+        if (timelineMode && SelectedFragments.FirstOrDefault() is { } first) ExpandWindow(first.FirstMessageId);
+    }
+
+    private void ClearSelection() { selectedMemory = null; selectedMemoryChat = null; }
+    private void ToggleTopicScope() { allTopics = !allTopics; visibleCount = 50; }
+
+    private async Task ShowSelectedTimeline()
+    {
+        timelineMode = true;
+        allTopics = true;
+        search = "";
+        if (timeline.Count == 0) await ReloadAsync(force: true);
+        if (SelectedFragments.FirstOrDefault() is { } first) QueueJump(first.FirstMessageId);
+    }
+
+    private async Task JumpToFragmentAsync(Guid id)
+    {
+        timelineMode = true;
+        allTopics = true;
+        search = "";
+        if (timeline.Count == 0) await ReloadAsync(force: true);
+        QueueJump(id);
+    }
+
+    private void ExpandWindow(Guid id)
+    {
+        var filtered = FilteredRows;
+        var index = Array.FindIndex(filtered, r => r.FirstMessageId == id);
+        if (index >= 0) visibleCount = Math.Max(visibleCount, filtered.Length - index);
+    }
+
+    private void QueueJump(Guid id) { ExpandWindow(id); pendingJump = id; }
+
+    [Inject] private IJSRuntime JS { get; set; } = null!;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (pendingJump is not Guid id) return;
+        pendingJump = null;
+        try { await JS.InvokeVoidAsync("chatMessageScroll.revealElement", RowId(id)); }
+        catch (JSDisconnectedException) { }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        disposed = true;
+        Dreaming.Changed -= OnDreamingChanged;
+        lifetime.Cancel();
+        lifetime.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}
