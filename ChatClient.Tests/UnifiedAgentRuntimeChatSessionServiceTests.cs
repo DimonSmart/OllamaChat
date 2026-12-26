@@ -61,7 +61,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     [InlineData("C:\\Project", "C:\\Other", false)]
     public void HaveSameWorkspace_NormalizesTrailingSeparators(string fileAccessWorkspace, string sandboxWorkspace, bool expected)
     {
-        Assert.Equal(expected, UnifiedAgentRuntimeChatSessionService.HaveSameWorkspace(fileAccessWorkspace, sandboxWorkspace));
+        Assert.Equal(expected, ChatSessionRuntimeBuilder.HaveSameWorkspace(fileAccessWorkspace, sandboxWorkspace));
     }
 
     [Theory]
@@ -621,11 +621,11 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     {
         var workspace = Path.Combine(Path.GetTempPath(), "HarnessWorkspace");
 
-        Assert.True(UnifiedAgentRuntimeChatSessionService.HaveEquivalentWorkspacePaths(workspace, workspace + Path.DirectorySeparatorChar));
-        Assert.Equal(OperatingSystem.IsWindows(), UnifiedAgentRuntimeChatSessionService.HaveEquivalentWorkspacePaths(workspace, workspace.ToLowerInvariant()));
-        Assert.False(UnifiedAgentRuntimeChatSessionService.HaveEquivalentWorkspacePaths(workspace, Path.Combine(Path.GetTempPath(), "OtherHarnessWorkspace")));
-        Assert.False(UnifiedAgentRuntimeChatSessionService.HaveEquivalentWorkspacePaths(null, workspace));
-        Assert.True(UnifiedAgentRuntimeChatSessionService.HaveEquivalentWorkspacePaths(null, null));
+        Assert.True(ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(workspace, workspace + Path.DirectorySeparatorChar));
+        Assert.Equal(OperatingSystem.IsWindows(), ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(workspace, workspace.ToLowerInvariant()));
+        Assert.False(ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(workspace, Path.Combine(Path.GetTempPath(), "OtherHarnessWorkspace")));
+        Assert.False(ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(null, workspace));
+        Assert.True(ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(null, null));
     }
 
     [Fact]
@@ -670,6 +670,43 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await fixture.Service.SendAsync("after restore", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains(fixture.ChatClient.Requests[^1].Messages,
             static message => message.Role == ChatRole.Assistant && message.Text == "answer-1");
+    }
+
+    [Fact]
+    public async Task RestoreSavedChatAsync_PreparesFileAccessForSavedWorkspaceNotPreviousChat()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("restore-workspace-");
+        try
+        {
+            var former = Directory.CreateDirectory(Path.Combine(root.FullName, "former")).FullName;
+            var expected = Directory.CreateDirectory(Path.Combine(root.FullName, "saved")).FullName;
+            var profile = new FileAccessProviderProfile { Name = "Files", AccessMode = FileAccessMode.ReadOnly };
+            var agentId = Guid.NewGuid();
+            var serverId = Guid.NewGuid();
+            var settings = new Mock<IUserSettingsService>();
+            settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings
+            {
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = Path.Combine(root.FullName, "history") }
+            });
+            var saved = new SavedChatService(settings.Object, new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance));
+            var title = new FirstMessageChatTitleGenerator();
+            var previous = CreateDirectFixture(supportsFunctionCalling: true, fixedTemplateId: agentId, fixedServerId: serverId,
+                fileAccessProfile: profile, workspacePath: former);
+            var prior = CreateDirectFixture(supportsFunctionCalling: true, fixedTemplateId: agentId, fixedServerId: serverId,
+                savedChatService: saved, chatTitleGenerator: title, fileAccessProfile: profile, workspacePath: expected);
+            await previous.Service.StartAsync(previous.Request, token);
+            Assert.Equal(former, GetDirectConversation(previous.Service).Runtime.FileAccessStore!.WorkspacePath);
+            await prior.Service.StartAsync(prior.Request, token);
+            await prior.Service.SendAsync("Save this session", cancellationToken: token);
+            var document = (await saved.GetAsync(prior.Service.Id, token))!;
+            await previous.Service.RestoreSavedChatAsync(document, token);
+            Assert.Equal(expected, GetDirectConversation(previous.Service).Runtime.FileAccessStore!.WorkspacePath);
+            Assert.Equal(document.Id, previous.Service.Id);
+            await previous.Service.DisposeAsync();
+            await prior.Service.DisposeAsync();
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     [Fact]
@@ -2559,7 +2596,9 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Guid? fixedTemplateId = null,
         Guid? fixedServerId = null,
         ServerType serverType = ServerType.Ollama,
-        string modelName = "test-model")
+        string modelName = "test-model",
+        FileAccessProviderProfile? fileAccessProfile = null,
+        string? workspacePath = null)
     {
         var templateId = fixedTemplateId ?? Guid.NewGuid();
         var serverId = fixedServerId ?? Guid.NewGuid();
@@ -2571,7 +2610,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Content = "Answer deterministically.",
             Temperature = 0.35,
             RepeatPenalty = 1.15,
-            EnableFileMemory = enableFileMemory
+            EnableFileMemory = enableFileMemory,
+            FileAccessProviderProfileId = fileAccessProfile?.Id
         };
         if (withSessionStateProviders || availableModes is not null)
         {
@@ -2620,6 +2660,10 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         rag.Setup(service => service.HasReadyContentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
+        var fileProfiles = new Mock<IFileAccessProviderProfileService>(MockBehavior.Strict);
+        if (fileAccessProfile is not null)
+            fileProfiles.Setup(service => service.GetByIdAsync(fileAccessProfile.Id)).ReturnsAsync(fileAccessProfile);
+
         var runtimeFactory = new AgenticRuntimeAgentFactory(
             serverService.Object,
             clientFactory.Object,
@@ -2627,7 +2671,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             tools.Object,
             interaction.Object,
             rag.Object,
-            new AgentRuntimeProfileResolver(todoProfiles.Object, agentModeProfiles.Object),
+            new AgentRuntimeProfileResolver(todoProfiles.Object, agentModeProfiles.Object, fileProfiles.Object),
             Options.Create(new AgenticToolInvocationPolicyOptions()),
             NullLogger<AgenticRuntimeAgentFactory>.Instance,
             NullLoggerFactory.Instance,
@@ -2681,7 +2725,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Overrides = new AgentSessionOverrides
             {
                 McpServerBindings = mcpBindings,
-                WorkspacePath = supportsSandbox ? Environment.CurrentDirectory : null,
+                WorkspacePath = workspacePath ?? (supportsSandbox ? Environment.CurrentDirectory : null),
                 SandboxProfileId = supportsSandbox ? Guid.NewGuid() : null
             }
         };
