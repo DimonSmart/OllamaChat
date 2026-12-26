@@ -65,4 +65,4 @@ The optional model server is started on loopback port 18120 after the memory
 view is verified; adjust the fixture copy's local LLM server to that port.
 The script refuses to run on non-synthetic fixtures or an existing chat
 directory. It exercises empty, original, archived map, linked timeline,
-responsive width, jump-to-original, and collapsed/expanded routing metadata states.
+responsive width, jump-to-original, and collapsed/expanded routing metadata states. It also checks the common 40px height for Memory controls at desktop, tablet and phone widths, all 13 CRUD toolbars and the Knowledge action rows.

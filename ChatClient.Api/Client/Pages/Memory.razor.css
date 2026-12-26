@@ -1,7 +1,7 @@
 .memory-browser { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.memory-toolbar { min-width: 0; }
-.memory-toolbar ::deep .memory-root-select { min-width: 11rem; max-width: 18rem; }
-.memory-toolbar ::deep .memory-search { min-width: min(13rem, 100%); max-width: 18rem; }
+.memory-browser ::deep .memory-toolbar { min-width: 0; }
+.memory-conversation { flex: 0 1 14rem; min-width: 5rem; }
+.memory-search-group { display: flex; align-items: center; gap: var(--app-control-gap); flex: 0 1 20rem; min-width: 0; margin-inline-start: auto; }
 .memory-summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .memory-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 290px); gap: 14px; align-items: start; }
 .memory-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -40,7 +40,8 @@
     .memory-inspector { position: static; border-left: 0; border-top: 1px solid var(--mud-palette-divider); padding: 10px 0; }
 }
 @media(max-width: 600px) {
-    .memory-toolbar ::deep .memory-root-select, .memory-toolbar ::deep .memory-search { max-width: 100%; min-width: 0; flex: 1 1 100%; }
+    .memory-conversation { flex: 1 1 5rem; }
+    .memory-search-group { flex: 1 1 100%; margin-inline-start: 0; }
     .memory-timeline-row { grid-template-columns: 42px 18px minmax(0, 1fr); }
     .memory-rail:before { left: 8px; } .memory-rail span { left: 4px; }
     .memory-entry-header small { margin-left: 0; }

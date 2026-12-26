@@ -12,25 +12,28 @@
 
 <AppPage Title="Memory">
     <div class="memory-browser">
-        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="memory-toolbar">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="memory-toolbar app-control-row">
             @if (roots.Count > 0)
             {
-                <MudSelect T="Guid" Label="Conversation" Value="rootId" ValueChanged="ChangeRoot" Variant="Variant.Outlined" Margin="Margin.Dense" Class="memory-root-select">
+                <div class="memory-conversation">
+                <MudSelect T="Guid" Label="Conversation" Value="rootId" ValueChanged="ChangeRoot" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
                     @foreach (var root in roots)
                     {
                         <MudSelectItem T="Guid" Value="@root.Id">@root.Title</MudSelectItem>
                     }
                 </MudSelect>
+                </div>
             }
             <MudButton Variant="@(timelineMode ? Variant.Outlined : Variant.Filled)" Color="@(timelineMode ? Color.Default : Color.Primary)" Size="Size.Small"
                        StartIcon="@Icons.Material.Filled.AccountTree" OnClick="ShowMap" aria-pressed="@(!timelineMode ? "true" : "false")">Map</MudButton>
             <MudButton Variant="@(timelineMode ? Variant.Filled : Variant.Outlined)" Color="@(timelineMode ? Color.Primary : Color.Default)" Size="Size.Small"
                        StartIcon="@Icons.Material.Filled.Timeline" OnClick="ShowTimeline" aria-pressed="@(timelineMode ? "true" : "false")">Timeline</MudButton>
-            <MudSpacer />
+            <div class="memory-search-group">
             <MudTextField T="string" Value="@search" ValueChanged="SearchChanged" Immediate="true"
                           Placeholder="Find a memory…" aria-label="Find a memory" Adornment="Adornment.Start"
-                          AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Class="memory-search" />
+                          AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" />
             <MudTooltip Text="Refresh memory"><MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" OnClick="RefreshAsync" aria-label="Refresh memory" /></MudTooltip>
+            </div>
         </MudStack>
 
         @if (loading)
