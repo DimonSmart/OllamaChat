@@ -69,7 +69,7 @@ internal sealed class DotTaskDispatcher(ChatManager chats, IServiceScopeFactory 
                 await Save(task with { State = DotTaskState.Running });
                 try
                 {
-                    var started = chats.StartMessageRun(task.DotChatId, task.TopicChatId, RequestMessage(task));
+                    var started = chats.StartMessageRun(task.DotChatId, task.TopicChatId, RequestMessage(task), task.RecallMemory);
                     if (started.Status == ChatRunStartStatus.Busy)
                         await Save(task);
                     else if (started.RunId is Guid id)

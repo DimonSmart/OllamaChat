@@ -178,6 +178,26 @@ public sealed class DreamingTests
     }
 
     [Fact]
+    public void ExplicitRecallRequiresOneSearchButDoesNotForceOrdinaryTurns()
+    {
+        var search = AIFunctionFactory.Create(() => "found", "search_memories");
+        var options = new ChatOptions { Tools = [search], ToolMode = ChatToolMode.Auto };
+        var user = new ChatMessage(ChatRole.User, "Recall prior decision") { MessageId = "current" };
+        Assert.Same(options, DreamingChatContext.RequireRecall(options, [user], null));
+        Assert.Same(options, DreamingChatContext.RequireRecall(options, [user], "old"));
+        var forced = DreamingChatContext.RequireRecall(options, [user], "current");
+        Assert.Equal("search_memories", Assert.IsType<RequiredChatToolMode>(forced!.ToolMode).RequiredFunctionName);
+        Assert.Same(ChatToolMode.Auto, options.ToolMode);
+        var call = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call","search_memories")]);
+        var result = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call","fact")]);
+        Assert.Same(options, DreamingChatContext.RequireRecall(options, [user,call,result], "current"));
+        Assert.Same(options, DreamingChatContext.RequireRecall(options, [user,new ChatMessage(ChatRole.User,"new")], "current"));
+        var disabled = options.Clone();
+        disabled.ToolMode = ChatToolMode.None;
+        Assert.Same(disabled, DreamingChatContext.RequireRecall(disabled, [user], "current"));
+    }
+
+    [Fact]
     public async Task IndexFailureDoesNotPublishOrChangeTheTranscript()
     {
         var token = TestContext.Current.CancellationToken;

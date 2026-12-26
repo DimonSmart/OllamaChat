@@ -679,8 +679,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         string text,
         Guid sourceChatId,
         string sourceChatTitle,
-        CancellationToken cancellationToken = default) =>
-        RunAsync(text, [], includeUserMessage: true, sourceChatId, sourceChatTitle, cancellationToken);
+        CancellationToken cancellationToken = default, bool recallMemory = false) =>
+        RunAsync(text, [], includeUserMessage: true, sourceChatId, sourceChatTitle, cancellationToken, recallMemory: recallMemory);
 
     internal string? SavedStorageRoot => _savedChat?.StorageRoot;
     internal bool IsDotRoot => IsDirectSavedAgent && DotAgentDefinitions.IsDot(_parameters?.RuntimeReference?.Id);
@@ -701,7 +701,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         Guid? sourceChatId,
         string? sourceChatTitle,
         CancellationToken cancellationToken,
-        Guid? timerId = null)
+        Guid? timerId = null, bool recallMemory = false)
     {
         if (_parameters is null)
         {
@@ -796,7 +796,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
         if (_parameters.RuntimeReference.Kind == AgentDefinitionKind.SavedAgent)
         {
-            await SendDirectAsync(text!, files, generation, cancellationToken);
+            await SendDirectAsync(text!, files, generation, cancellationToken, recallMemory);
             return;
         }
 
@@ -1354,7 +1354,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         string text,
         IReadOnlyList<AppChatMessageFile> files,
         long generation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool recallMemory = false)
     {
         if (generation != Interlocked.Read(ref _generation))
         {
@@ -1363,10 +1363,10 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
         var input = BuildDirectUserMessage(text, files);
         input.MessageId = GetMessageSnapshot().LastOrDefault(m => m.Role == AppChatRole.User)?.Id.ToString("N");
-        await RunDirectAsync([input], generation);
+        await RunDirectAsync([input], generation, recallMemory);
     }
 
-    private async Task RunDirectAsync(IReadOnlyList<ChatMessage> input, long generation)
+    private async Task RunDirectAsync(IReadOnlyList<ChatMessage> input, long generation, bool recallMemory = false)
     {
         var steeringRunId = Guid.NewGuid();
         foreach (var message in input.Where(m => m.Role == ChatRole.User))
@@ -1397,7 +1397,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             var runCancellationToken = _cancellationTokenSource?.Token
                 ?? throw new InvalidOperationException("No active direct agent run cancellation token.");
             if (_directRuntimeDefinition?.DreamingContext is { } dreaming)
-                await dreaming.RefreshAsync(SavedStorageRoot, runCancellationToken);
+                await dreaming.RefreshAsync(SavedStorageRoot, runCancellationToken, recallMemory ? nativeInputMessageId : null);
             await foreach (var update in _directAgent!.RunStreamingAsync(
                                input,
                                _directSession,

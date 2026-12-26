@@ -7,7 +7,7 @@ internal enum DotTaskState { Queued, Running, Ready, Delivering, Delivered, Deli
 internal sealed record DotTask(
     Guid Id, Guid DotChatId, Guid TopicChatId, string Topic, string Request, DateTimeOffset Created,
     DotTaskState State = DotTaskState.Queued, Guid? RunId = null, string? Result = null,
-    string? Error = null, Guid? DeliveryRunId = null, Guid? OriginalMessageId = null, string? OriginalUserMessage = null);
+    string? Error = null, Guid? DeliveryRunId = null, Guid? OriginalMessageId = null, string? OriginalUserMessage = null, bool RecallMemory = false);
 
 /// <summary>One atomic record per accepted request; no independent topic registry.</summary>
 internal static class DotTaskStore

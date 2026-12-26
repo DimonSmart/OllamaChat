@@ -51,13 +51,14 @@ internal sealed class BuiltInDotMcpServerTools
         });
 
     [McpServerTool(Name = "delegate_topic", UseStructuredContent = true)]
-    [Description("Queues a request for the topic with this title (case-insensitive), creating a new topic agent if needed. Returns immediately; the Dot is awakened automatically with the result.")]
+    [Description("Queues a request for the topic with this title (case-insensitive), creating a new topic agent if needed. Set recallMemory=true when the user explicitly wants to recover a prior discussion or archived fact. Returns immediately; the Dot is awakened automatically with the result.")]
     public static Task<object> DelegateTopicAsync(ChatManager manager, ChatSessionIdentity identity,
         ISavedChatRepository repository, IAgentDefinitionCatalog catalog, IAgentSessionDefinitionResolver resolver,
         IUserSettingsService settings, DotTaskDispatcher dispatcher,
         [Description("Exact existing topic title, or a short title for a new subject.")] string topic,
         [Description("Task for the chosen agent. The original human input is also forwarded automatically.")] string request,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        [Description("True for an explicit request to search this topic's archived memories. Makes the topic call search_memories before answering when an archive is available. False for ordinary new work.")] bool recallMemory = false) =>
         BuiltInChatManagementMcpServerTools.SafeAsync(async () =>
         {
             var root = Root(manager, identity);
@@ -96,7 +97,7 @@ internal sealed class BuiltInDotMcpServerTools
                     t.TopicChatId == id && t.OriginalMessageId == original.Id && t.Request == request.Trim()) is { } accepted)
                     return new { taskId = accepted.Id, chatId = id, status = accepted.State.ToString() };
                 var task = new DotTask(Guid.NewGuid(), root.Id, id, topic, request.Trim(), DateTimeOffset.UtcNow,
-                    OriginalMessageId: original?.Id, OriginalUserMessage: original?.Content);
+                    OriginalMessageId: original?.Id, OriginalUserMessage: original?.Content, RecallMemory: recallMemory);
                 await DotTaskStore.SaveAsync(storage, task, cancellationToken);
                 return new { taskId = task.Id, chatId = id, status = "Queued" };
             }

@@ -167,7 +167,11 @@ public sealed class DotDreamingLiveTests
                 restored.Capture.Mode = ContextCaptureMode.FullContext;
                 Assert.Equal(fig, await Route("FigVam", "Returning to FigVam: what was the transient staging diagnostic identifier for hosted OAuth? Ask FigVam to search its Dreaming memories and recover the exact value."));
                 var recallTask = (await DotTaskStore.ReadAsync(chatRoot,token)).Last(t => t.TopicChatId == fig && t.OriginalUserMessage?.Contains("recover the exact value") == true);
+                Assert.True(recallTask.RecallMemory, "Dot must explicitly route the recall operation.");
+                var rootReply = DotTaskDispatcher.FindRecordedAnswer(await saved.GetAsync(dot.Id, token), DotTaskDispatcher.ResultMessage(recallTask));
+                Console.WriteLine($"Recall result from topic: {recallTask.Result}; root reply: {rootReply}");
                 Assert.Contains(hidden, recallTask.Result, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains(hidden, rootReply, StringComparison.OrdinalIgnoreCase);
                 var invocations = restored.Capture.GetInvocations().Where(x => x.Purpose == "main").ToArray();
                 Assert.NotEmpty(invocations);
                 var first = restored.Capture.GetSegments(invocations[0].InvocationId);
@@ -177,7 +181,7 @@ public sealed class DotDreamingLiveTests
                 Assert.Contains(subsequent, s => s.Category == ContextCategory.ToolResults && restored.Capture.GetContent(s.BlobId)?.Content.Contains(hidden) == true);
                 Assert.Equal(3, (await saved.GetAllAsync(token)).Count(t => t.ParentChatId == dot.Id));
                 Assert.Equal(figOriginal.Messages.Select(m => m.Id),(await saved.GetAsync(fig,token))!.Messages.Take(figOriginal.Messages.Count).Select(m => m.Id));
-                Console.WriteLine($"Root delegated recall to {fig}; first prompt lacked the identifier; actual search returned {hidden}; elapsed {stopwatch.Elapsed.TotalSeconds:F1}s.");
+                Console.WriteLine($"Root delegated recall to {fig}; first prompt lacked the identifier; actual search returned {hidden}; elapsed {stopwatch.Elapsed.TotalSeconds:F1}s. Provider input tokens: {string.Join(", ", invocations.Select(i=>i.ProviderInputTokens))}.");
 
                 async Task<Guid> Route(string topic, string input)
                 {
