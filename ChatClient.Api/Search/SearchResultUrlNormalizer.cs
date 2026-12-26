@@ -59,7 +59,7 @@ internal static class SearchResultUrlNormalizer
         }
     }
 
-    private static bool TryCreateHttpUri(string? value, out Uri targetUri)
+    internal static bool TryCreateHttpUri(string? value, out Uri targetUri)
     {
         targetUri = default!;
         if (!Uri.TryCreate(value, UriKind.Absolute, out var parsedUri))

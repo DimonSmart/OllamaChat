@@ -4,6 +4,7 @@ using Xunit.Sdk;
 
 namespace ChatClient.Tests;
 
+[Collection("BuiltInWebSearch")]
 public sealed class BuiltInWebSearchLiveTests
 {
     private static readonly TimeSpan RealSearchTimeout = TimeSpan.FromMinutes(3);
