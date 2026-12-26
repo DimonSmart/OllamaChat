@@ -40,3 +40,7 @@ The test creates isolated temporary application storage, delegates two distinct 
 To exercise an actual public repository clone, also set `OLLAMACHAT_TODOT_DOCKER_TEST=1` with a running Docker engine and a tool-capable local model. The opt-in `ToDotDelegatesRepositoryCloneToASavedCodingTemplate` test uses fresh temporary storage, verifies the physical cloned repository and README, and approves shell only in the isolated test.
 
 For a worked request journey and the distinction between the original transcript, UI and model context, see [ToDot and Dreaming: developer notes (Russian)](todot-and-dreaming-article.md).
+
+### Shared Docker workspace
+
+In Application Settings → ToDot, select a base workspace and a shared Docker profile to let shell-enabled topics of the same ToDot use one container. Each topic has a stable generated subdirectory and its own persistent Bash session; shell working directory and environment changes do not affect sibling shells. Channels can run concurrently. Files are shared intentionally between these topics, not isolated from each other. Only the dedicated ToDot root is mounted, never the entire base or other ToDots. The container is started on demand and released after the last open topic closes; host-backed files survive reopening. Existing isolated topics retain their paths; choose new topic titles to enter shared mode rather than silently moving repositories. Profile conflicts are rejected. Shared command auto-approval is a separate explicit opt-in.

@@ -40,7 +40,16 @@ public sealed class AppSettingsUxTests
         voice.Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new VoiceInputSettings());
         voice.Setup(s => s.GetStorageInfoAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new VoiceInputStorageInfo());
 
+        var agents = new Mock<IAgentTemplateService>();
+        agents.Setup(s => s.GetAllAsync()).ReturnsAsync(Array.Empty<AgentTemplateDefinition>());
+        var workspaces = new Mock<IWorkspaceService>();
+        workspaces.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<WorkspaceDefinition>());
+        var profiles = new Mock<ISandboxProfileService>();
+        profiles.Setup(s => s.GetAllAsync()).ReturnsAsync(Array.Empty<SandboxProfile>());
         var page = new AppSettings();
+        SetService(page, "AgentService", agents.Object);
+        SetService(page, "WorkspaceService", workspaces.Object);
+        SetService(page, "SandboxProfiles", profiles.Object);
         SetService(page, "UserSettingsService", settings.Object);
         SetService(page, "VoiceInputService", voice.Object);
         SetService(page, "Snackbar", Mock.Of<ISnackbar>());

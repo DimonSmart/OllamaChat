@@ -32,8 +32,8 @@ public sealed class SessionSandboxShellExecutor : ShellExecutor
             TimedOut: result.TimedOut);
     }
 
-    private const string ShellDescription =
-        "Execute a Bash command in the Linux session sandbox at /workspace. The shell and workspace persist for the chat session. Use POSIX paths and Bash syntax, not PowerShell. Check command -v before assuming optional programs are installed. Returns stdout, stderr, exit_code, timed_out and denied. Exit code zero only means the process exited successfully, not that tests actually ran.";
+    private string ShellDescription =>
+        $"Execute a Bash command in the Linux session sandbox at {_sandbox.ContainerWorkspacePath}. The shell and workspace persist for the chat session. Use POSIX paths and Bash syntax, not PowerShell. Check command -v before assuming optional programs are installed. Returns stdout, stderr, exit_code, timed_out and denied. Exit code zero only means the process exited successfully, not that tests actually ran.";
 
     private async Task<SandboxShellToolResult> ExecuteToolAsync(string command, CancellationToken token)
     {

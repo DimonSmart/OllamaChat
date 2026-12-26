@@ -72,7 +72,7 @@ internal sealed class ChatSessionRuntimeBuilder(
         AgentDefinitionDescriptor descriptor,
         string sessionId,
         CancellationToken cancellationToken,
-        IProgress<ChatSessionStartProgress>? progress)
+        IProgress<ChatSessionStartProgress>? progress, Guid? parentChatId = null)
     {
         if (!descriptor.LaunchCapabilities.SupportsSandboxProfile)
         {
@@ -88,6 +88,11 @@ internal sealed class ChatSessionRuntimeBuilder(
         {
             throw new InvalidOperationException("A workspace directory is required to start this session.");
         }
+
+        if (request.Overrides.IsToDotTopic && parentChatId is Guid owner &&
+            ToDotRoutingPolicy.IsSharedWorkspace(request.Overrides.WorkspacePath, owner))
+            return await sandboxSessionFactory.StartSharedAsync(sandboxProfileId, request.Overrides.WorkspacePath,
+                sessionId, owner, cancellationToken, progress);
 
         return await sandboxSessionFactory.StartAsync(
             sandboxProfileId,

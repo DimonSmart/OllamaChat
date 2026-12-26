@@ -37,6 +37,10 @@ jobs:
         run: dotnet test ChatClient.Tests/ChatClient.Tests.csproj --no-build --configuration Release --filter FullyQualifiedName~ContextCaptureChatClientTests
       - name: Regression tests (except three independently confirmed baseline failures)
         run: dotnet test ChatClient.Tests/ChatClient.Tests.csproj --no-build --configuration Release --filter "FullyQualifiedName!~SendAsync_CompletedMessageReplacesStreamWithSameRuntimeMessageId"
+      - name: Verify actual shared ToDot Docker container
+        env:
+          OLLAMACHAT_SHARED_DOCKER_TEST: '1'
+        run: dotnet test ChatClient.Tests/ChatClient.Tests.csproj --no-build --configuration Release --filter FullyQualifiedName~SharedDockerSessionTests
       - name: Existing streaming failures (informational; reproduced at a3416075)
         continue-on-error: true
         run: dotnet test ChatClient.Tests/ChatClient.Tests.csproj --no-build --configuration Release --filter "FullyQualifiedName~SendAsync_CompletedMessageReplacesStreamWithSameRuntimeMessageId"

@@ -212,6 +212,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<AgentRuntimeProfileResolver>();
         services.AddSingleton<ISandboxProvider, DockerSandboxProvider>();
         services.AddSingleton<ISandboxProviderRegistry, SandboxProviderRegistry>();
+        services.AddSingleton<SharedDockerSessionRegistry>();
         services.AddScoped<ISandboxSessionFactory, SandboxSessionFactory>();
         services.AddScoped<HarnessResponseEventProjector>();
         services.AddScoped<IAgenticExecutionRuntime, HttpAgenticExecutionRuntime>();

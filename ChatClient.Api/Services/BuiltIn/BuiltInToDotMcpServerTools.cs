@@ -110,7 +110,7 @@ internal sealed class BuiltInToDotMcpServerTools
                         var descriptor = await catalog.FindAsync(ToDotRoutingPolicy.Reference(selected), cancellationToken)
                             ?? throw new ChatManagementException("AgentNotFound", "The saved topic agent is unavailable.");
                         await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, workspaceResolver, cancellationToken,
-                            document.Launch.Overrides.WorkspacePath, document.Launch.Overrides.SandboxProfileId, reuse: true);
+                            document.Launch.Overrides.WorkspacePath, document.Launch.Overrides.SandboxProfileId, reuse: true, toDotId: root.Id);
                     }
                     id = saved.Id;
                     topic = saved.Title;
@@ -123,7 +123,7 @@ internal sealed class BuiltInToDotMcpServerTools
                     var selected = ToDotRoutingPolicy.ChooseAgent(policy, agentId);
                     var descriptor = await catalog.FindAsync(ToDotRoutingPolicy.Reference(selected), cancellationToken)
                         ?? throw new ChatManagementException("AgentNotFound", "The selected saved agent was not found.");
-                    var (workspace, sandbox) = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, workspaceResolver, cancellationToken);
+                    var (workspace, sandbox) = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, workspaceResolver, cancellationToken, toDotId: root.Id);
                     var child = await BuiltInChatManagementMcpServerTools.CreateManagedChildAsync(manager, catalog, resolver,
                         settings, root.Id, selected.ToString("D"), topic, workspace, sandbox, cancellationToken, isToDotTopic: true);
                     id = child.Id;

@@ -5,20 +5,25 @@ namespace ChatClient.Api.Services.Sandbox;
 
 public sealed class DockerSandbox : ISandbox
 {
-    private readonly DockerShellExecutor _executor;
+    private readonly ShellExecutor _executor;
+    private readonly Func<ValueTask>? _release;
+    private int _disposed;
     private readonly SemaphoreSlim _commandGate = new(1, 1);
 
     public DockerSandbox(
         string workspacePath,
-        DockerShellExecutor executor)
+        ShellExecutor executor, string containerWorkspacePath = "/workspace", Func<ValueTask>? release = null)
     {
         WorkspacePath = workspacePath;
         _executor = executor;
+        ContainerWorkspacePath = containerWorkspacePath;
+        _release = release;
     }
 
     public string ProviderType => DockerSandboxProvider.ProviderType;
 
     public string WorkspacePath { get; }
+    public string ContainerWorkspacePath { get; }
 
     public SandboxState State { get; private set; } = SandboxState.Created;
 
@@ -68,6 +73,7 @@ public sealed class DockerSandbox : ISandbox
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         State = SandboxState.Stopping;
         try
         {
@@ -82,6 +88,7 @@ public sealed class DockerSandbox : ISandbox
         finally
         {
             _commandGate.Dispose();
+            if (_release is not null) await _release();
         }
     }
 }

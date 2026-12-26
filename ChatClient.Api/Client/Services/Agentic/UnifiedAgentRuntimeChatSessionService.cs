@@ -342,7 +342,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     descriptor,
                     sessionId,
                     cancellationToken,
-                    progress);
+                    progress, ParentChatId);
 
                 if (runtimeReference.Kind == AgentDefinitionKind.SavedAgent)
                 {

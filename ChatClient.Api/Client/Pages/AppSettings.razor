@@ -10,6 +10,7 @@
 @inject IUserSettingsService UserSettingsService
 @inject IAgentTemplateService AgentService
 @inject IWorkspaceService WorkspaceService
+@inject ISandboxProfileService SandboxProfiles
 @inject IDialogService DialogService
 @inject IVoiceInputService VoiceInputService
 @inject ISnackbar Snackbar
@@ -83,11 +84,18 @@
                     {
                         <MudAlert Severity="Severity.Warning" Dense="true">Workspace-dependent topic agents are unavailable until a base workspace is selected.</MudAlert>
                     }
-                    @if (SelectedTopicAgents().Any(agent => agent.EnableShell && agent.DefaultSandboxProfileId is null))
+                    <MudSelect T="Guid?" @bind-Value="_settings.ToDotRouting.SharedSandboxProfileId" Label="Shared ToDot Docker profile" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" ToStringFunc="SharedProfileLabel">
+                        <MudSelectItem T="Guid?" Value="@((Guid?)null)">Isolated topic containers</MudSelectItem>
+                        @foreach (var profile in _sharedProfiles)
+                        { <MudSelectItem T="Guid?" Value="@((Guid?)profile.Id)">@profile.Name</MudSelectItem> }
+                    </MudSelect>
+                    <MudText Typo="Typo.caption">Choosing a shared profile allows all participating topics of one ToDot to access the same container and files. Each topic has its own working directory and shell. Existing isolated topics are not moved automatically; create a new topic to adopt sharing. Shell approvals remain explicit unless enabled below.</MudText>
+                    <MudSwitch T="bool" @bind-Value="_settings.ToDotRouting.SharedSandboxAutoApprove" Disabled="@(_settings.ToDotRouting.SharedSandboxProfileId is null)" Color="Color.Primary" Label="Auto-approve commands in the shared ToDot container" />
+                    @if (_settings.ToDotRouting.SharedSandboxProfileId is null && SelectedTopicAgents().Any(agent => agent.EnableShell && agent.DefaultSandboxProfileId is null))
                     {
                         <MudAlert Severity="Severity.Warning" Dense="true">Set Default sandbox profile in Agents for each shell-enabled topic agent before delegation.</MudAlert>
                     }
-                    <MudText Typo="Typo.caption">Each new workspace topic receives its own generated subdirectory. Shell agents use their own configured Default sandbox profile in Agents; a Git clone requires network access. Already created topics retain their template and launch resources.</MudText>
+                    <MudText Typo="Typo.caption">Each new workspace topic receives its own generated subdirectory. In shared mode, shell agents must use a compatible profile. In isolated mode each agent uses its configured default profile. A Git clone requires network access.</MudText>
                 </AppSection>
 
                 <AppSection Title="Voice Input">
@@ -171,6 +179,8 @@
     private UserSettings _settings = new();
     private IReadOnlyCollection<AgentTemplateDefinition> _topicAgents = [];
     private IReadOnlyList<WorkspaceDefinition> _topicWorkspaces = [];
+    private IReadOnlyList<SandboxProfile> _sharedProfiles = [];
+    private string SharedProfileLabel(Guid? id) => id is null ? "Isolated topic containers" : _sharedProfiles.FirstOrDefault(p => p.Id == id)?.Name ?? "Unavailable Docker profile";
 
     private IEnumerable<AgentTemplateDefinition> AvailableTopicAgents() => _topicAgents
         .Where(agent => agent.Id != ToDotAgentDefinitions.ToDotId && agent.Id != ToDotAgentDefinitions.TopicId &&
@@ -271,6 +281,7 @@
             _settings = await UserSettingsService.GetSettingsAsync();
             _topicAgents = await AgentService.GetAllAsync();
             _topicWorkspaces = await WorkspaceService.GetAllAsync();
+            _sharedProfiles = (await SandboxProfiles.GetAllAsync()).Where(p => p.ProviderType == "docker").ToArray();
             _settings.VoiceInput = await VoiceInputService.GetSettingsAsync();
             _voiceInputStorage = await VoiceInputService.GetStorageInfoAsync();
             _defaultModel = _settings.DefaultModel;

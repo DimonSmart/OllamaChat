@@ -91,6 +91,42 @@ public sealed class ToDotRoutingPolicyTests
     }
 
     [Fact]
+    public async Task SharedProfileUsesOneRootPerToDotAndRejectsIncompatibleSpecialists()
+    {
+        var root = Directory.CreateTempSubdirectory("todot-shared-policy-");
+        try
+        {
+            var workspace = Guid.NewGuid();
+            var sandbox = Guid.NewGuid();
+            var owner = Guid.NewGuid();
+            var resolver = new Mock<IWorkspaceResolver>();
+            resolver.Setup(x => x.ResolveAsync(new WorkspaceSelection(WorkspaceId: workspace), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ResolvedWorkspace(workspace, root.FullName));
+            var descriptor = new AgentDefinitionDescriptor
+            {
+                Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()), Name = "Coding", RuntimeKind = AgentRuntimeKind.LlmAgent,
+                LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true }
+            };
+            var policy = new ToDotRoutingSettings { WorkspaceId = workspace, SharedSandboxProfileId = sandbox };
+            var token = TestContext.Current.CancellationToken;
+            var first = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token, toDotId: owner);
+            var second = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token, toDotId: owner);
+            var third = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token, toDotId: Guid.NewGuid());
+            Assert.Equal(sandbox.ToString("D"), first.Sandbox);
+            Assert.NotEqual(first.Workspace, second.Workspace);
+            Assert.Equal(Path.GetDirectoryName(first.Workspace), Path.GetDirectoryName(second.Workspace));
+            Assert.NotEqual(Path.GetDirectoryName(first.Workspace), Path.GetDirectoryName(third.Workspace));
+            Assert.Equal(first, await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token,
+                first.Workspace, sandbox, reuse: true, toDotId: owner));
+            Assert.Throws<ChatManagementException>(() => ToDotRoutingPolicy.ValidateExistingWorkspace(Path.GetDirectoryName(third.Workspace)!, first.Workspace));
+            Assert.Equal("TopicLaunchPolicyChanged", (await Assert.ThrowsAsync<ChatManagementException>(() =>
+                ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor with { ConfiguredSandboxProfileId = Guid.NewGuid() },
+                    resolver.Object, token, toDotId: owner))).Code);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public void WorkspaceCannotEscapeApprovedRootEvenThroughSymlink()
     {
         var root = Directory.CreateTempSubdirectory("todot-policy-");
