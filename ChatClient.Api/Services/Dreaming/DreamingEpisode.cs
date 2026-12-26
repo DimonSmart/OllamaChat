@@ -13,8 +13,9 @@ public sealed record DreamingEpisode(Guid Id, string Title, string Summary, Guid
     internal string FileName => $"{Id:N}.md";
 }
 
-internal sealed record DreamingTurn(AppChatMessage[] Messages);
-internal sealed record DreamingProposal(int First, int Last, string Title, string Summary);
+internal sealed record DreamingTurn(int Ordinal, AppChatMessage[] Messages);
+internal sealed record DreamingProposal(int[] Turns, string Title, string Summary);
+internal sealed record DreamingFragment(int Part, int Total, int MessageCount);
 
 internal static class DreamingEpisodes
 {
@@ -23,26 +24,32 @@ internal static class DreamingEpisodes
     internal const int MaximumCandidateCharacters = 12000;
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    // Work on contiguous whole user turns. Never archive interrupted, marked, steered,
-    // attachment-bearing, or unfinished turns. Tool output and reasoning are not sent to Dreaming.
-    internal static DreamingTurn[] Candidate(SavedChatDocument chat, IReadOnlyList<DreamingEpisode> episodes)
+    // Number whole user turns in original transcript order. Unusable turns may
+    // be skipped: a memory can span several separated groups without moving them.
+    private static List<DreamingTurn> Turns(SavedChatDocument chat)
     {
-        if (chat.Messages.Count < MinimumMessages || chat.ContextMarks.Count != 0 ||
-            chat.Messages.Any(m => m.ContextMarkEvent is not null))
-            return [];
-        var archived = episodes.SelectMany(e => e.MessageIds).ToHashSet();
         List<DreamingTurn> turns = [];
         List<AppChatMessage>? current = null;
         foreach (var m in chat.Messages)
         {
             if (m.Role == AppChatRole.User)
             {
-                if (current is not null) turns.Add(new(current.ToArray()));
+                if (current is not null) turns.Add(new(turns.Count + 1, current.ToArray()));
                 current = [];
             }
             current?.Add(m);
         }
-        if (current is not null) turns.Add(new(current.ToArray()));
+        if (current is not null) turns.Add(new(turns.Count + 1, current.ToArray()));
+        return turns;
+    }
+
+    internal static DreamingTurn[] Candidate(SavedChatDocument chat, IReadOnlyList<DreamingEpisode> episodes)
+    {
+        if (chat.Messages.Count < MinimumMessages || chat.ContextMarks.Count != 0 ||
+            chat.Messages.Any(m => m.ContextMarkEvent is not null))
+            return [];
+        var archived = episodes.SelectMany(e => e.MessageIds).ToHashSet();
+        var turns = Turns(chat);
         List<DreamingTurn> candidate = [];
         int chars = 0;
         foreach (var turn in turns.Take(Math.Max(0, turns.Count - RecentTurns)))
@@ -54,13 +61,7 @@ internal static class DreamingEpisodes
                     m.ToolInvocations.All(t => t.Status is not ToolInvocationStatus.Running) &&
                     !LooksSensitive(m.Content)) &&
                 count <= MaximumCandidateCharacters;
-            if (!usable || chars + count > MaximumCandidateCharacters)
-            {
-                if (candidate.Count >= 2) break;
-                candidate.Clear();
-                chars = 0;
-                continue;
-            }
+            if (!usable || chars + count > MaximumCandidateCharacters) continue;
             candidate.Add(turn);
             chars += (int)count;
             if (candidate.Count == 12) break;
@@ -80,14 +81,45 @@ internal static class DreamingEpisodes
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(
             messages.Select(m => new { m.Id, m.Role, m.Content, m.IsCanceled }), Json))));
 
-    internal static AppChatMessage[]? Source(SavedChatDocument chat, DreamingEpisode episode)
+    // Build the ID lookup once per snapshot, so checking many memories does
+    // not rescan or copy the complete transcript for every episode.
+    internal static IReadOnlyDictionary<Guid, int> SourcePositions(SavedChatDocument chat) =>
+        chat.Messages.Select((message, index) => (message.Id, index)).ToDictionary(x => x.Id, x => x.index);
+
+    internal static AppChatMessage[]? Source(SavedChatDocument chat, DreamingEpisode episode,
+        IReadOnlyDictionary<Guid, int>? positions = null)
     {
         if (episode.MessageIds.Length == 0) return null;
-        var start = chat.Messages.FindIndex(m => m.Id == episode.MessageIds[0]);
-        if (start < 0 || start + episode.MessageIds.Length > chat.Messages.Count) return null;
-        var messages = chat.Messages.Skip(start).Take(episode.MessageIds.Length).ToArray();
-        return messages.Select(m => m.Id).SequenceEqual(episode.MessageIds) &&
-               Hash(messages) == episode.SourceHash ? messages : null;
+        positions ??= SourcePositions(chat);
+        var messages = new AppChatMessage[episode.MessageIds.Length];
+        var previous = -1;
+        for (var i = 0; i < messages.Length; i++)
+        {
+            if (!positions.TryGetValue(episode.MessageIds[i], out var position) || position <= previous)
+                return null;
+            var message = chat.Messages[position];
+            // Each fragment starts at a user message and each preceding turn
+            // ends at an assistant. A gap must begin at the exact next
+            // user boundary in the original conversation, not inside a turn.
+            if (i == 0 || position != previous + 1)
+            {
+                if (message.Role != AppChatRole.User || i > 0 &&
+                    (messages[i - 1].Role != AppChatRole.Assistant ||
+                     chat.Messages[previous + 1].Role != AppChatRole.User)) return null;
+            }
+            else if (message.Role == AppChatRole.User && messages[i - 1].Role != AppChatRole.Assistant)
+                return null;
+            if (message.Role == AppChatRole.System || message.IsCanceled || message.Steering is not null ||
+                message.Files.Count != 0 || message.ToolInvocations.Any(t => t.Status is ToolInvocationStatus.Running))
+                return null;
+            messages[i] = message;
+            previous = position;
+        }
+        if (messages[^1].Role != AppChatRole.Assistant ||
+            previous + 1 < chat.Messages.Count && chat.Messages[previous + 1].Role != AppChatRole.User ||
+            !messages.Where(m => m.Role == AppChatRole.User).Select(m => m.Id).SequenceEqual(episode.UserMessageIds) ||
+            Hash(messages) != episode.SourceHash) return null;
+        return messages;
     }
 
     internal static DreamingEpisode[] Validate(DreamingTurn[] turns, string response)
@@ -99,28 +131,72 @@ internal static class DreamingEpisodes
         try
         {
             using var document = JsonDocument.Parse(response[start..(end + 1)]);
-            if (!document.RootElement.TryGetProperty("episodes", out var value)) return [];
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("episodes", out var value)) return [];
             var proposals = value.Deserialize<DreamingProposal[]>(Json) ?? [];
-            if (proposals.Any(p => p is null)) return [];
+            var available = turns.ToDictionary(t => t.Ordinal);
+            var assigned = new HashSet<int>();
             List<DreamingEpisode> result = [];
-            var previousLast = 0;
-            foreach (var proposal in proposals.OrderBy(p => p.First))
+            foreach (var proposal in proposals)
             {
-                if (proposal.First <= previousLast || proposal.First < 1 || proposal.Last <= proposal.First ||
-                    proposal.Last > turns.Length || string.IsNullOrWhiteSpace(proposal.Title) ||
-                    string.IsNullOrWhiteSpace(proposal.Summary) || proposal.Title.Length > 120 || proposal.Title.Any(char.IsControl) ||
+                if (proposal is null || proposal.Turns is null || proposal.Turns.Length < 2 ||
+                    proposal.Turns.Any(n => !available.ContainsKey(n) || !assigned.Add(n)) ||
+                    string.IsNullOrWhiteSpace(proposal.Title) || string.IsNullOrWhiteSpace(proposal.Summary) ||
+                    proposal.Title.Length > 120 || proposal.Title.Any(char.IsControl) ||
                     proposal.Summary.Length > 2000 || LooksSensitive(proposal.Title + " " + proposal.Summary))
                     return [];
-                var selected = turns[(proposal.First - 1)..proposal.Last].SelectMany(t => t.Messages).ToArray();
+                var selected = proposal.Turns.Order().SelectMany(n => available[n].Messages).ToArray();
                 var hash = Hash(selected);
-                var id = new Guid(Convert.FromHexString(hash)[..16]);
-                result.Add(new(id, proposal.Title.Trim(), proposal.Summary.Trim(), selected.Select(m => m.Id).ToArray(),
+                // The identity is independent of the source hash so future revisions
+                // can retain stable links. The first source ID also makes retries
+                // deterministic; existing published IDs remain valid.
+                var identity = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("dreaming:" + selected[0].Id.ToString("N")))[..16]);
+                result.Add(new(identity, proposal.Title.Trim(), proposal.Summary.Trim(), selected.Select(m => m.Id).ToArray(),
                     selected.Where(m => m.Role == AppChatRole.User).Select(m => m.Id).ToArray(), hash, DateTimeOffset.UtcNow));
-                previousLast = proposal.Last;
             }
-            return result.ToArray();
+            var ordinal = turns.SelectMany(t => t.Messages.Select(m => (m.Id, Ordinal: t.Ordinal))).ToDictionary(x => x.Id, x => x.Ordinal);
+            return result.OrderBy(e => ordinal[e.MessageIds[0]]).ToArray();
         }
         catch (JsonException) { return []; }
+    }
+
+    // Reject conflicting ownership conservatively rather than projecting the
+    // same original message from two memories (e.g. a damaged manifest).
+    internal static DreamingEpisode[] Unambiguous(IEnumerable<DreamingEpisode> episodes)
+    {
+        var items = episodes.ToArray();
+        var conflicts = items.SelectMany(e => e.MessageIds).GroupBy(id => id).Where(g => g.Count() > 1)
+            .Select(g => g.Key).ToHashSet();
+        var duplicateIds = items.GroupBy(e => e.Id).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        return items.Where(e => !duplicateIds.Contains(e.Id) && !e.MessageIds.Any(conflicts.Contains)).ToArray();
+    }
+
+    // A UI marker belongs at the beginning of each maximal contiguous fragment,
+    // not just at the first message of the memory across the entire transcript.
+    // Expanding a memory reveals all its fragments in their original positions.
+    internal static IReadOnlyDictionary<Guid, DreamingFragment> Fragments(IEnumerable<Guid> messageIds, IReadOnlyDictionary<Guid, DreamingEpisode> owners)
+    {
+        List<(Guid Start, Guid Episode, int Count)> fragments = [];
+        Guid? previous = null;
+        foreach (var id in messageIds)
+        {
+            var current = owners.TryGetValue(id, out var episode) ? episode.Id : (Guid?)null;
+            if (current is Guid owner)
+            {
+                if (owner != previous) fragments.Add((id, owner, 1));
+                else
+                {
+                    var last = fragments[^1];
+                    fragments[^1] = (last.Start, last.Episode, last.Count + 1);
+                }
+            }
+            previous = current;
+        }
+        return fragments.GroupBy(f => f.Episode).SelectMany(group =>
+        {
+            var parts = group.ToArray();
+            return parts.Select((p, index) => (p.Start, Fragment: new DreamingFragment(index + 1, parts.Length, p.Count)));
+        }).ToDictionary(x => x.Start, x => x.Fragment);
     }
 
     internal static string Markdown(DreamingEpisode episode, AppChatMessage[] source)
@@ -138,12 +214,12 @@ internal static class DreamingEpisodes
     internal static IReadOnlyList<ChatMessage> Project(IReadOnlyList<ChatMessage> input, IReadOnlyList<DreamingEpisode> episodes)
     {
         if (episodes.Count == 0) return input;
-        var lookup = episodes.SelectMany(e => e.UserMessageIds.Select(id => (id, e))).ToDictionary(x => x.id, x => x.e);
+        var lookup = episodes.SelectMany(e => e.UserMessageIds).ToHashSet();
         List<ChatMessage> output = [];
         for (var i = 0; i < input.Count;)
         {
             var m = input[i];
-            if (m.Role != ChatRole.User || !Guid.TryParse(m.MessageId, out var id) || !lookup.ContainsKey(id))
+            if (m.Role != ChatRole.User || !Guid.TryParse(m.MessageId, out var id) || !lookup.Contains(id))
             {
                 output.Add(m);
                 i++;

@@ -36,10 +36,10 @@ public sealed class DreamingTests
         var chat = Discussion();
         var turns = DreamingEpisodes.Candidate(chat, []);
         Assert.Equal(12, turns.Length);
-        Assert.Empty(DreamingEpisodes.Validate(turns, """{"episodes":[{"first":0,"last":3,"title":"Bad","summary":"Bad"}]}"""));
-        Assert.Empty(DreamingEpisodes.Validate(turns, """{"episodes":[{"first":1,"last":4,"title":"A","summary":"A"},{"first":3,"last":5,"title":"B","summary":"B"}]}"""));
+        Assert.Empty(DreamingEpisodes.Validate(turns, """{"episodes":[{"turns":[0,1,2,3],"title":"Bad","summary":"Bad"}]}"""));
+        Assert.Empty(DreamingEpisodes.Validate(turns, """{"episodes":[{"turns":[1,2,3,4],"title":"A","summary":"A"},{"turns":[3,4,5],"title":"B","summary":"B"}]}"""));
         var episode = Assert.Single(DreamingEpisodes.Validate(turns,
-            """{"episodes":[{"first":1,"last":5,"title":"OAuth","summary":"Decision recorded"}]}"""));
+            """{"episodes":[{"turns":[1,2,3,4,5],"title":"OAuth","summary":"Decision recorded"}]}"""));
         Assert.Equal(10, episode.MessageIds.Length);
         Assert.Equal(10, DreamingEpisodes.Source(chat, episode)!.Length);
         Assert.DoesNotContain(DreamingEpisodes.Candidate(chat, [episode]).SelectMany(t => t.Messages), m => episode.MessageIds.Contains(m.Id));
@@ -48,11 +48,85 @@ public sealed class DreamingTests
     }
 
     [Fact]
+    public void NonconsecutiveTurnsShareOneMemoryWithoutHidingInterveningDiscussion()
+    {
+        var chat = Discussion();
+        var candidate = DreamingEpisodes.Candidate(chat, []);
+        var episodes = DreamingEpisodes.Validate(candidate, """
+            {"episodes":[{"turns":[5,1,3],"title":"OAuth","summary":"Decision 0"},
+                         {"turns":[2,6],"title":"SQL","summary":"Decision 1"}]}
+            """);
+        Assert.Equal(2, episodes.Length);
+        var oauth = episodes[0];
+        Assert.Equal(new[] { chat.Messages[0].Id,chat.Messages[1].Id,chat.Messages[4].Id,
+            chat.Messages[5].Id,chat.Messages[8].Id,chat.Messages[9].Id }, oauth.MessageIds);
+        Assert.Equal(oauth.MessageIds, DreamingEpisodes.Source(chat, oauth)!.Select(m => m.Id));
+        Assert.DoesNotContain(DreamingEpisodes.Candidate(chat, episodes).SelectMany(t => t.Messages), m =>
+            episodes.Any(e => e.MessageIds.Contains(m.Id)));
+        var owners = episodes.SelectMany(e => e.MessageIds.Select(id => (id,e))).ToDictionary(x => x.id,x => x.e);
+        var fragments = DreamingEpisodes.Fragments(chat.Messages.Select(m => m.Id), owners);
+        Assert.Equal(new DreamingFragment(1,3,2), fragments[chat.Messages[0].Id]);
+        Assert.Equal(new DreamingFragment(2,3,2), fragments[chat.Messages[4].Id]);
+        Assert.Equal(new DreamingFragment(3,3,2), fragments[chat.Messages[8].Id]);
+        Assert.Equal(new DreamingFragment(2,2,2), fragments[chat.Messages[10].Id]);
+        Assert.Equal(5, fragments.Count);
+
+        var input = chat.Messages.Select(m => new ChatMessage(m.Role == AppChatRole.User ? ChatRole.User : ChatRole.Assistant, m.Content)
+            { MessageId = m.Id.ToString("N") }).ToArray();
+        var projected = DreamingEpisodes.Project(input, episodes);
+        Assert.Equal(21, projected.Count);
+        Assert.DoesNotContain(projected, m => m.Text is "Decision 0" or "Decision 1" or "Decision 2" or "Decision 4" or "Decision 5");
+        Assert.Contains(projected, m => m.Text == "Decision 3");
+        Assert.Contains(projected, m => m.Text == "Decision 14");
+        var marker = Assert.Single(projected, m => m.Role == ChatRole.System).Text;
+        Assert.Equal(1, marker.Split(oauth.Id.ToString(), StringSplitOptions.None).Length - 1);
+        Assert.Equal(30, chat.Messages.Count);
+
+        // A change in the gap does not invalidate a memory, but a change
+        // inside an owned fragment does. Source remains the original transcript.
+        chat.Messages[6].Content = "changed unrelated conversation";
+        Assert.NotNull(DreamingEpisodes.Source(chat, oauth));
+        chat.Messages[4].Content = "changed source";
+        Assert.Null(DreamingEpisodes.Source(chat, oauth));
+    }
+
+    [Fact]
+    public void GapsAreEligibleButOwnershipAndUnknownOrdinalsAreRejected()
+    {
+        var chat = Discussion();
+        chat.Messages[2].IsCanceled = true;
+        var candidate = DreamingEpisodes.Candidate(chat, []);
+        Assert.Equal(new[] { 1,3,4,5,6,7,8,9,10,11,12 }, candidate.Select(t => t.Ordinal));
+        Assert.Empty(DreamingEpisodes.Validate(candidate, """
+            {"episodes":[{"turns":[1,2],"title":"Invalid","summary":"Skipped turn"}]}
+            """));
+        Assert.Empty(DreamingEpisodes.Validate(candidate, """
+            {"episodes":[{"turns":[1,1],"title":"Duplicate","summary":"Repeated"}]}
+            """));
+        Assert.Empty(DreamingEpisodes.Validate(candidate, """
+            {"episodes":[{"turns":[1,3],"title":"A","summary":"A"},{"turns":[3,4],"title":"B","summary":"B"}]}
+            """));
+        var memory = Assert.Single(DreamingEpisodes.Validate(candidate, """
+            {"episodes":[{"turns":[1,3],"title":"A","summary":"A"}]}
+            """));
+        var conflicting = memory with { Id = Guid.NewGuid() };
+        Assert.Empty(DreamingEpisodes.Unambiguous([memory,conflicting]));
+        Assert.Empty(DreamingEpisodes.Unambiguous([memory,memory]));
+        Assert.Same(memory, Assert.Single(DreamingEpisodes.Unambiguous([memory])));
+        // The same first source ID gives the same memory ID on a retry.
+        var retried = Assert.Single(DreamingEpisodes.Validate(candidate, """
+            {"episodes":[{"turns":[1,3],"title":"A changed title","summary":"A changed summary"}]}
+            """));
+        Assert.Equal(memory.Id, retried.Id);
+        Assert.Equal(memory.SourceHash, retried.SourceHash);
+    }
+
+    [Fact]
     public void ProjectionRemovesOnlyMatchingCompleteUserGroups()
     {
         var chat = Discussion();
         var episode = Assert.Single(DreamingEpisodes.Validate(DreamingEpisodes.Candidate(chat, []),
-            """{"episodes":[{"first":1,"last":5,"title":"OAuth","summary":"Decision 0"}]}"""));
+            """{"episodes":[{"turns":[1,2,3,4,5],"title":"OAuth","summary":"Decision 0"}]}"""));
         var input = chat.Messages.Select(m => new ChatMessage(m.Role == AppChatRole.User ? ChatRole.User : ChatRole.Assistant, m.Content)
             { MessageId = m.Id.ToString("N") }).ToArray();
         var result = DreamingEpisodes.Project(input, [episode]);
@@ -87,7 +161,7 @@ public sealed class DreamingTests
         var chat = Discussion();
         chat.Messages[1].Content = "<think>unverified speculation</think>Decision";
         var episode = Assert.Single(DreamingEpisodes.Validate(DreamingEpisodes.Candidate(chat, []),
-            """{"episodes":[{"first":1,"last":2,"title":"Decision","summary":"Confirmed"}]}"""));
+            """{"episodes":[{"turns":[1,2],"title":"Decision","summary":"Confirmed"}]}"""));
         var markdown = DreamingEpisodes.Markdown(episode, DreamingEpisodes.Source(chat, episode)!);
         Assert.DoesNotContain("unverified speculation", markdown);
         Assert.Contains("Decision", markdown);
@@ -131,7 +205,7 @@ public sealed class DreamingTests
             var model = new Mock<IChatClient>();
             model.Setup(m => m.GetResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                    """{"episodes":[{"first":1,"last":3,"title":"Test","summary":"Done"}]}""")));
+                    """{"episodes":[{"turns":[1,2,3],"title":"Test","summary":"Done"}]}""")));
             var factory = new Mock<ILlmChatClientFactory>();
             factory.Setup(f => f.CreateAsync(It.IsAny<ServerModel>(), It.IsAny<CancellationToken>())).ReturnsAsync(model.Object);
             using var services = new ServiceCollection().AddSingleton(factory.Object).BuildServiceProvider();
@@ -160,7 +234,7 @@ public sealed class DreamingTests
             chat.Launch.RuntimeReference = new("SavedAgent", Guid.NewGuid().ToString("D"));
             await repository.SaveAsync(root, chat, token);
             var episode = Assert.Single(DreamingEpisodes.Validate(DreamingEpisodes.Candidate(chat, []),
-                """{"episodes":[{"first":1,"last":2,"title":"Test","summary":"Done"}]}"""));
+                """{"episodes":[{"turns":[1,3,5],"title":"Test","summary":"Done"}]}"""));
             var archive = Path.Combine(root, ".dreaming", chat.Id.ToString("N"));
             Directory.CreateDirectory(archive);
             await File.WriteAllTextAsync(Path.Combine(archive, "episodes.json"),
@@ -193,7 +267,12 @@ public sealed class DreamingTests
             var dreaming = new DreamingService(repository, settings.Object, services.GetRequiredService<IServiceScopeFactory>(),
                 pool, NullLogger<DreamingService>.Instance);
             Assert.Equal(episode.Id, Assert.Single(await dreaming.GetEpisodesAsync(root, chat.Id, token)).Id);
-            Assert.NotNull(await dreaming.ReadAsync(root, chat.Id, episode.Id, 0, token));
+            var page = Assert.IsType<DreamingRead>(await dreaming.ReadAsync(root, chat.Id, episode.Id, 0, token));
+            Assert.Equal(4, page.Messages.Length);
+            Assert.Equal(4, page.NextOffset);
+            var rest = Assert.IsType<DreamingRead>(await dreaming.ReadAsync(root, chat.Id, episode.Id, page.NextOffset!.Value, token));
+            Assert.Equal(episode.MessageIds, page.Messages.Concat(rest.Messages).Select(m => m.MessageId));
+            Assert.Null(rest.NextOffset);
             // Windows refuses exclusive access if SQLite has retained a pooled file handle.
             using (File.Open(indexPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
             await dreaming.DeleteChatAsync(root, chat.Id, token);
@@ -208,7 +287,7 @@ public sealed class DreamingTests
     {
         var chat = Discussion();
         var episode = Assert.Single(DreamingEpisodes.Validate(DreamingEpisodes.Candidate(chat, []),
-            """{"episodes":[{"first":1,"last":2,"title":"OAuth","summary":"Decision 0"}]}"""));
+            """{"episodes":[{"turns":[1,2],"title":"OAuth","summary":"Decision 0"}]}"""));
         var user = new ChatMessage(ChatRole.User, chat.Messages[0].Content) { MessageId = chat.Messages[0].Id.ToString("N") };
         var call = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call1", "lookup")]);
         var next = new ChatMessage(ChatRole.User, "next") { MessageId = Guid.NewGuid().ToString("N") };

@@ -31,17 +31,18 @@
         var messageIndex = 0;
         var markTags = new ContextMarkTags(Messages);
         var archivedMessages = episodes.SelectMany(e => e.MessageIds.Select(id => (id, e))).ToDictionary(x => x.id, x => x.e);
+        var fragments = DreamingEpisodes.Fragments(Messages.Select(m => m.Id), archivedMessages);
     }
     @foreach (var message in Messages)
     {
         if (archivedMessages.TryGetValue(message.Id, out var episode))
         {
-            if (message.Id == episode.MessageIds[0])
+            if (fragments.TryGetValue(message.Id, out var fragment))
             {
                 <MudButton FullWidth="true" Variant="Variant.Text" Size="Size.Small" Class="mud-text-secondary"
                            OnClick="@(() => ToggleEpisode(episode.Id))"
                            aria-expanded="@expandedEpisodes.Contains(episode.Id)">
-                    @(expandedEpisodes.Contains(episode.Id) ? "▾" : "▸") Dreaming · @episode.Title · @episode.MessageIds.Length messages
+                    @(expandedEpisodes.Contains(episode.Id) ? "▾" : "▸") Dreaming · @episode.Title · @(fragment.Total > 1 ? $"{fragment.Part}/{fragment.Total} · " : "")@fragment.MessageCount messages
                 </MudButton>
             }
             if (!expandedEpisodes.Contains(episode.Id)) continue;
