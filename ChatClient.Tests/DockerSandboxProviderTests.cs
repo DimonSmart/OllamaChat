@@ -18,6 +18,16 @@ public sealed class DockerSandboxProviderTests
         Assert.Equal("bridge", definition.Network);
     }
 
+    [Fact]
+    public void ReplacementSandboxHasUniqueInstanceNameForSamePersistentChat()
+    {
+        var first = DockerSandboxProvider.CreateContainerName("chat-1");
+        var replacement = DockerSandboxProvider.CreateContainerName("chat-1");
+        Assert.StartsWith("ollamachat-sandbox-chat-1-", first);
+        Assert.StartsWith("ollamachat-sandbox-chat-1-", replacement);
+        Assert.NotEqual(first, replacement);
+    }
+
     [Theory]
     [InlineData(1, "1")]
     [InlineData(0.5, "0.5")]

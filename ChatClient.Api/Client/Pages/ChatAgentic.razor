@@ -279,6 +279,18 @@
     else if (SelectedSession is { } session)
     {
         var activeSession = session.Runtime.ActiveSession;
+        @if (session.Runtime.IsToDotRoot)
+        {
+            @foreach (var topic in ChatManager.GetSessions().Where(child => child.ParentChatId == session.Id && child.Status == OpenChatStatus.WaitingForUser))
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-1">
+                    @topic.Title requires your input.
+                    <MudButton Size="Size.Small" OnClick="@(() => OpenRelatedChat(topic.Id))">
+                        @(topic.Runtime.PendingToolApproval is not null ? "Review command or tool" : "Review question")
+                    </MudButton>
+                </MudAlert>
+            }
+        }
         <AgenticChatSession @key="session.Id" @ref="chatSessionView"
                             Title="@session.Title"
                             ChatId="session.Id" SavedStorageRoot="@session.Runtime.SavedStorageRoot" SourceMessageId="@(RequestedChatId == session.Id ? RequestedSourceId : null)"
@@ -299,7 +311,7 @@
                             PendingToolApproval="ChatService.PendingToolApproval"
                             HasPendingElicitation="HasPendingElicitation" OnReviewElicitation="ReviewElicitationAsync"
                             SteeringAvailability="ChatService.SteeringAvailability"
-                            RequiresReset="ChatService.RequiresReset"
+                            RequiresReset="ChatService.RequiresReset" CanRecoverInterruptedToDot="session.Runtime.CanRecoverInterruptedToDot"
                             UserName="@userSettings.UserName"
                             OnAgentModeChanged="@(mode => SetAgentModeAsync(session, mode))"
                             OnViewFileMemory="@(name => ViewFileMemoryAsync(session, name))"

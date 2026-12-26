@@ -4,6 +4,7 @@ using Microsoft.Agents.AI.Tools.Shell;
 using Microsoft.Extensions.AI;
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ChatClient.Api.Services.Sandbox;
 
@@ -31,14 +32,22 @@ public sealed class SessionSandboxShellExecutor : ShellExecutor
             TimedOut: result.TimedOut);
     }
 
+    private const string ShellDescription =
+        "Execute a Bash command in the Linux session sandbox at /workspace. The shell and workspace persist for the chat session. Use POSIX paths and Bash syntax, not PowerShell. Check command -v before assuming optional programs are installed. Returns stdout, stderr, exit_code, timed_out and denied. Exit code zero only means the process exited successfully, not that tests actually ran.";
+
+    private async Task<SandboxShellToolResult> ExecuteToolAsync(string command, CancellationToken token)
+    {
+        var result = await _sandbox.ExecuteAsync(command, token);
+        return new(result.StandardOutput, result.StandardError, result.ExitCode, result.TimedOut);
+    }
+
     public override AIFunction AsAIFunction(string name = SandboxToolNames.RunShell, string? description = null, bool requireApproval = true)
     {
-        description ??= "Execute a single shell command inside the session sandbox and return stdout, stderr, and exit code. The sandbox starts in /workspace and persists for the life of the current chat session.";
+        description ??= ShellDescription;
         var fn = AIFunctionFactory.Create(
             async ([Description("The shell command to execute.")] string command, CancellationToken cancellationToken) =>
             {
-                var result = await RunAsync(command, cancellationToken);
-                return result.FormatForModel();
+                return await ExecuteToolAsync(command, cancellationToken);
             },
             new AIFunctionFactoryOptions
             {
@@ -58,7 +67,7 @@ public sealed class SessionSandboxShellExecutor : ShellExecutor
     {
         ArgumentNullException.ThrowIfNull(approvalCoordinator);
         ArgumentNullException.ThrowIfNull(approvalPolicy);
-        description ??= "Execute a single shell command inside the session sandbox and return stdout, stderr, and exit code. The sandbox starts in /workspace and persists for the life of the current chat session.";
+        description ??= ShellDescription;
 
         return AIFunctionFactory.Create(
             async ([Description("The shell command to execute.")] string command, CancellationToken cancellationToken) =>
@@ -77,7 +86,7 @@ public sealed class SessionSandboxShellExecutor : ShellExecutor
 
                     if (decision == ToolApprovalDecision.Deny)
                     {
-                        return "Sandbox command was denied by the user.";
+                        return new SandboxShellToolResult(string.Empty, "Sandbox command was denied by the user.", null, false, Denied: true);
                     }
 
                     if (decision == ToolApprovalDecision.ApproveForSession)
@@ -86,8 +95,7 @@ public sealed class SessionSandboxShellExecutor : ShellExecutor
                     }
                 }
 
-                var result = await RunAsync(command, cancellationToken);
-                return result.FormatForModel();
+                return await ExecuteToolAsync(command, cancellationToken);
             },
             new AIFunctionFactoryOptions
             {
@@ -98,3 +106,12 @@ public sealed class SessionSandboxShellExecutor : ShellExecutor
 
     public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
+
+
+/// <summary>Native shell outcome; exact fields distinguish process failure from tool invocation failure.</summary>
+public sealed record SandboxShellToolResult(
+    [property: JsonPropertyName("stdout")] string StandardOutput,
+    [property: JsonPropertyName("stderr")] string StandardError,
+    [property: JsonPropertyName("exit_code")] int? ExitCode,
+    [property: JsonPropertyName("timed_out")] bool TimedOut,
+    [property: JsonPropertyName("denied")] bool Denied = false);

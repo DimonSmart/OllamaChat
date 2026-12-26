@@ -94,6 +94,23 @@ public class AgentProviderProfileRuntimeOptionsTests
             mode => Assert.Equal(("execute", "Perform approved work."), (mode.Name, mode.Instructions)));
     }
 
+    [Fact]
+    public void DelegatedSandboxTaskUsesExecuteOnlyForBuiltInDemoProfile()
+    {
+        var profile = new AgentModeProviderProfile
+        {
+            Id = ChatClient.Api.Startup.ApplicationStartupExtensions.DemoAgentModeProviderProfileId,
+            DefaultMode = "plan",
+            Modes = [new AgentModeProfile { Name = "plan", Instructions = "Plan." },
+                     new AgentModeProfile { Name = "execute", Instructions = "Execute." }]
+        };
+        Assert.Equal("execute", HarnessRuntimeAgentBuilder.BuildAgentModeProviderOptions(profile, true).DefaultMode);
+        Assert.Equal("plan", HarnessRuntimeAgentBuilder.BuildAgentModeProviderOptions(profile).DefaultMode);
+        Assert.Equal("plan", profile.DefaultMode);
+        profile.Id = Guid.NewGuid();
+        Assert.Equal("plan", HarnessRuntimeAgentBuilder.BuildAgentModeProviderOptions(profile, true).DefaultMode);
+    }
+
     [Theory]
     [InlineData(FileAccessMode.ReadOnly, true)]
     [InlineData(FileAccessMode.ReadWrite, false)]

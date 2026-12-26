@@ -903,3 +903,42 @@ test('ToDot delivery preserves Markdown reading alignment in both request and re
   await capture(page, 'light', 1920, 1080, 'todot-incoming-request');
   await closeAllChats(page);
 });
+
+
+test('ToDot surfaces a real blocking topic question from its root', async ({ page }) => {
+  test.skip(!verify, 'Root pending topic actions are part of the after revision.');
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(baseUrl + '/agent-templates');
+  const launch = page.getByRole('button', { name: 'Start chat with ToDot', exact: true });
+  await expect(launch).toBeVisible({ timeout: 30000 });
+  await launch.click();
+  await expect(page.locator('.agent-hierarchy-picker-button').first()).toContainText('ToDot', { timeout: 30000 });
+  await selectFixtureModel(page);
+  await page.locator('.chat-composer textarea').fill('Route the pending question fixture.');
+  await page.getByRole('button', { name: 'Send message', exact: true }).click();
+  const review = page.getByRole('button', { name: 'Review question', exact: true });
+  await expect(review).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('Question fixture requires your input.', { exact: false })).toBeVisible();
+  await review.click();
+  // The existing child input dialog auto-opens on selection; its question must be the actual one.
+  await expect(page.getByText('Which sample value should I use?', { exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole('textbox', { name: 'Your answer' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Your answer' }).fill('Cerulean');
+  const dialog = page.locator('.mud-dialog:visible');
+  await dialog.getByRole('button', { name: "Reply", exact: true }).click();
+  await expect(dialog).not.toBeVisible({ timeout: 30000 });
+  // Wait for the actual returned result before closing. Closing a busy root while
+  // a result is still queued intentionally lets the dispatcher restore that root.
+  await showOpenChats(page);
+  const rootRow = page.locator('.open-chat-list .open-chat-live').filter({
+    has: page.getByRole('button', { name: 'ToDot', exact: true })
+  });
+  await rootRow.locator('.open-chat-select').click();
+  const returned = page.locator('.chat-messages-content .chat-message').filter({
+    has: page.getByRole('button', { name: 'From Question fixture', exact: true })
+  });
+  await expect(returned.getByText('Nested item', { exact: true })).toBeVisible({ timeout: 60000 });
+  await expect(rootRow.getByRole('img', { name: 'Idle', exact: true })).toBeVisible({ timeout: 30000 });
+  await closeAllChats(page);
+});

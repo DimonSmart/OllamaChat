@@ -247,6 +247,9 @@ public sealed class AgenticRuntimeAgentFactory(
                 (toolRequestContext.HasBindings || usesExplicitFunctions)
                 ? await appToolCatalog.ListToolsAsync(usesExplicitFunctions ? null : toolRequestContext, cancellationToken)
                 : [];
+            if (request.Agent.Id == ToDotAgentDefinitions.ToDotId && !request.RuntimeResources.IsHeadlessExecution)
+                availableTools = availableTools.Where(ToDotRoutingChatClient.AllowsCoordinatorTool).ToArray();
+
             var requestedFunctions = ResolveRequestedFunctionNames(
                 request.Configuration,
                 effectiveMcpBindings,
@@ -380,6 +383,10 @@ public sealed class AgenticRuntimeAgentFactory(
                 dreamingContext = new DreamingChatContext(dreaming, dreamingChatId, markProjection);
                 rootChatClient = new DreamingChatClient(rootChatClient, dreamingContext);
             }
+
+            if (fileMemoryStore is not null && !request.RuntimeResources.IsHeadlessExecution &&
+                (request.RuntimeResources.IsToDotTopic || request.Agent.Id == ToDotAgentDefinitions.TopicId))
+                rootChatClient = new ToDotTopicContextChatClient(rootChatClient);
 
             var runtimeAgent = HarnessRuntimeAgentBuilder.Create(
                 rootChatClient, request, server, toolSet, knowledgeSearchService, hasConfiguredKnowledge,

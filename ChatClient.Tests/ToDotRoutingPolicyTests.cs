@@ -110,6 +110,49 @@ public sealed class ToDotRoutingPolicyTests
     }
 
     [Fact]
+    public void OldStockCoordinatorPromptUpgradesOnlyInRuntimeAndPreservesSnapshotIdentity()
+    {
+        var old = new AgentTemplateDefinition
+        {
+            Id = ToDotAgentDefinitions.ToDotId,
+            Content = ToDotRoutingPolicy.LegacyCoordinatorInstructions.ReplaceLineEndings("\r\n"),
+            UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+        var runtime = ToDotRoutingPolicy.WithCoordinatorInstructions(old);
+        Assert.Equal(old.Id, runtime.Id);
+        Assert.Equal(old.UpdatedAt, runtime.UpdatedAt);
+        Assert.Contains("Cedar", old.Content);
+        Assert.DoesNotContain("Cedar", runtime.Content);
+        old.Content += "\nMy custom routing rule.";
+        Assert.Same(old, ToDotRoutingPolicy.WithCoordinatorInstructions(old));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenericTopicCannotWriteGlobalProfileButSpecializedTemplateRetainsExplicitBindings(bool selectAll)
+    {
+        var profile = new McpServerSessionBinding
+        {
+            ServerId = ChatClient.Api.Services.BuiltIn.BuiltInUserProfileMcpServerTools.Descriptor.Id,
+            SelectAllTools = selectAll,
+            SelectedTools = ["profile_get_all", "profile_set"]
+        };
+        var source = new AgentTemplateDefinition { Id = ToDotAgentDefinitions.TopicId, McpServerBindings = [profile] };
+        var generic = ToDotRoutingPolicy.WithTopicTools(source);
+        var binding = Assert.Single(generic.McpServerBindings, b => b.Matches(ChatClient.Api.Services.BuiltIn.BuiltInUserProfileMcpServerTools.Descriptor));
+        Assert.False(binding.SelectAllTools);
+        Assert.Contains("profile_get_all", binding.SelectedTools);
+        Assert.DoesNotContain("profile_set", binding.SelectedTools);
+        Assert.Contains("profile_set", profile.SelectedTools);
+        source.Id = Guid.NewGuid();
+        var specialist = ToDotRoutingPolicy.WithTopicTools(source);
+        var specialistBinding = Assert.Single(specialist.McpServerBindings, b => b.Matches(ChatClient.Api.Services.BuiltIn.BuiltInUserProfileMcpServerTools.Descriptor));
+        Assert.Equal(selectAll, specialistBinding.SelectAllTools);
+        Assert.Contains("profile_set", specialistBinding.SelectedTools);
+    }
+
+    [Fact]
     public void TopicOverlayPreservesConfiguredAgentAndEnablesOnlyTopicTools()
     {
         var source = new AgentTemplateDefinition
@@ -131,6 +174,7 @@ public sealed class ToDotRoutingPolicyTests
         Assert.Equal(source.KnowledgeStoreIds, topic.KnowledgeStoreIds);
         Assert.Contains("Inspect files.", topic.Content);
         Assert.Contains("only flat file names", topic.Content);
+        Assert.Contains(topic.McpServerBindings, binding => binding.SelectedTools.Contains("ask_user"));
         var route = Assert.Single(topic.McpServerBindings, b => b.IsToDotServer);
         Assert.False(route.SelectAllTools);
         Assert.Equal(new[] { "describe_topic", ToDotAgentDefinitions.ReportTool }, route.SelectedTools);

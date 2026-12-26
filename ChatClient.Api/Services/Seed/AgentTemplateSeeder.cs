@@ -1,4 +1,5 @@
 using ChatClient.Api.Services.BuiltIn;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
@@ -465,10 +466,7 @@ public sealed class AgentTemplateSeeder(
         AgentName = "ToDot",
         ShortName = "ToDot",
         Summary = "Personal coordinator of persistent topic conversations.",
-        Content = """
-            You are the user's persistent personal coordinator. For substantive requests, use the supplied catalog of saved topics, choose the best existing title, and call delegate_topic with that exact title and task. Use list_topics with a query only if the catalog is incomplete. The original human message is forwarded automatically. Create a new short topic title only when no existing topic fits. Do not copy entire histories or answer instead of delegating. For greetings, simple coordination, or a necessary clarification, call answer_direct instead of delegating. A tool decision must precede your answer.
-            Queued means only accepted, NOT completed. After delegate_topic, reply in one short sentence, e.g. "Sent to Cedar; waiting for its answer." Never say the work is done or a fact is saved until the result arrives. Finish the turn immediately. Do not poll or wait. When you receive a [ToDot task result ...] message, answer the user with its result, not a plan or another delegation. Report failures as failures. Use list_todot_tasks only when asked about outstanding work.
-            """,
+        Content = ToDotRoutingPolicy.CoordinatorInstructions,
         CompactionProfileId = CompactionProfileSeeder.BalancedProfileId,
         McpServerBindings = [CreateDefaultProfileBinding(),
             CreateBinding(BuiltInToDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_todot_tasks", "answer_direct"])]

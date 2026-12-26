@@ -1,5 +1,8 @@
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Application.Services.Agentic;
+using ChatClient.Application.Services.Sandbox;
+using ChatClient.Api.Services.Sandbox;
+using System.Text.Json;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -99,6 +102,42 @@ public sealed class HarnessResponseEventProjectorTests
         var failed = Assert.IsType<HarnessToolCallFailed>(Assert.Single(events));
         Assert.Equal("call-2", failed.CallId);
         Assert.Equal("boom", failed.Error);
+    }
+
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(1, false, true)]
+    [InlineData(0, true, true)]
+    public void Project_NativeShellOutcomeReflectsProcessExit(int exit, bool timedOut, bool failed)
+    {
+        var projector = new HarnessResponseEventProjector(NullLogger<HarnessResponseEventProjector>.Instance).CreateProjection();
+        var metadata = new Dictionary<string, AgenticRegisteredTool>();
+        projector.Project(new AgentResponseUpdate(ChatRole.Assistant,
+            [new FunctionCallContent("shell", SandboxToolNames.RunShell)]), metadata);
+        var outcome = JsonSerializer.SerializeToElement(new SandboxShellToolResult("out", "err", exit, timedOut));
+        var events = projector.Project(new AgentResponseUpdate(ChatRole.Assistant,
+            [new FunctionResultContent("shell", outcome)]), metadata);
+        if (failed)
+            Assert.Contains("exit_code", Assert.IsType<HarnessToolCallFailed>(Assert.Single(events)).Error);
+        else
+            Assert.IsType<HarnessToolCallCompleted>(Assert.Single(events));
+    }
+
+    [Fact]
+    public void Project_ProtocolErrorIsFailedButArbitraryTextIsNotParsed()
+    {
+        var projector = new HarnessResponseEventProjector(NullLogger<HarnessResponseEventProjector>.Instance).CreateProjection();
+        var metadata = new Dictionary<string, AgenticRegisteredTool>
+        {
+            ["search"] = new("search", "Docs", "search", "mcp", null, false, null!)
+        };
+        projector.Project(new AgentResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("error", "search")]), metadata);
+        var outcome = new ModelContextProtocol.Protocol.CallToolResult { IsError = true };
+        Assert.IsType<HarnessToolCallFailed>(Assert.Single(projector.Project(new AgentResponseUpdate(ChatRole.Assistant,
+            [new FunctionResultContent("error", outcome)]), metadata)));
+        projector.Project(new AgentResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("text", "search")]), metadata);
+        Assert.IsType<HarnessToolCallCompleted>(Assert.Single(projector.Project(new AgentResponseUpdate(ChatRole.Assistant,
+            [new FunctionResultContent("text", "error happened in example text")]), metadata)));
     }
 
     [Fact]

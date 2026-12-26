@@ -1,4 +1,6 @@
 using ChatClient.Api.Client.Services.Agentic;
+using ChatClient.Api.Services.BuiltIn;
+using ChatClient.Api.Startup;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
@@ -8,6 +10,30 @@ namespace ChatClient.Api.Services.ToDot;
 /// <summary>Project the user's explicit launch policy; never accept model-supplied host paths or sandbox profiles.</summary>
 internal static class ToDotRoutingPolicy
 {
+    internal const string LegacyCoordinatorInstructions = """
+            You are the user's persistent personal coordinator. For substantive requests, use the supplied catalog of saved topics, choose the best existing title, and call delegate_topic with that exact title and task. Use list_topics with a query only if the catalog is incomplete. The original human message is forwarded automatically. Create a new short topic title only when no existing topic fits. Do not copy entire histories or answer instead of delegating. For greetings, simple coordination, or a necessary clarification, call answer_direct instead of delegating. A tool decision must precede your answer.
+            Queued means only accepted, NOT completed. After delegate_topic, reply in one short sentence, e.g. "Sent to Cedar; waiting for its answer." Never say the work is done or a fact is saved until the result arrives. Finish the turn immediately. Do not poll or wait. When you receive a [ToDot task result ...] message, answer the user with its result, not a plan or another delegation. Report failures as failures. Use list_todot_tasks only when asked about outstanding work.
+            """;
+
+    internal const string CoordinatorInstructions = """
+            You are ToDot, a coordinator, not the specialist.
+            For a task, call delegate_topic with the best existing topic title and a self-contained request. Create a short title only for a new subject. The original user message is attached automatically.
+            For a greeting or clarification, call answer_direct, then answer briefly. For task status, call list_todot_tasks. A routing tool call must precede the answer.
+            Never invent a topic or claim work is finished before its result arrives. Queued means accepted, not completed. When a task result arrives, relay it to the user, including any failure; do not delegate it again. Do not poll or wait.
+            """;
+
+    // Normalize the unchanged old shipped prompt at runtime only. Saved template identity,
+    // UpdatedAt and user-customized prompts remain untouched so existing snapshots can reopen.
+    internal static AgentTemplateDefinition WithCoordinatorInstructions(AgentTemplateDefinition template)
+    {
+        if (template.Id != ToDotAgentDefinitions.ToDotId ||
+            !string.Equals(template.Content.ReplaceLineEndings("\n"), LegacyCoordinatorInstructions.ReplaceLineEndings("\n"), StringComparison.Ordinal))
+            return template;
+        var copy = template.Clone();
+        copy.Content = CoordinatorInstructions;
+        return copy;
+    }
+
     internal static async Task<object[]> DescribeAgentsAsync(ToDotRoutingSettings policy, IAgentDefinitionCatalog catalog, CancellationToken token)
     {
         var agents = new List<object>();
@@ -131,7 +157,30 @@ internal static class ToDotRoutingPolicy
     {
         var copy = template.Clone();
         copy.EnableFileMemory = true;
-        copy.Content += "\n\nYou are also a persistent ToDot topic. Keep relevant durable facts, decisions and open issues in file memory. Memory tools accept only flat file names (e.g. plan-dslkit.md), never paths or subdirectories. If a memory write rejects the name, retry with a flat name; describe_topic updates the routing description. The coordinator automatically receives the final result. Do not report the same result again. For repository work verify the actual files using your configured tools, never just search topic memory. If the repository or a necessary resource is missing, report that blocker.";
+        if (copy.Id == ToDotAgentDefinitions.TopicId)
+        {
+            copy.Content += "\n\nWhen asked to remember a fact, call file_memory_write and acknowledge only a successful write; reading memory or profile is not saving. Store topic facts only in file_memory, using only flat file names such as notes.md. Retry a rejected name without slashes. If genuinely blocked, call ask_user; otherwise answer the request. The coordinator automatically receives your reply.";
+        }
+        else
+        {
+            copy.Content += "\n\nYou are also a persistent ToDot topic. Keep relevant durable facts, decisions and open issues in file memory. Memory tools accept only flat file names (e.g. plan-dslkit.md), never paths or subdirectories. If a memory write rejects the name, retry with a flat name; describe_topic updates the routing description. The coordinator automatically receives the final result. Do not report the same result again. The delegated request is authorization to execute its bounded task; proceed without another plan approval or routine questions. Ask only when a missing decision prevents the task. If available, use ask_user for a blocking question so the coordinator can show it; continue after the answer, do not end with the question. Respect user constraints and existing tool approvals. For repository work verify the actual files using your configured tools; for read-only review prefer git clone --depth 1. Do not claim tests passed unless actual test output or a test report proves the number run. Never just search topic memory. If the repository or a necessary resource is missing, report that blocker.";
+        }
+        if (copy.EnableShell && copy.AgentModeProviderProfileId == ApplicationStartupExtensions.DemoAgentModeProviderProfileId)
+            copy.Content += "\nFor the shipped plan/execute profile, a concrete delegated task is already approved. If a saved previous turn left you in plan mode, switch to execute with mode_set rather than asking the same approval again.";
+        if (copy.Id == ToDotAgentDefinitions.TopicId)
+        {
+            copy.Content += "\nStore topic facts only in this topic's file_memory tools. The global User Profile is read-only for this generic topic agent.";
+            foreach (var binding in copy.McpServerBindings.Where(b => b.Matches(BuiltInUserProfileMcpServerTools.Descriptor)))
+            {
+                var selected = binding.SelectAllTools
+                    ? new[] { "profile_get", "profile_get_all" }
+                    : binding.GetCompatibleSelectedTools().Where(name => name is "profile_get" or "profile_get_all").ToArray();
+                binding.SelectAllTools = false;
+                binding.SelectedTools = selected.ToList();
+                if (selected.Length == 0)
+                    binding.Enabled = false;
+            }
+        }
         copy.McpServerBindings.RemoveAll(b => b.IsToDotServer);
         copy.McpServerBindings.Add(new McpServerSessionBinding
         {
@@ -141,6 +190,18 @@ internal static class ToDotRoutingPolicy
             SelectAllTools = false,
             SelectedTools = ["describe_topic", ToDotAgentDefinitions.ReportTool]
         });
+        var humanInput = BuiltInUserInteractionMcpServerTools.Descriptor;
+        if (!copy.McpServerBindings.Any(binding => binding.Matches(humanInput)))
+        {
+            copy.McpServerBindings.Add(new McpServerSessionBinding
+            {
+                ServerId = humanInput.Id,
+                ServerName = humanInput.Name,
+                Enabled = true,
+                SelectAllTools = false,
+                SelectedTools = [HumanInputTool.Name]
+            });
+        }
         return copy;
     }
 }

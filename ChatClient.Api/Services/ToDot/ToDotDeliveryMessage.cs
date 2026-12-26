@@ -47,6 +47,15 @@ internal static class ToDotDeliveryText
         message.AdditionalProperties[TaskKey] = metadata.TaskId.ToString("D");
     }
 
+    internal static bool IsRequest(ChatMessage message) =>
+        message.Role == ChatRole.User &&
+        (HasRequestTag(message, KindKey, TaskKey) || HasRequestTag(message, LegacyKindKey, LegacyTaskKey));
+
+    private static bool HasRequestTag(ChatMessage message, string kindKey, string taskKey) =>
+        message.AdditionalProperties?.TryGetValue(kindKey, out var kind) == true &&
+        kind?.ToString() == nameof(ToDotDeliveryKind.Request) &&
+        message.AdditionalProperties.TryGetValue(taskKey, out var id) && Guid.TryParse(id?.ToString(), out _);
+
     internal static bool IsResult(ChatMessage message) =>
         message.Role == ChatRole.User &&
         (HasResultTag(message, KindKey, TaskKey) || HasResultTag(message, LegacyKindKey, LegacyTaskKey));
