@@ -180,14 +180,14 @@ public sealed class ToDotLiveTests
             {
                 AgentName = "Coding test agent", Summary = "Clone public repositories and inspect source using the Docker shell.",
                 Content = "You must inspect the real repository using the run_shell tool in the sandbox. Report only verified file contents. Never push changes.",
-                EnableShell = true
+                EnableShell = true, DefaultSandboxProfileId = sandbox.Id
             };
             await services.GetRequiredService<IAgentTemplateService>().CreateAsync(coder);
             await services.GetRequiredService<IUserSettingsService>().SaveSettingsAsync(new UserSettings
             {
                 DefaultModel = new ServerModelSelection(serverId, model),
                 SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = chatRoot },
-                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder.Id], WorkspaceId = workspace.Id, SandboxProfileId = sandbox.Id }
+                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder.Id], WorkspaceId = workspace.Id }
             }, token);
             var resolver = services.GetRequiredService<IAgentSessionDefinitionResolver>();
             var resolved = await resolver.ResolveAsync(new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, ToDotAgentDefinitions.ToDotId.ToString("D")),

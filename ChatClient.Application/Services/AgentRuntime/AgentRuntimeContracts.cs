@@ -375,6 +375,7 @@ public sealed record AgentDefinitionDescriptor
     public IReadOnlyList<AgentInputDefinition> Inputs { get; init; } = [];
 
     public ServerModelSelection ConfiguredModel { get; init; } = new(null, null);
+    public Guid? ConfiguredSandboxProfileId { get; init; }
 
     public AgentModelRequirement ModelRequirement { get; init; }
 

@@ -126,7 +126,7 @@ public sealed class BuiltInChatManagementMcpServerTools
                 ? workspacePath.Trim()
                 : null,
             SandboxProfileId = descriptor.LaunchCapabilities.SupportsSandboxProfile
-                ? requestedSandbox
+                ? requestedSandbox ?? descriptor.ConfiguredSandboxProfileId
                 : null,
             IsToDotTopic = isToDotTopic
         }.Snapshot();

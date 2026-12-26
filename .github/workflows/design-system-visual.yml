@@ -71,6 +71,7 @@ jobs:
           cd scripts/design-system-browser
           npm test
           if [ "$VISUAL_REVISION" = after ]; then
+            npx playwright test todot-settings-ux.spec.cjs --workers=1
             kill "$llm_pid"
             wait "$llm_pid" || true
             if curl --fail --silent http://127.0.0.1:11435/api/tags; then

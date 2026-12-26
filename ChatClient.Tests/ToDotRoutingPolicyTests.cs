@@ -61,7 +61,7 @@ public sealed class ToDotRoutingPolicyTests
             var policy = new ToDotRoutingSettings();
             Assert.Equal("TopicLaunchPolicyRequired", (await Assert.ThrowsAsync<ChatManagementException>(() =>
                 ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token))).Code);
-            policy.SandboxProfileId = sandbox;
+            descriptor = descriptor with { ConfiguredSandboxProfileId = sandbox };
             Assert.Equal("TopicLaunchPolicyRequired", (await Assert.ThrowsAsync<ChatManagementException>(() =>
                 ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token))).Code);
             Assert.Empty(root.EnumerateFileSystemInfos());
@@ -70,6 +70,11 @@ public sealed class ToDotRoutingPolicyTests
             var second = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token);
             Assert.Equal(sandbox.ToString("D"), first.Sandbox);
             Assert.NotEqual(first.Workspace, second.Workspace);
+            var otherSandbox = Guid.NewGuid();
+            var otherAgent = descriptor with { Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()), ConfiguredSandboxProfileId = otherSandbox };
+            var other = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, otherAgent, resolver.Object, token);
+            Assert.Equal(otherSandbox.ToString("D"), other.Sandbox);
+            Assert.NotEqual(first.Workspace, other.Workspace);
             Assert.Equal(root.FullName, Path.GetDirectoryName(first.Workspace));
             Assert.True(Directory.Exists(first.Workspace));
             if (!OperatingSystem.IsWindows())
@@ -104,11 +109,12 @@ public sealed class ToDotRoutingPolicyTests
     [Fact]
     public void TopicOverlayPreservesConfiguredAgentAndEnablesOnlyTopicTools()
     {
-        var source = new AgentTemplateDefinition { AgentName = "Coding", Content = "Inspect files.", EnableShell = true,
+        var source = new AgentTemplateDefinition { AgentName = "Coding", Content = "Inspect files.", EnableShell = true, DefaultSandboxProfileId = Guid.NewGuid(),
             McpServerBindings = [new McpServerSessionBinding { ServerName = "GitHub" }], KnowledgeStoreIds = [Guid.NewGuid()] };
         var topic = ToDotRoutingPolicy.WithTopicTools(source);
         Assert.Equal(source.Id, topic.Id);
         Assert.True(topic.EnableShell);
+        Assert.Equal(source.DefaultSandboxProfileId, topic.DefaultSandboxProfileId);
         Assert.True(topic.EnableFileMemory);
         Assert.False(source.EnableFileMemory);
         Assert.Single(source.McpServerBindings);

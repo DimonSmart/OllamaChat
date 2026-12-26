@@ -732,7 +732,7 @@
         fileAccessWorkspace = string.Empty;
         savedWorkspaceId = null;
         savedWorkspaceName = null;
-        sandboxProfileId = sandboxProfiles.FirstOrDefault(profile =>
+        sandboxProfileId = item?.ConfiguredSandboxProfileId ?? sandboxProfiles.FirstOrDefault(profile =>
             string.Equals(profile.Name, ".NET 10 Small", StringComparison.OrdinalIgnoreCase))?.Id;
         foreach (var input in inputDefinitions)
         {

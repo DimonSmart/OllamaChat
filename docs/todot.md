@@ -18,11 +18,11 @@ Existing saved Dot conversations are recognized by their stable IDs and keep the
 
 The default Topic Agent works with its own notes; it cannot clone or inspect a repository unless it has suitable tools. To give ToDot a coding specialist:
 
-1. In **Agents**, prepare a saved coding template with **Enable shell in sandbox** or the necessary repository MCP tools.
-2. In **Application Settings → ToDot**, add that template to the allowed topic agents. Select a saved base workspace and sandbox profile if the template requires them. Use **Browse…** to register a base directory. For a public `git clone`, select a Docker profile with network `bridge` and a compatible container user; the base directory permissions must allow the sandbox user to write.
+1. In **Agents**, prepare a saved coding template with **Enable shell in sandbox** and its own **Default sandbox profile**, or the necessary repository MCP tools. Manual launch can override the default.
+2. In **Application Settings → ToDot**, add that template to the allowed topic agents. Select a saved base workspace if the template requires one. Use **Browse…** to register a base directory. For a public `git clone`, configure that agent with a Docker profile with network `bridge` and a compatible container user; the base directory permissions must allow the sandbox user to write.
 3. Save settings, then ask ToDot to inspect a repository. It sees the allowed agent names and capabilities and uses `delegate_topic(topic, request, agentId)` for a new specialized topic. The request should carry the exact repository owner/name or URL even when it was identified in an earlier turn.
 
-New topics receive distinct generated subdirectories of the approved workspace. ToDot cannot supply an arbitrary path or sandbox profile. Existing topics retain their template, model, tools and launch resources; if the same subject now needs another template, use a distinct topic title. A specialized topic also receives the standard topic memory and routing tools. Shell and other sensitive operations still require the normal approvals in the topic chat; the parent does not grant them automatically.
+New topics receive distinct generated subdirectories of the approved workspace. ToDot cannot supply an arbitrary path or sandbox profile. Different templates can use different default profiles. A shell-enabled agent without a configured default profile cannot be delegated to until it is configured. Existing topics retain their template, model, tools and launch resources; if the same subject now needs another template, use a distinct topic title. A specialized topic also receives the standard topic memory and routing tools. Shell and other sensitive operations still require the normal approvals in the topic chat; the parent does not grant them automatically.
 
 ## Local-model experiment
 

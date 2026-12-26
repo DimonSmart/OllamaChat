@@ -10,11 +10,13 @@ public sealed class AgentRuntimeContractTests
     public async Task Catalog_ReturnsSavedAgentsAndWorkflowsWithKindedReferences()
     {
         var sharedId = Guid.NewGuid();
+        var sandboxId = Guid.NewGuid();
         var agent = new AgentTemplateDefinition
         {
             Id = sharedId,
             AgentName = "Writer",
-            Summary = "Writes drafts"
+            Summary = "Writes drafts",
+            DefaultSandboxProfileId = sandboxId
         };
         var workflow = new SavedWorkflowDefinition
         {
@@ -36,7 +38,8 @@ public sealed class AgentRuntimeContractTests
             item.Reference == new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, sharedId.ToString("D")) &&
             item.RuntimeKind == AgentRuntimeKind.LlmAgent &&
             item.Name == "Writer" &&
-            item.Description == "Writes drafts");
+            item.Description == "Writes drafts" &&
+            item.ConfiguredSandboxProfileId == sandboxId);
         Assert.Contains(items, item =>
             item.Reference == new AgentDefinitionReference(AgentDefinitionKind.SavedWorkflow, sharedId.ToString("D")) &&
             item.RuntimeKind == AgentRuntimeKind.WorkflowAgent &&

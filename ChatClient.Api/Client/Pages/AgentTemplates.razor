@@ -20,6 +20,7 @@
 @inject IAgentSkillsProfileService AgentSkillsProfileService
 @inject ICompactionProfileService CompactionProfileService
 @inject IRagProviderProfileService RagProviderProfileService
+@inject ISandboxProfileService SandboxProfileService
 
 <AppPage Title="Agent Templates">
     <AppCrudToolbar AddText="Add Agent Template" OnAdd="AddNewAgent" AddDisabled="restoringBuiltInAgents" SearchText="@searchString" SearchTextChanged="OnSearch" SearchPlaceholder="Search agent templates...">
@@ -150,6 +151,13 @@
                 <MudExpansionPanel Text="Tools" KeepContentAlive="true">
                     <MudStack Spacing="2">
                         <MudCheckBox T="bool" @bind-Value="editingAgent.EnableShell" Label="Enable shell in sandbox" />
+                        <MudSelect T="Guid?" @bind-Value="editingAgent.DefaultSandboxProfileId" Label="Default sandbox profile" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" ToStringFunc="SandboxProfileLabel" HelperText="Used when this agent needs a sandbox. Manual launch can override it; ToDot requires the configured default.">
+                            <MudSelectItem T="Guid?" Value="@((Guid?)null)">None</MudSelectItem>
+                            @foreach (var profile in sandboxProfiles)
+                            { <MudSelectItem T="Guid?" Value="@((Guid?)profile.Id)">@profile.Name</MudSelectItem> }
+                        </MudSelect>
+                        @if (editingAgent.DefaultSandboxProfileId is Guid sandboxId && sandboxProfiles.All(profile => profile.Id != sandboxId))
+                        { <MudAlert Severity="Severity.Warning" Dense="true">The selected sandbox profile is unavailable. Choose a valid profile for ToDot delegation.</MudAlert> }
                         <McpServerBindingsPicker Bindings="@editingAgent.McpServerBindings" BindingsChanged="OnMcpBindingsChanged" />
                     </MudStack>
                 </MudExpansionPanel>
@@ -202,6 +210,8 @@
     private List<AgentSkillsProfile> skillsProfiles = new();
     private List<CompactionProfile> compactionProfiles = new();
     private List<RagProviderProfile> ragProviderProfiles = new();
+    private List<SandboxProfile> sandboxProfiles = new();
+    private string SandboxProfileLabel(Guid? id) => id is null ? "None" : sandboxProfiles.FirstOrDefault(profile => profile.Id == id)?.Name ?? "Unavailable profile";
     private DialogOptions dialogOptions = new()
     {
         CloseOnEscapeKey = true,
@@ -220,6 +230,7 @@
     protected override async Task OnInitializedAsync()
     {
         await LoadAgents();
+        sandboxProfiles = (await SandboxProfileService.GetAllAsync()).OrderBy(profile => profile.Name, StringComparer.OrdinalIgnoreCase).ToList();
         servers = (await LlmServerConfigService.GetAllAsync()).ToList();
         mcpServers = (await McpServerConfigService.GetAllAsync()).ToList();
         todoProviderProfiles = (await TodoProviderProfileService.GetAllAsync())

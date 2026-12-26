@@ -21,7 +21,7 @@ internal static class ToDotRoutingPolicy
                 mcpServers = descriptor.DefaultMcpServerBindings.Where(b => b.Enabled).Take(8).Select(b => new
                 { name = b.ServerName, tools = b.SelectAllTools ? ["all"] : b.SelectedTools.Take(16).ToArray() }),
                 configured = (!capabilities.SupportsWorkspace || policy.WorkspaceId is not null) &&
-                    (!capabilities.SupportsSandboxProfile || policy.SandboxProfileId is not null) });
+                    (!capabilities.SupportsSandboxProfile || descriptor.ConfiguredSandboxProfileId is Guid sandboxId && sandboxId != Guid.Empty) });
         }
         return agents.ToArray();
     }
@@ -55,11 +55,11 @@ internal static class ToDotRoutingPolicy
         if (!descriptor.IsDefinitionValid)
             throw new ChatManagementException("TopicAgentUnavailable", "The selected saved agent has an invalid configuration.");
         var capabilities = descriptor.LaunchCapabilities;
-        Guid? sandbox = capabilities.SupportsSandboxProfile ? policy.SandboxProfileId : null;
+        Guid? sandbox = capabilities.SupportsSandboxProfile ? descriptor.ConfiguredSandboxProfileId : null;
         if (capabilities.SupportsSandboxProfile && (sandbox is null || sandbox == Guid.Empty))
-            throw new ChatManagementException("TopicLaunchPolicyRequired", "Select a sandbox profile in Application Settings → ToDot before delegating to this agent.");
+            throw new ChatManagementException("TopicLaunchPolicyRequired", "Set Default sandbox profile on this saved agent in Agents → Edit template → Tools before delegating.");
         if (reuse && existingSandbox != sandbox)
-            throw new ChatManagementException("TopicLaunchPolicyChanged", "This topic has a different sandbox profile. Restore its launch policy or choose a new topic.");
+            throw new ChatManagementException("TopicLaunchPolicyChanged", "This topic has a different sandbox profile. Restore the agent template's default or choose a new topic.");
         if (!capabilities.SupportsWorkspace)
         {
             if (reuse && existingWorkspace is not null)

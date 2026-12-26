@@ -10,7 +10,6 @@
 @inject IUserSettingsService UserSettingsService
 @inject IAgentTemplateService AgentService
 @inject IWorkspaceService WorkspaceService
-@inject ISandboxProfileService SandboxProfiles
 @inject IDialogService DialogService
 @inject IVoiceInputService VoiceInputService
 @inject ISnackbar Snackbar
@@ -72,26 +71,23 @@
                             }
                         </MudChipSet>
                     }
-                    <MudGrid Spacing="2">
-                        <MudItem xs="12" sm="6">
-                            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
-                                <MudSelect T="Guid?" @bind-Value="_settings.ToDotRouting.WorkspaceId" Label="Topic workspace base" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                    <MudSelectItem T="Guid?" Value="@((Guid?)null)">None</MudSelectItem>
-                                    @foreach (var workspace in _topicWorkspaces)
-                                    { <MudSelectItem T="Guid?" Value="@((Guid?)workspace.Id)">@workspace.Name</MudSelectItem> }
-                                </MudSelect>
-                                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="ChooseTopicWorkspaceAsync">Browse...</MudButton>
-                            </MudStack>
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudSelect T="Guid?" @bind-Value="_settings.ToDotRouting.SandboxProfileId" Label="Topic sandbox profile" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                <MudSelectItem T="Guid?" Value="@((Guid?)null)">None</MudSelectItem>
-                                @foreach (var profile in _topicSandboxes)
-                                { <MudSelectItem T="Guid?" Value="@((Guid?)profile.Id)">@profile.Name</MudSelectItem> }
-                            </MudSelect>
-                        </MudItem>
-                    </MudGrid>
-                    <MudText Typo="Typo.caption">Select an existing saved workspace and sandbox profile for agents requiring files or shell. Each new topic receives its own generated subdirectory. A Git clone requires a sandbox profile with network access. Already created topics keep their own template and launch resources.</MudText>
+                    <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                        <MudSelect T="Guid?" @bind-Value="_settings.ToDotRouting.WorkspaceId" Label="Topic workspace base" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" ToStringFunc="TopicWorkspaceLabel">
+                            <MudSelectItem T="Guid?" Value="@((Guid?)null)">None</MudSelectItem>
+                            @foreach (var workspace in _topicWorkspaces)
+                            { <MudSelectItem T="Guid?" Value="@((Guid?)workspace.Id)">@workspace.Name</MudSelectItem> }
+                        </MudSelect>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="ChooseTopicWorkspaceAsync">Browse...</MudButton>
+                    </MudStack>
+                    @if (SelectedTopicAgents().Any() && _settings.ToDotRouting.WorkspaceId is null)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true">Workspace-dependent topic agents are unavailable until a base workspace is selected.</MudAlert>
+                    }
+                    @if (SelectedTopicAgents().Any(agent => agent.EnableShell && agent.DefaultSandboxProfileId is null))
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true">Set Default sandbox profile in Agents for each shell-enabled topic agent before delegation.</MudAlert>
+                    }
+                    <MudText Typo="Typo.caption">Each new workspace topic receives its own generated subdirectory. Shell agents use their own configured Default sandbox profile in Agents; a Git clone requires network access. Already created topics retain their template and launch resources.</MudText>
                 </AppSection>
 
                 <AppSection Title="Voice Input">
@@ -175,7 +171,6 @@
     private UserSettings _settings = new();
     private IReadOnlyCollection<AgentTemplateDefinition> _topicAgents = [];
     private IReadOnlyList<WorkspaceDefinition> _topicWorkspaces = [];
-    private IReadOnlyCollection<SandboxProfile> _topicSandboxes = [];
 
     private IEnumerable<AgentTemplateDefinition> AvailableTopicAgents() => _topicAgents
         .Where(agent => agent.Id != ToDotAgentDefinitions.ToDotId && agent.Id != ToDotAgentDefinitions.TopicId &&
@@ -184,8 +179,12 @@
         .Where(agent => _settings.ToDotRouting.AgentTemplateIds.Contains(agent.Id));
     private async Task ChooseTopicWorkspaceAsync()
     {
-        var initialPath = _topicWorkspaces.FirstOrDefault(workspace => workspace.Id == _settings.ToDotRouting.WorkspaceId)?.Path
-            ?? _settings.WorkspacesRoot;
+        var initialPath = new[]
+        {
+            _topicWorkspaces.FirstOrDefault(workspace => workspace.Id == _settings.ToDotRouting.WorkspaceId)?.Path,
+            _settings.WorkspacesRoot, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+        }.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+            ?? Path.GetPathRoot(Environment.CurrentDirectory) ?? Environment.CurrentDirectory;
         var parameters = new DialogParameters<WorkspaceDirectoryPickerDialog> { { dialog => dialog.InitialPath, initialPath } };
         var dialog = await DialogService.ShowAsync<WorkspaceDirectoryPickerDialog>("Select topic workspace base", parameters,
             new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true });
@@ -199,6 +198,8 @@
         }
         _settings.ToDotRouting.WorkspaceId = id;
     }
+
+    private string TopicWorkspaceLabel(Guid? id) => id is null ? "None" : _topicWorkspaces.FirstOrDefault(workspace => workspace.Id == id)?.Name ?? "Unavailable workspace";
 
     private void RemoveTopicAgent(Guid id) => _settings.ToDotRouting.AgentTemplateIds.Remove(id);
     private void AllowTopicAgent(AgentTemplateDefinition agent)
@@ -270,7 +271,6 @@
             _settings = await UserSettingsService.GetSettingsAsync();
             _topicAgents = await AgentService.GetAllAsync();
             _topicWorkspaces = await WorkspaceService.GetAllAsync();
-            _topicSandboxes = await SandboxProfiles.GetAllAsync();
             _settings.VoiceInput = await VoiceInputService.GetSettingsAsync();
             _voiceInputStorage = await VoiceInputService.GetStorageInfoAsync();
             _defaultModel = _settings.DefaultModel;
