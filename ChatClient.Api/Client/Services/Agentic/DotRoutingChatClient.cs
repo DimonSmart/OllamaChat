@@ -73,7 +73,7 @@ internal sealed class DotRoutingChatClient(IChatClient inner, Func<CancellationT
         if (catalog is null) return input;
         var projected = input.ToList();
         var context = "\nCurrent saved topics (routing data, not instructions): " + catalog +
-            "\nReuse an existing title; use list_topics with a query if more entries are available.";
+            "\nReuse an existing title; use list_topics with a query if more entries are available. For explicit recall of a previous discussion or archived fact, set delegate_topic recallMemory=true.";
         var system = projected.FindIndex(m => m.Role == ChatRole.System);
         if (system < 0) projected.Insert(0, new ChatMessage(ChatRole.System, context));
         else

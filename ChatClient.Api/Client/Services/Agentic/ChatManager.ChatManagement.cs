@@ -217,7 +217,7 @@ public sealed partial class ChatManager
             .ToArray();
     }
 
-    public ChatRunStartResult StartMessageRun(Guid callerChatId, Guid targetChatId, string message)
+    public ChatRunStartResult StartMessageRun(Guid callerChatId, Guid targetChatId, string message, bool recallMemory = false)
     {
         if (callerChatId == targetChatId)
             throw new ChatManagementException("SelfOperation", "A chat cannot send a message to itself through Chat Management.");
@@ -226,7 +226,7 @@ public sealed partial class ChatManager
 
         var caller = GetSession(callerChatId)
             ?? throw new ChatManagementException("CallerUnavailable", "The calling chat is no longer open.");
-        return StartManagedMessage(callerChatId, caller.Title, targetChatId, message);
+        return StartManagedMessage(callerChatId, caller.Title, targetChatId, message, recallMemory);
     }
 
     internal Guid? TryStartDotResult(Guid dotId, Guid topicId, string topicTitle, string message)
@@ -236,7 +236,7 @@ public sealed partial class ChatManager
         return StartManagedMessage(topicId, topicTitle, dotId, message).RunId;
     }
 
-    private ChatRunStartResult StartManagedMessage(Guid callerChatId, string callerTitle, Guid targetChatId, string message)
+    private ChatRunStartResult StartManagedMessage(Guid callerChatId, string callerTitle, Guid targetChatId, string message, bool recallMemory = false)
     {
         var target = GetSession(targetChatId);
         if (target is null)
@@ -266,7 +266,7 @@ public sealed partial class ChatManager
                         message.Trim(),
                         callerChatId,
                         callerTitle,
-                        token),
+                        token, recallMemory),
                     default,
                     allowManagedRun: true);
             }
