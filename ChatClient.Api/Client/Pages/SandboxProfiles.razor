@@ -26,6 +26,7 @@
                 <PropertyColumn Property="x => x.Image" Title="Image" />
                 <PropertyColumn Property="x => x.Limits" Title="Limits" />
                 <PropertyColumn Property="x => x.Network" Title="Network" />
+                <PropertyColumn Property="x => x.Profile.AutoApproveShellCommands" Title="Auto-approve shell" />
                 <TemplateColumn Title="Actions">
                     <CellTemplate>
                         <div class="app-table-actions"><MudTooltip Text="Edit profile"><MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit profile" OnClick="@(() => Edit(context.Item.Profile))" /></MudTooltip><MudTooltip Text="Delete profile"><MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" aria-label="Delete profile" OnClick="@(() => ConfirmDelete(context.Item.Profile))" /></MudTooltip></div>
@@ -48,6 +49,13 @@
                 <MudSelectItem T="string" Value="@provider.Type">@provider.DisplayName</MudSelectItem>
             }
         </MudSelect></MudItem>
+        @if (providerDescriptors.Any(provider => provider.Type == model.ProviderType && provider.SupportsAutoApproveShellCommands))
+        {
+            <MudItem xs="12">
+                <MudCheckBox T="bool" @bind-Value="model.AutoApproveShellCommands" Label="Automatically approve sandbox shell commands" />
+                <MudText Typo="Typo.caption">Trust this sandbox profile to run shell commands without asking. Agents can change files in their mounted workspace and use the configured network. Applies to newly launched interactive sessions only; host File Access and other tools keep their own approvals.</MudText>
+            </MudItem>
+        }
         <MudItem xs="12"><MudTextField @bind-Value="model.Configuration" Label="YAML configuration" Lines="12" Margin="Margin.Dense" Immediate="true" HelperText="Provider-specific sandbox configuration in YAML." /></MudItem>
         </MudGrid>
 </AppEditDialog>
@@ -120,6 +128,7 @@
             Name = value.Name,
             ProviderType = value.ProviderType,
             Configuration = value.Configuration,
+            AutoApproveShellCommands = value.AutoApproveShellCommands,
             CreatedAt = value.CreatedAt,
             UpdatedAt = value.UpdatedAt
         };
@@ -130,6 +139,7 @@
     private Task OnProviderChanged(string providerType)
     {
         model.ProviderType = providerType;
+        model.AutoApproveShellCommands = false;
         if (string.IsNullOrWhiteSpace(model.Configuration))
         {
             model.Configuration = providerDescriptors.FirstOrDefault(provider => provider.Type == providerType)?.DefaultConfiguration ?? string.Empty;

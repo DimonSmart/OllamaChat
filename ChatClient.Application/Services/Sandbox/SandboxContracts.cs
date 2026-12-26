@@ -16,6 +16,8 @@ public interface ISandboxProvider
 
     string DefaultConfiguration { get; }
 
+    bool SupportsAutoApproveShellCommands => false;
+
     ISandboxDefinition ParseDefinition(string configuration);
 
     SandboxDefinitionValidation ValidateDefinition(ISandboxDefinition definition);
@@ -65,7 +67,8 @@ public interface ISandbox : IAsyncDisposable
 public sealed record SandboxProviderDescriptor(
     string Type,
     string DisplayName,
-    string DefaultConfiguration);
+    string DefaultConfiguration,
+    bool SupportsAutoApproveShellCommands = false);
 
 public sealed record SandboxDefinitionValidation(
     bool IsValid,
@@ -136,6 +139,8 @@ public sealed class SandboxSessionHandle : IAsyncDisposable
 
     public required ISandbox Instance { get; init; }
 
+    public bool AutoApproveShellCommands { get; init; }
+
     public ValueTask DisposeAsync() => _disposeAsync();
 }
 
@@ -157,6 +162,8 @@ public sealed record AgentSessionRuntimeResources
     public string? WorkspacePath { get; init; }
 
     public ISandbox? Sandbox { get; init; }
+
+    public bool AutoApproveSandboxShellCommands { get; init; }
 
     public ISessionToolApprovalCoordinator? ToolApprovalCoordinator { get; init; }
 

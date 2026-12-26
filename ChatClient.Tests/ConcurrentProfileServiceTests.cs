@@ -79,6 +79,34 @@ public sealed class ConcurrentProfileServiceTests
         finally { root.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task DockerProfileShellApprovalIsExplicitAndPersisted()
+    {
+        var root = Directory.CreateTempSubdirectory("shell-approval-");
+        try
+        {
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["SandboxProfiles:FilePath"] = Path.Combine(root.FullName, "profiles.json") }).Build();
+            var docker = new DockerSandboxProvider(NullLogger<DockerSandboxProvider>.Instance);
+            var registry = new SandboxProviderRegistry([docker]);
+            Assert.True(Assert.Single(registry.GetProviders()).SupportsAutoApproveShellCommands);
+            SandboxProfileService Service() => new(new SandboxProfileRepository(configuration, NullLogger<SandboxProfileRepository>.Instance), registry);
+
+            var profile = new SandboxProfile
+            {
+                Name = "Trusted coding",
+                ProviderType = docker.Type,
+                Configuration = docker.DefaultConfiguration
+            };
+            await Service().CreateAsync(profile);
+            Assert.False(profile.AutoApproveShellCommands);
+            profile.AutoApproveShellCommands = true;
+            await Service().UpdateAsync(profile);
+            Assert.True((await Service().GetByIdAsync(profile.Id))!.AutoApproveShellCommands);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     private static async Task Verify<T>(Func<IProfileService<T>> newService, Func<T> newProfile)
         where T : class, IProfile
     {

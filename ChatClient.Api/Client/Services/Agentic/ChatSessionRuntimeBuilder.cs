@@ -60,6 +60,7 @@ internal sealed class ChatSessionRuntimeBuilder(
             IsToDotTopic = isToDotTopic,
             WorkspacePath = sandboxSession?.WorkspacePath ?? workspacePath,
             Sandbox = sandboxSession?.Instance,
+            AutoApproveSandboxShellCommands = sandboxSession?.AutoApproveShellCommands == true,
             ToolApprovalCoordinator = approvalCoordinator,
             ToolApprovalPolicy = approvalPolicy
         };

@@ -1,4 +1,5 @@
 using ChatClient.Api.Services.Sandbox;
+using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
@@ -46,6 +47,39 @@ public sealed class SessionSandboxShellExecutorTests
 
         Assert.Contains("denied", result, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(sandbox.Commands);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TrustedProfile_ApprovesOnlyNativeInteractiveShell(bool background)
+    {
+        var sandbox = new RecordingSandbox();
+        var coordinator = new RecordingApprovalCoordinator(ToolApprovalDecision.Deny);
+        var policy = new SessionToolApprovalPolicy();
+        var resources = new AgentSessionRuntimeResources
+        {
+            Sandbox = sandbox,
+            WorkspacePath = sandbox.WorkspacePath,
+            AutoApproveSandboxShellCommands = true,
+            ToolApprovalCoordinator = coordinator,
+            ToolApprovalPolicy = policy
+        };
+
+        var shell = HarnessRuntimeAgentBuilder.CreateSandboxShellFunction(new(sandbox), resources, "worker", background);
+        Assert.IsNotType<ApprovalRequiredAIFunction>(shell);
+        await InvokeAsync(shell, "git status");
+        await InvokeAsync(shell, "dotnet test");
+        Assert.Equal(["git status", "dotnet test"], sandbox.Commands);
+        Assert.Empty(coordinator.Requests);
+        Assert.False(policy.IsApproved("file_access_write", "worker"));
+        Assert.False(policy.IsApproved("create_pull_request", "worker"));
+        Assert.False(policy.IsApproved(SandboxToolNames.RunShell, "unrelated-runtime"));
+
+        var headless = HarnessRuntimeAgentBuilder.CreateSandboxShellFunction(new(sandbox), resources with { IsHeadlessExecution = true }, "worker", false);
+        Assert.IsType<ApprovalRequiredAIFunction>(headless);
+        var ordinary = HarnessRuntimeAgentBuilder.CreateSandboxShellFunction(new(sandbox), resources with { AutoApproveSandboxShellCommands = false }, "worker", false);
+        Assert.IsType<ApprovalRequiredAIFunction>(ordinary);
     }
 
     private static async Task<string> InvokeAsync(AIFunction function, string command)

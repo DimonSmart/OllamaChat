@@ -130,6 +130,7 @@ public sealed class ToDotRoutingPolicyTests
         Assert.Single(source.McpServerBindings);
         Assert.Equal(source.KnowledgeStoreIds, topic.KnowledgeStoreIds);
         Assert.Contains("Inspect files.", topic.Content);
+        Assert.Contains("only flat file names", topic.Content);
         var route = Assert.Single(topic.McpServerBindings, b => b.IsToDotServer);
         Assert.False(route.SelectAllTools);
         Assert.Equal(new[] { "describe_topic", ToDotAgentDefinitions.ReportTool }, route.SelectedTools);
