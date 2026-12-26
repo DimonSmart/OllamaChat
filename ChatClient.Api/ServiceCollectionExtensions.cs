@@ -80,7 +80,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<McpServerSessionContext>();
         services.AddSingleton<BuiltInMcpConnectionFactory>();
         services.AddSingleton<ChatManager>();
-        services.AddSingleton<ChatClient.Api.Services.Dot.DotTaskDispatcher>();
+        services.AddSingleton<ChatClient.Api.Services.ToDot.ToDotTaskDispatcher>();
         services.AddSingleton<IMcpServerConfigService, McpServerConfigService>();
         // A CLI invocation needs the same on-demand key ring and application discriminator,
         // but must not start Data Protection's optional hosted key-ring warmup.
@@ -323,7 +323,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMcpServerInternalEditorRegistry, McpServerInternalEditorRegistry>();
 
         services.AddHostedService(sp => sp.GetRequiredService<ChatManager>());
-        services.AddHostedService(sp => sp.GetRequiredService<ChatClient.Api.Services.Dot.DotTaskDispatcher>());
+        services.AddHostedService(sp => sp.GetRequiredService<ChatClient.Api.Services.ToDot.ToDotTaskDispatcher>());
         services.AddHostedService<ChatClient.Api.Services.Dreaming.DreamingWorker>();
         services.AddSingleton<ChatSelection>();
 

@@ -1,4 +1,4 @@
-// Replays the actual synthetic checkpoints from DotDreamingLiveTests into an
+// Replays the actual synthetic checkpoints from ToDotDreamingLiveTests into an
 // isolated running app. No fake memory document or image-rendered graph.
 const { chromium, expect } = require('@playwright/test');
 const fs = require('node:fs');
@@ -76,12 +76,12 @@ fs.mkdirSync(evidence, { recursive: true });
         await page.getByRole('button', { name: 'Focus FigVam' }).click();
         await expect(page.locator('.memory-timeline .memory-timeline-row')).toHaveCount(12);
         await toggleTheme();
-        const routed = page.locator('.memory-timeline .dot-routing-details').first();
+        const routed = page.locator('.memory-timeline .todot-routing-details').first();
         await expect(routed).toBeVisible();
         await expect(routed.locator('pre')).not.toBeVisible();
-        await expect(page.locator('.memory-excerpt').first()).not.toContainText('[Dot task');
+        await expect(page.locator('.memory-excerpt').first()).not.toContainText(/\[(?:ToDot|Dot) task/);
         await routed.locator('summary').click();
-        await expect(routed.locator('pre')).toContainText('[Dot task');
+        await expect(routed.locator('pre')).toContainText(/\[(?:ToDot|Dot) task/);
         await expect(routed.locator('pre')).toBeVisible();
         await routed.locator('summary').click();
         await shot('03-original-timeline-before-sleep', true);
@@ -142,11 +142,11 @@ fs.mkdirSync(evidence, { recursive: true });
         await expect(page.locator('#chat-message-' + source)).toBeVisible({ timeout: 60000 });
         if (model) await expect(page.locator('.chat-message--source')).toBeVisible({ timeout: 60000 });
         const sourceMessage = page.locator('#chat-message-' + source);
-        const details = sourceMessage.locator('.dot-routing-details');
+        const details = sourceMessage.locator('.todot-routing-details');
         await expect(details.locator('pre')).not.toBeVisible();
-        await expect(sourceMessage.locator('.app-markdown')).not.toContainText('[Dot task');
+        await expect(sourceMessage.locator('.app-markdown')).not.toContainText(/\[(?:ToDot|Dot) task/);
         await details.locator('summary').click();
-        await expect(details.locator('pre')).toContainText('[Dot task');
+        await expect(details.locator('pre')).toContainText(/\[(?:ToDot|Dot) task/);
         await expect(details.locator('pre')).toBeVisible();
         await shot('08-routing-details-expanded');
         await details.locator('summary').click();

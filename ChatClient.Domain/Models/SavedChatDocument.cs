@@ -13,6 +13,10 @@ public sealed class SavedChatDocument
     [JsonPropertyName("isTitleManual")] public bool IsTitleManual { get; set; }
     [JsonPropertyName("createdAtUtc")] public DateTime CreatedAtUtc { get; set; }
     [JsonPropertyName("updatedAtUtc")] public DateTime UpdatedAtUtc { get; set; }
+    [JsonPropertyName("lastActivityAtUtc"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? LastActivityAtUtc { get; set; }
+    // Older saved chats used UpdatedAtUtc for both activity and metadata edits.
+    [JsonIgnore] public DateTime ActivityAtUtc => LastActivityAtUtc ?? UpdatedAtUtc;
     [JsonPropertyName("launch")] public SavedChatLaunchSnapshot Launch { get; set; } = new();
     [JsonPropertyName("messages")] public List<AppChatMessage> Messages { get; set; } = [];
     [JsonPropertyName("nativeSession")] public SavedChatNativeSession? NativeSession { get; set; }
@@ -45,4 +49,8 @@ public sealed class SavedChatNativeSession
     [JsonPropertyName("snapshot")] public string SnapshotJson { get; set; } = string.Empty;
 }
 
-public sealed record SavedChatSummary(Guid Id, string Title, string AgentName, DateTime UpdatedAtUtc, DateTime CreatedAtUtc, SavedChatRuntimeReference? RuntimeReference, Guid? ParentChatId = null, string? TopicDescription = null);
+public sealed record SavedChatSummary(Guid Id, string Title, string AgentName, DateTime UpdatedAtUtc, DateTime CreatedAtUtc,
+    SavedChatRuntimeReference? RuntimeReference, Guid? ParentChatId = null, string? TopicDescription = null, DateTime? LastActivityAtUtc = null)
+{
+    public DateTime ActivityAtUtc => LastActivityAtUtc ?? UpdatedAtUtc;
+}

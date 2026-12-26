@@ -170,7 +170,7 @@
                     <div class="app-markdown chat-markdown-content">
                         @((MarkupString)message.DisplayHtmlContent)
                     </div>
-                    <DotRoutingDetails RawText="@message.DotRoutingRawText" />
+                    <ToDotRoutingDetails RawText="@message.ToDotRoutingRawText" />
                 </MudXChatBubble>
 
                 @if (message.ThinkSegments.Any())

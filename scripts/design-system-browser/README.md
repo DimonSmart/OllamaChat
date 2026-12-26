@@ -45,8 +45,8 @@ Seed an isolated storage root with `python registry-fixture.py seed <root>` and 
 
 ## Memory browser evidence
 
-Use an isolated generated `DotDreamingLiveTests` checkpoint exported with
-`OLLAMACHAT_DOT_TEST_RECALL_FIXTURE_OUT`. Start the actual backend with a separate
+Use an isolated generated `ToDotDreamingLiveTests` checkpoint exported with
+`OLLAMACHAT_TODOT_TEST_RECALL_FIXTURE_OUT`. Start the actual backend with a separate
 empty `Chats` directory and the fixture's test `UserData` (adjust
 `savedChats.storageRoot` and the loopback model port to that isolated root).
 The following script replays the **real** pre-sleep transcript and the actual

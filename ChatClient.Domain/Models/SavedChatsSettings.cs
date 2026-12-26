@@ -4,11 +4,21 @@ namespace ChatClient.Domain.Models;
 
 public sealed class SavedChatsSettings
 {
+    public const int DefaultDreamingIdleMinutes = 15;
+    public const int MinimumDreamingIdleMinutes = 1;
+    public const int MaximumDreamingIdleMinutes = 1440;
+
+    public static bool IsValidDreamingIdleMinutes(int minutes) =>
+        minutes is >= MinimumDreamingIdleMinutes and <= MaximumDreamingIdleMinutes;
+
     [JsonPropertyName("autoSaveEnabled")]
     public bool AutoSaveEnabled { get; set; } = true;
 
     [JsonPropertyName("dreamingEnabled")]
     public bool DreamingEnabled { get; set; }
+
+    [JsonPropertyName("dreamingIdleMinutes")]
+    public int DreamingIdleMinutes { get; set; } = DefaultDreamingIdleMinutes;
 
     [JsonPropertyName("storageRoot")]
     public string StorageRoot { get; set; } = Path.Combine(

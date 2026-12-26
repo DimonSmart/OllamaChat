@@ -16,7 +16,7 @@ public sealed class MemoryBrowserProjectionTests
         var orphan = Guid.NewGuid();
         SavedChatSummary Item(Guid id, string title, Guid? parent = null) =>
             new(id, title, "Agent", DateTime.UtcNow, DateTime.UtcNow, null, parent);
-        var chats = new[] { Item(root, "Dot"), Item(child, "FigVam", root), Item(grandson, "OAuth", child), Item(orphan, "Other", Guid.NewGuid()) };
+        var chats = new[] { Item(root, "ToDot"), Item(child, "FigVam", root), Item(grandson, "OAuth", child), Item(orphan, "Other", Guid.NewGuid()) };
         Assert.Equal(new[] { root, orphan }, MemoryBrowserProjection.Roots(chats).Select(c => c.Id));
         Assert.Equal(new[] { root, child, grandson }, MemoryBrowserProjection.Family(chats, root).Select(c => c.Id));
         Assert.Equal(new[] { orphan }, MemoryBrowserProjection.Family(chats, orphan).Select(c => c.Id));

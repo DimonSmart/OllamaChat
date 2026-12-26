@@ -1,4 +1,5 @@
-using ChatClient.Api.Services.Dot;
+using ChatClient.Api.Client.Services.Agentic;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Api.Services.Rag;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
@@ -26,8 +27,11 @@ public sealed class DreamingService(
     IUserSettingsService settings,
     IServiceScopeFactory scopes,
     EmbeddedEmbeddingProviderPool embeddings,
-    ILogger<DreamingService> logger)
+    ILogger<DreamingService> logger,
+    ChatManager? manager = null,
+    TimeProvider? timeProvider = null)
 {
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
     private readonly ConcurrentDictionary<string, byte> running = new();
     public event Action<string, Guid>? Changed;
@@ -61,10 +65,10 @@ public sealed class DreamingService(
         chat.NativeSession is not null && chat.Launch.RuntimeReference?.Kind == "SavedAgent" &&
         chat.ContextMarks.Count == 0 && !chat.Messages.Any(m => m.ContextMarkEvent is not null);
 
-    private async Task<bool> HasPendingDotWorkAsync(string root, Guid id, CancellationToken token) =>
-        (await DotTaskStore.ReadAsync(root, token, includeDelivered: false))
-        .Any(t => (t.DotChatId == id || t.TopicChatId == id) &&
-            t.State is not (DotTaskState.Delivered or DotTaskState.DeliveryFailed));
+    private async Task<bool> HasPendingToDotWorkAsync(string root, Guid id, CancellationToken token) =>
+        (await ToDotTaskStore.ReadAsync(root, token, includeDelivered: false))
+        .Any(t => (t.ToDotChatId == id || t.TopicChatId == id) &&
+            t.State is not (ToDotTaskState.Delivered or ToDotTaskState.DeliveryFailed));
 
     public async Task<IReadOnlyList<DreamingEpisode>> GetEpisodesAsync(string? root, Guid id, CancellationToken token = default)
     {
@@ -109,18 +113,31 @@ public sealed class DreamingService(
         }
     }
 
-    internal async Task<int> ConsolidateAsync(string root, Guid id, CancellationToken token = default)
+    private async Task<bool> IsStillIdleAsync(SavedChatDocument chat, DateTime expectedActivityUtc, CancellationToken token)
     {
-        if (!await IsEnabledAsync(token)) return 0;
+        var config = (await settings.GetSettingsAsync(token)).SavedChats;
+        return chat.ActivityAtUtc == expectedActivityUtc &&
+            DreamingIdlePolicy.TryGetCutoff(config, clock.GetUtcNow().UtcDateTime, out var cutoffUtc) &&
+            chat.ActivityAtUtc <= cutoffUtc && (manager?.IsIdleForDreaming(chat.Id, cutoffUtc) ?? true);
+    }
+
+    // Null means deferred: another scan may try the same version after a new pause.
+    internal async Task<int?> ConsolidateAsync(string root, Guid id, CancellationToken token = default,
+        DateTime? expectedActivityUtc = null)
+    {
+        if (!await IsEnabledAsync(token)) return null;
         var dir = DirectoryPath(root, id);
         var gate = Gate(dir);
-        if (!running.TryAdd(dir, 0)) return 0;
+        if (!running.TryAdd(dir, 0)) return null;
         var held = false;
         try
         {
             var chat = await chats.GetAsync(root, id, token);
-            if (chat is null || !Safe(chat) || chat.Launch.Model is null ||
-                await HasPendingDotWorkAsync(root, id, token)) return 0;
+            if (chat is null || !Safe(chat) || chat.Launch.Model is null) return 0;
+            var activity = expectedActivityUtc ?? chat.ActivityAtUtc;
+            // A catalogue snapshot may be stale by the time the full document has been read.
+            if (!await IsStillIdleAsync(chat, activity, token) || await HasPendingToDotWorkAsync(root, id, token))
+                return null;
             var existing = await LoadAsync(dir, token);
             var positions = DreamingEpisodes.SourcePositions(chat);
             var valid = DreamingEpisodes.Unambiguous(existing.Where(e => DreamingEpisodes.Source(chat, e, positions) is not null &&
@@ -132,8 +149,9 @@ public sealed class DreamingService(
                 {
                     await gate.WaitAsync(token);
                     held = true;
-                    if (await chats.GetAsync(root, id, token) is not null)
-                        await ReindexAsync(dir, valid, token);
+                    var current = await chats.GetAsync(root, id, token);
+                    if (current is null || !await IsStillIdleAsync(current, activity, token)) return null;
+                    await ReindexAsync(dir, valid, token);
                 }
                 return 0;
             }
@@ -141,6 +159,10 @@ public sealed class DreamingService(
             if (scope.ServiceProvider.GetService<IModelCapabilityService>() is { } capabilities &&
                 !await capabilities.SupportsFunctionCallingAsync(chat.Launch.Model, token)) return 0;
             using var model = await scope.ServiceProvider.GetRequiredService<ILlmChatClientFactory>().CreateAsync(chat.Launch.Model, token);
+            var beforeInference = await chats.GetAsync(root, id, token);
+            if (beforeInference is null || !Safe(beforeInference) ||
+                !await IsStillIdleAsync(beforeInference, activity, token) ||
+                await HasPendingToDotWorkAsync(root, id, token)) return null;
             var input = JsonSerializer.Serialize(turns.Select(t => new
             {
                 turn = t.Ordinal,
@@ -153,18 +175,18 @@ public sealed class DreamingService(
                 new ChatMessage(ChatRole.User, input)
             ], new ChatOptions { ModelId = chat.Launch.Model.ModelName, Temperature = 0, MaxOutputTokens = 1300 }, token);
             var proposed = DreamingEpisodes.Validate(turns, response.Text);
-            if (proposed.Length == 0) return 0;
 
             // Slow inference does not hold the archive/read gate.
             await gate.WaitAsync(token);
             held = true;
-            // Re-read after the slow model call. Newer appended turns are fine, but a
-            // deleted, rewound, or altered source range cannot be published.
+            // Re-read after the slow call. A newly started or completed conversation
+            // invalidates the proposed sleep; it must wait for a new idle interval.
             var latest = await chats.GetAsync(root, id, token);
-            if (latest is null || !Safe(latest) || !await IsEnabledAsync(token) ||
-                await HasPendingDotWorkAsync(root, id, token)) return 0;
+            if (latest is null || !Safe(latest) || !await IsStillIdleAsync(latest, activity, token) ||
+                await HasPendingToDotWorkAsync(root, id, token)) return null;
+            if (proposed.Length == 0) return 0;
             var latestPositions = DreamingEpisodes.SourcePositions(latest);
-            if (proposed.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null)) return 0;
+            if (proposed.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null)) return null;
             Directory.CreateDirectory(dir);
             var combined = valid.Concat(proposed).ToArray();
             foreach (var e in proposed)
@@ -173,10 +195,10 @@ public sealed class DreamingService(
             // Never project an episode away until its Markdown and vector index have been saved.
             await ReindexAsync(dir, combined, token);
             latest = await chats.GetAsync(root, id, token);
-            if (latest is null || !Safe(latest) || !await IsEnabledAsync(token) ||
-                await HasPendingDotWorkAsync(root, id, token)) return 0;
+            if (latest is null || !Safe(latest) || !await IsStillIdleAsync(latest, activity, token) ||
+                await HasPendingToDotWorkAsync(root, id, token)) return null;
             latestPositions = DreamingEpisodes.SourcePositions(latest);
-            if (combined.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null)) return 0;
+            if (combined.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null)) return null;
             await AtomicWriteAsync(Manifest(dir), JsonSerializer.Serialize(combined, DreamingEpisodes.Json), token);
             Changed?.Invoke(root, id);
             return proposed.Length;

@@ -30,6 +30,11 @@ public class UserSettingsService(IUserSettingsRepository repository, ILogger<Use
         settings.VoiceInput ??= new VoiceInputSettings();
         settings.SavedChats ??= new SavedChatsSettings();
         settings.SavedChats.TitleGeneration ??= new ChatTitleGenerationSettings();
+        if (!SavedChatsSettings.IsValidDreamingIdleMinutes(settings.SavedChats.DreamingIdleMinutes))
+        {
+            settings.SavedChats.DreamingIdleMinutes = SavedChatsSettings.DefaultDreamingIdleMinutes;
+            updated = true;
+        }
 
         if (updated || !_repository.Exists)
             await SaveSettingsAsync(settings, cancellationToken);
@@ -39,6 +44,9 @@ public class UserSettingsService(IUserSettingsRepository repository, ILogger<Use
 
     public async Task SaveSettingsAsync(UserSettings settings, CancellationToken cancellationToken = default)
     {
+        if (!SavedChatsSettings.IsValidDreamingIdleMinutes(settings.SavedChats.DreamingIdleMinutes))
+            throw new ArgumentOutOfRangeException(nameof(settings.SavedChats.DreamingIdleMinutes),
+                $"Dreaming inactivity must be between {SavedChatsSettings.MinimumDreamingIdleMinutes} and {SavedChatsSettings.MaximumDreamingIdleMinutes} minutes.");
         try
         {
             await _repository.SaveAsync(settings, cancellationToken);

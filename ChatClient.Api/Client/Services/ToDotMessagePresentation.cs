@@ -1,27 +1,30 @@
 using ChatClient.Domain.Models;
-using ChatClient.Api.Services.Dot;
+using ChatClient.Api.Services.ToDot;
 
 namespace ChatClient.Api.Client.Services;
 
-/// <summary>Project a host-generated Dot delivery for display only. Never change the saved or model-facing message.</summary>
-internal sealed record DotMessagePresentation(string VisibleText, string RawText)
+/// <summary>Project a host-generated ToDot delivery for display only. Never change the saved or model-facing message.</summary>
+internal sealed record ToDotMessagePresentation(string VisibleText, string RawText)
 {
-    internal static DotMessagePresentation? Project(IAppChatMessage message) =>
-        message.DotDelivery is { } delivery
-            ? new(delivery.Kind == DotDeliveryKind.Failed ? "Failed: " + message.Content : message.Content,
-                DotDeliveryText.ModelText(delivery, message.Content))
+    internal static ToDotMessagePresentation? Project(IAppChatMessage message) =>
+        message.ToDotDelivery is { } delivery
+            ? new(delivery.Kind == ToDotDeliveryKind.Failed ? "Failed: " + message.Content : message.Content,
+                ToDotDeliveryText.ModelText(delivery, message.Content))
             : Parse(message.Role, message.AgentId, message.Content);
 
     // Saved chats from before typed deliveries retain their original presentation.
-    internal static DotMessagePresentation? Parse(AppChatRole role, string? agentId, string text)
+    internal static ToDotMessagePresentation? Parse(AppChatRole role, string? agentId, string text)
     {
         if (role != AppChatRole.User || agentId?.StartsWith("chat:", StringComparison.OrdinalIgnoreCase) != true ||
             !Guid.TryParse(agentId[5..], out _))
             return null;
 
         var normalized = text.ReplaceLineEndings("\n");
-        const string requestPrefix = "[Dot task ";
-        const string resultPrefix = "[Dot task result ";
+        var brand = normalized.StartsWith("[ToDot task ", StringComparison.Ordinal) ? "ToDot" :
+            normalized.StartsWith("[Dot task ", StringComparison.Ordinal) ? "Dot" : null;
+        if (brand is null) return null;
+        var requestPrefix = $"[{brand} task ";
+        var resultPrefix = $"[{brand} task result ";
         const string topicSeparator = "] Topic: ";
         const string requestSeparator = "\nDelegated request: ";
         var result = normalized.StartsWith(resultPrefix, StringComparison.Ordinal);

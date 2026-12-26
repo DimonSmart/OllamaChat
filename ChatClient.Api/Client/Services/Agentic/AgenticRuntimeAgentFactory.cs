@@ -81,17 +81,17 @@ public sealed class AgenticRuntimeAgentFactory(
     ContextCaptureStore? contextCaptureStore = null,
     ILocalMarkdownPluginService? markdownPlugins = null,
     ISavedChatRepository? savedChatRepository = null,
-    IUserSettingsService? dotSettings = null,
+    IUserSettingsService? toDotSettings = null,
     DreamingService? dreaming = null,
     ChatSessionIdentity? sessionIdentity = null)
 {
-    internal static async Task<string> ReadDotTopicCatalogAsync(ISavedChatRepository repository,
-        IUserSettingsService settings, ChatSessionIdentity? identity, Guid dotId, CancellationToken token)
+    internal static async Task<string> ReadToDotTopicCatalogAsync(ISavedChatRepository repository,
+        IUserSettingsService settings, ChatSessionIdentity? identity, Guid toDotId, CancellationToken token)
     {
         var storage = identity?.SavedAddress?.StorageRoot ??
             (await settings.GetSettingsAsync(token)).SavedChats.StorageRoot;
         var topics = (await repository.GetAllAsync(storage, token))
-            .Where(t => t.ParentChatId == dotId).ToArray();
+            .Where(t => t.ParentChatId == toDotId).ToArray();
         return System.Text.Json.JsonSerializer.Serialize(new
         {
             topics = topics.Take(32).Select(t => new { title = t.Title, description = t.TopicDescription }),
@@ -345,18 +345,18 @@ public sealed class AgenticRuntimeAgentFactory(
                 resources.Own(backgroundDefinition);
             }
 
-            if (request.Agent.Id == DotAgentDefinitions.DotId && !request.RuntimeResources.IsHeadlessExecution)
-                rootChatClient = new DotRoutingChatClient(rootChatClient, async token =>
+            if (request.Agent.Id == ToDotAgentDefinitions.ToDotId && !request.RuntimeResources.IsHeadlessExecution)
+                rootChatClient = new ToDotRoutingChatClient(rootChatClient, async token =>
                 {
-                    if (savedChatRepository is null || dotSettings is null ||
-                        request.RuntimeResources.PersistentChatId is not Guid dotId) return null;
+                    if (savedChatRepository is null || toDotSettings is null ||
+                        request.RuntimeResources.PersistentChatId is not Guid toDotId) return null;
                     try
                     {
-                        return await ReadDotTopicCatalogAsync(savedChatRepository, dotSettings, sessionIdentity, dotId, token);
+                        return await ReadToDotTopicCatalogAsync(savedChatRepository, toDotSettings, sessionIdentity, toDotId, token);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        logger.LogWarning(ex, "Dot topic catalog projection was unavailable.");
+                        logger.LogWarning(ex, "ToDot topic catalog projection was unavailable.");
                         return null;
                     }
                 });
@@ -548,7 +548,32 @@ public sealed class AgenticRuntimeAgentFactory(
                 continue;
             }
 
-            requested.Add(function.Trim());
+            var name = function.Trim();
+            requested.Add(name);
+            // Old workflows may select the built-in server by a qualified (or short)
+            // function name rather than by an MCP binding. Resolve only the equivalent
+            // ToDot tool, never an unrelated server's newly named function.
+            var separator = name.LastIndexOf(':');
+            var shortName = separator < 0 ? name : name[(separator + 1)..];
+            var currentName = ToDotAgentDefinitions.CurrentToolName(shortName);
+            foreach (var tool in availableTools.Where(t =>
+                         string.Equals(t.BaseServerName, ToDotAgentDefinitions.McpServerName, StringComparison.OrdinalIgnoreCase) &&
+                         string.Equals(t.ToolName, currentName, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (separator < 0)
+                {
+                    if (!string.Equals(shortName, currentName, StringComparison.OrdinalIgnoreCase))
+                        requested.Add(tool.QualifiedName);
+                    continue;
+                }
+
+                var qualifier = name[..separator];
+                var toolSeparator = tool.QualifiedName.LastIndexOf(':');
+                if (string.Equals(qualifier, "Built-in Dot", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(qualifier, "built-in-dot", StringComparison.OrdinalIgnoreCase) ||
+                    (toolSeparator >= 0 && string.Equals(qualifier, tool.QualifiedName[..toolSeparator], StringComparison.OrdinalIgnoreCase)))
+                    requested.Add(tool.QualifiedName);
+            }
         }
 
         foreach (var function in McpBindingToolSelectionResolver.ResolveQualifiedToolNames(

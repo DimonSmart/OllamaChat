@@ -1,20 +1,22 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
-namespace ChatClient.Api.Services.Dot;
+namespace ChatClient.Api.Services.ToDot;
 
-internal enum DotTaskState { Queued, Running, Ready, Delivering, Delivered, DeliveryFailed }
+internal enum ToDotTaskState { Queued, Running, Ready, Delivering, Delivered, DeliveryFailed }
 
-internal sealed record DotTask(
-    Guid Id, Guid DotChatId, Guid TopicChatId, string Topic, string Request, DateTimeOffset Created,
-    DotTaskState State = DotTaskState.Queued, Guid? RunId = null, string? Result = null,
+internal sealed record ToDotTask(
+    Guid Id, [property: JsonPropertyName("DotChatId")] Guid ToDotChatId, Guid TopicChatId, string Topic, string Request, DateTimeOffset Created,
+    ToDotTaskState State = ToDotTaskState.Queued, Guid? RunId = null, string? Result = null,
     string? Error = null, Guid? DeliveryRunId = null, Guid? OriginalMessageId = null, string? OriginalUserMessage = null, bool RecallMemory = false);
 
 /// <summary>One atomic record per accepted request; no independent topic registry.</summary>
-internal static class DotTaskStore
+internal static class ToDotTaskStore
 {
+    // This directory and record key are stable storage-format identifiers, not the agent name.
     private static string DirectoryPath(string root) => Path.Combine(root, ".dot-tasks");
 
-    public static async Task SaveAsync(string root, DotTask task, CancellationToken token)
+    public static async Task SaveAsync(string root, ToDotTask task, CancellationToken token)
     {
         var directory = DirectoryPath(root);
         Directory.CreateDirectory(directory);
@@ -24,7 +26,7 @@ internal static class DotTaskStore
         {
             await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(task), token);
             File.Move(temporary, path, true);
-            if (task.State == DotTaskState.Delivered)
+            if (task.State == ToDotTaskState.Delivered)
             {
                 var archive = Path.Combine(directory, "delivered");
                 Directory.CreateDirectory(archive);
@@ -34,11 +36,11 @@ internal static class DotTaskStore
         finally { File.Delete(temporary); }
     }
 
-    public static async Task<IReadOnlyList<DotTask>> ReadAsync(string root, CancellationToken token, bool includeDelivered = true)
+    public static async Task<IReadOnlyList<ToDotTask>> ReadAsync(string root, CancellationToken token, bool includeDelivered = true)
     {
         var directory = DirectoryPath(root);
         if (!Directory.Exists(directory)) return [];
-        var tasks = new List<DotTask>();
+        var tasks = new List<ToDotTask>();
         var files = Directory.EnumerateFiles(directory, "*.json");
         var archive = Path.Combine(directory, "delivered");
         if (includeDelivered && Directory.Exists(archive))
@@ -48,7 +50,7 @@ internal static class DotTaskStore
             token.ThrowIfCancellationRequested();
             try
             {
-                if (JsonSerializer.Deserialize<DotTask>(await File.ReadAllTextAsync(path, token)) is { } task)
+                if (JsonSerializer.Deserialize<ToDotTask>(await File.ReadAllTextAsync(path, token)) is { } task)
                     tasks.Add(task);
             }
             catch (FileNotFoundException) { }

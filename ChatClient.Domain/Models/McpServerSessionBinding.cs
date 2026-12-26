@@ -23,7 +23,16 @@ public sealed class McpServerSessionBinding
          (string.Equals(ServerName?.Trim(), LegacyUserProfileName, StringComparison.OrdinalIgnoreCase) ||
           string.Equals(ServerName?.Trim(), UserProfileName, StringComparison.OrdinalIgnoreCase)));
 
-    public string? GetCompatibleServerName() => IsUserProfile ? UserProfileName : ServerName;
+    [JsonIgnore]
+    public bool IsToDotServer => ServerId == ToDotAgentDefinitions.McpServerId ||
+        ((ServerId is null || ServerId == Guid.Empty) &&
+         (string.Equals(ServerName?.Trim(), "Built-in Dot", StringComparison.OrdinalIgnoreCase) ||
+          string.Equals(ServerName?.Trim(), "built-in-dot", StringComparison.OrdinalIgnoreCase) ||
+          string.Equals(ServerName?.Trim(), ToDotAgentDefinitions.McpServerName, StringComparison.OrdinalIgnoreCase) ||
+          string.Equals(ServerName?.Trim(), ToDotAgentDefinitions.McpServerKey, StringComparison.OrdinalIgnoreCase)));
+
+    public string? GetCompatibleServerName() => IsUserProfile ? UserProfileName :
+        IsToDotServer ? ToDotAgentDefinitions.McpServerName : ServerName;
 
     public Guid? BindingId { get; set; }
 
@@ -55,6 +64,8 @@ public sealed class McpServerSessionBinding
     {
         if (IsUserProfile)
             return $"id:{UserProfileServerId:D}";
+        if (IsToDotServer)
+            return $"id:{ToDotAgentDefinitions.McpServerId:D}";
 
         if (ServerId is Guid serverId && serverId != Guid.Empty)
         {
@@ -97,6 +108,8 @@ public sealed class McpServerSessionBinding
 
         if (IsUserProfile)
             return serverDescriptor.Id == UserProfileServerId;
+        if (IsToDotServer)
+            return serverDescriptor.Id == ToDotAgentDefinitions.McpServerId;
 
         if (!string.IsNullOrWhiteSpace(ServerName))
         {
@@ -127,6 +140,9 @@ public sealed class McpServerSessionBinding
     // to profile_set: that would grant broader write access than the user selected.
     public IReadOnlyList<string> GetCompatibleSelectedTools()
     {
+        if (IsToDotServer)
+            return SelectedTools.Select(ToDotAgentDefinitions.CurrentToolName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
         if (!IsUserProfile)
         {
             return SelectedTools;
@@ -153,10 +169,11 @@ public sealed class McpServerSessionBinding
         return new McpServerSessionBinding
         {
             BindingId = BindingId,
-            ServerId = IsUserProfile ? UserProfileServerId : ServerId,
+            ServerId = IsUserProfile ? UserProfileServerId : IsToDotServer ? ToDotAgentDefinitions.McpServerId : ServerId,
             ServerName = GetCompatibleServerName(),
             DisplayName = IsUserProfile && string.Equals(DisplayName?.Trim(), LegacyUserProfileName, StringComparison.OrdinalIgnoreCase)
-                ? UserProfileName : DisplayName,
+                ? UserProfileName : IsToDotServer && string.Equals(DisplayName?.Trim(), "Built-in Dot", StringComparison.OrdinalIgnoreCase)
+                    ? ToDotAgentDefinitions.McpServerName : DisplayName,
             Enabled = Enabled,
             SelectAllTools = SelectAllTools,
             SelectedTools = [.. GetCompatibleSelectedTools()],

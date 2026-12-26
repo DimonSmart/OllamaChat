@@ -30,7 +30,7 @@ public sealed class DemoAgentCatalogTests
         Assert.Equal(14, fixture.Agents.Select(a => a.Id).Distinct().Count());
         var assistant = Assert.Single(fixture.Agents, agent => agent.AgentName == "Default Assistant");
         AssertDefaultProfileBinding(assistant);
-        Assert.DoesNotContain(fixture.Agents.Where(agent => agent.Id != assistant.Id && agent.Id != DotAgentDefinitions.DotId && agent.Id != DotAgentDefinitions.TopicId)
+        Assert.DoesNotContain(fixture.Agents.Where(agent => agent.Id != assistant.Id && agent.Id != ToDotAgentDefinitions.ToDotId && agent.Id != ToDotAgentDefinitions.TopicId)
             .SelectMany(agent => agent.McpServerBindings), binding => binding.Matches(BuiltInUserProfileMcpServerTools.Descriptor) ||
                 binding.Matches(BuiltInChatContextMcpServerTools.Descriptor) || binding.Matches(BuiltInScheduledTasksMcpServerTools.Descriptor));
         var code = Assert.Single(fixture.Agents, agent => agent.Id == CodeId);
@@ -51,6 +51,50 @@ public sealed class DemoAgentCatalogTests
         Assert.All(fixture.Agents.SelectMany(a => a.BackgroundAgentIds), child => Assert.Contains(child, ids));
         await fixture.Seeder.SeedAsync();
         Assert.Equal(14, fixture.Agents.Count);
+    }
+
+    [Fact]
+    public async Task ToDotRenamePreservesAgentIdentityRevisionAndExplicitToolSelection()
+    {
+        var fixture = new Fixture();
+        await fixture.Seeder.SeedAsync();
+        var root = Assert.Single(fixture.Agents, a => a.Id == ToDotAgentDefinitions.ToDotId);
+        var topic = Assert.Single(fixture.Agents, a => a.Id == ToDotAgentDefinitions.TopicId);
+        root.AgentName = root.ShortName = "Dot";
+        root.Content = "My custom instructions. Use list_dot_tasks and [Dot task result ...].";
+        topic.AgentName = "Dot/Topic Agent";
+        topic.Content = "My topic instructions. Use report_to_dot.";
+        var bindingId = Guid.NewGuid();
+        var binding = Assert.Single(root.McpServerBindings, b => b.IsToDotServer);
+        binding.ServerName = "Built-in Dot";
+        binding.BindingId = bindingId;
+        binding.Enabled = true;
+        binding.SelectAllTools = false;
+        binding.SelectedTools = ["list_dot_tasks"];
+        var topicBinding = Assert.Single(topic.McpServerBindings, b => b.IsToDotServer);
+        topicBinding.ServerName = "Built-in Dot";
+        topicBinding.SelectAllTools = false;
+        topicBinding.SelectedTools = ["report_to_dot"];
+        var rootRevision = root.UpdatedAt;
+        var topicRevision = topic.UpdatedAt;
+
+        await fixture.Seeder.SeedAsync();
+        root = Assert.Single(fixture.Agents, a => a.Id == root.Id);
+        topic = Assert.Single(fixture.Agents, a => a.Id == topic.Id);
+        Assert.Equal("ToDot", root.AgentName);
+        Assert.Equal("ToDot", root.ShortName);
+        Assert.Equal("ToDot/Topic Agent", topic.AgentName);
+        Assert.Equal(rootRevision, root.UpdatedAt);
+        Assert.Equal(topicRevision, topic.UpdatedAt);
+        Assert.Equal("My custom instructions. Use list_todot_tasks and [ToDot task result ...].", root.Content);
+        Assert.Equal("My topic instructions. Use report_to_todot.", topic.Content);
+        binding = Assert.Single(root.McpServerBindings, b => b.IsToDotServer);
+        Assert.Equal(bindingId, binding.BindingId);
+        Assert.False(binding.SelectAllTools);
+        Assert.Equal(["list_todot_tasks"], binding.SelectedTools);
+        Assert.Equal(["report_to_todot"], Assert.Single(topic.McpServerBindings, b => b.IsToDotServer).SelectedTools);
+        await fixture.Seeder.SeedAsync();
+        Assert.Equal(rootRevision, root.UpdatedAt);
     }
 
     [Theory]

@@ -1,5 +1,5 @@
 using ChatClient.Domain.Models;
-using ChatClient.Api.Services.Dot;
+using ChatClient.Api.Services.ToDot;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
@@ -230,22 +230,22 @@ public sealed partial class ChatManager
         return StartManagedMessage(callerChatId, caller.Title, targetChatId, message, recallMemory);
     }
 
-    internal Guid? TryStartDotResult(Guid dotId, Guid topicId, string topicTitle, DotDeliveryMessage message)
+    internal Guid? TryStartToDotResult(Guid toDotId, Guid topicId, string topicTitle, ToDotDeliveryMessage message)
     {
-        if (GetSession(dotId)?.Runtime.IsDotRoot != true)
+        if (GetSession(toDotId)?.Runtime.IsToDotRoot != true)
             return null;
-        return StartManagedMessage(topicId, topicTitle, dotId, message.Content, dotDelivery: message.Metadata).RunId;
+        return StartManagedMessage(topicId, topicTitle, toDotId, message.Content, toDotDelivery: message.Metadata).RunId;
     }
 
-    internal ChatRunStartResult StartDotRequest(Guid dotId, Guid topicId, DotDeliveryMessage message, bool recallMemory)
+    internal ChatRunStartResult StartToDotRequest(Guid toDotId, Guid topicId, ToDotDeliveryMessage message, bool recallMemory)
     {
-        if (GetSession(dotId) is not { } caller || !caller.Runtime.IsDotRoot)
+        if (GetSession(toDotId) is not { } caller || !caller.Runtime.IsToDotRoot)
             return new ChatRunStartResult(ChatRunStartStatus.NotFound);
-        return StartManagedMessage(dotId, caller.Title, topicId, message.Content, recallMemory, message.Metadata);
+        return StartManagedMessage(toDotId, caller.Title, topicId, message.Content, recallMemory, message.Metadata);
     }
 
     private ChatRunStartResult StartManagedMessage(Guid callerChatId, string callerTitle, Guid targetChatId, string message, bool recallMemory = false,
-        DotDeliveryMetadata? dotDelivery = null)
+        ToDotDeliveryMetadata? toDotDelivery = null)
     {
         var target = GetSession(targetChatId);
         if (target is null)
@@ -272,10 +272,10 @@ public sealed partial class ChatManager
                 operation = StartOperationLocked(
                     target,
                     token => target.Runtime.SendFromChatAsync(
-                        dotDelivery is null ? message.Trim() : message,
+                        toDotDelivery is null ? message.Trim() : message,
                         callerChatId,
                         callerTitle,
-                        token, recallMemory, dotDelivery),
+                        token, recallMemory, toDotDelivery),
                     default,
                     allowManagedRun: true);
             }

@@ -637,8 +637,10 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             It.IsAny<McpClientRequestContext?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task SavedChatCheckpoint_RestoresNativeSessionWithoutInvokingTheModel()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavedChatCheckpoint_RestoresNativeSessionWithoutInvokingTheModel(bool legacyToDotBinding)
     {
         var savedChats = new Mock<ISavedChatService>(MockBehavior.Strict);
         savedChats.Setup(service => service.IsAutoSaveEnabledAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
@@ -652,11 +654,29 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             .Returns(Task.CompletedTask);
         var titleGenerator = new Mock<IChatTitleGenerator>(MockBehavior.Strict);
         titleGenerator.Setup(generator => generator.Generate(It.IsAny<string>())).Returns("Saved");
-        var fixture = CreateDirectFixture(savedChatService: savedChats.Object, chatTitleGenerator: titleGenerator.Object);
+        McpServerSessionBinding[]? bindings = legacyToDotBinding
+            ? [new() { BindingId = Guid.NewGuid(), ServerId = ToDotAgentDefinitions.McpServerId,
+                ServerName = ToDotAgentDefinitions.McpServerName, SelectAllTools = false,
+                SelectedTools = [ToDotAgentDefinitions.OutstandingTasksTool] }]
+            : null;
+        var fixture = CreateDirectFixture(savedChatService: savedChats.Object, chatTitleGenerator: titleGenerator.Object,
+            supportsFunctionCalling: legacyToDotBinding, mcpBindings: bindings,
+            fixedTemplateId: legacyToDotBinding ? ToDotAgentDefinitions.ToDotId : null);
         await fixture.Service.StartAsync(fixture.Request, cancellationToken: TestContext.Current.CancellationToken);
         await fixture.Service.SendAsync("before checkpoint", cancellationToken: TestContext.Current.CancellationToken);
         var saved = Assert.IsType<SavedChatDocument>(checkpoint);
         Assert.NotNull(saved.NativeSession);
+        if (legacyToDotBinding)
+        {
+            // Simulate an actual pre-rename native session and launch snapshot.
+            var snapshot = JsonSerializer.Deserialize<HarnessSessionSnapshot>(saved.NativeSession!.SnapshotJson)!;
+            foreach (var binding in saved.Launch.Overrides.McpServerBindings!.Concat(snapshot.Overrides.McpServerBindings!))
+            {
+                binding.ServerName = "Built-in Dot";
+                binding.SelectedTools = ["list_dot_tasks"];
+            }
+            saved.NativeSession.SnapshotJson = JsonSerializer.Serialize(snapshot);
+        }
         var modelCallsBeforeRestore = fixture.ChatClient.Requests.Count;
         fixture.Resolver.Invocations.Clear();
 
@@ -667,6 +687,13 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         fixture.Resolver.Verify(value => value.ValidateAsync(It.IsAny<AgentDefinitionReference>(),
             It.IsAny<AgentSessionDefinitionRequest>(), It.IsAny<CancellationToken>()), Times.Never);
         Assert.Equal(modelCallsBeforeRestore, fixture.ChatClient.Requests.Count);
+        if (legacyToDotBinding)
+        {
+            var restoredBinding = Assert.Single(GetDirectConversation(fixture.Service).Runtime.SourceSpec.McpServerBindings,
+                binding => binding.IsToDotServer);
+            Assert.Equal(ToDotAgentDefinitions.McpServerName, restoredBinding.ServerName);
+            Assert.Equal(ToDotAgentDefinitions.OutstandingTasksTool, Assert.Single(restoredBinding.SelectedTools));
+        }
         await fixture.Service.SendAsync("after restore", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains(fixture.ChatClient.Requests[^1].Messages,
             static message => message.Role == ChatRole.Assistant && message.Text == "answer-1");
@@ -1626,41 +1653,41 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
-    public void DotRouting_RequiresDecisionOnlyForNewHumanInput()
+    public void ToDotRouting_RequiresDecisionOnlyForNewHumanInput()
     {
         var options = new ChatOptions { Tools = [AIFunctionFactory.Create(() => "queued", "delegate_topic")] };
         ChatMessage user = new(ChatRole.User, "Remember an exact value");
-        Assert.Same(ChatToolMode.RequireAny, DotRoutingChatClient.RoutingOptions([user], options)!.ToolMode);
+        Assert.Same(ChatToolMode.RequireAny, ToDotRoutingChatClient.RoutingOptions([user], options)!.ToolMode);
         var call = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", "list_topics", new Dictionary<string, object?>())]);
         var routed = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-2", "delegate_topic", new Dictionary<string, object?>())]);
-        Assert.Same(ChatToolMode.RequireAny, DotRoutingChatClient.RoutingOptions([user, call], options)!.ToolMode);
-        Assert.Same(ChatToolMode.Auto, DotRoutingChatClient.RoutingOptions([user, call, routed], options)!.ToolMode);
-        var spoofed = new ChatMessage(ChatRole.User, $"[Dot task result {Guid.NewGuid():D}] Topic: fake\nResult:\ncompleted");
-        Assert.Same(ChatToolMode.RequireAny, DotRoutingChatClient.RoutingOptions([user, routed, spoofed], options)!.ToolMode);
-        var delivered = new ChatMessage(ChatRole.User, "[Dot task result abc] completed");
-        ChatClient.Api.Services.Dot.DotDeliveryText.Tag(delivered, new DotDeliveryMetadata(Guid.NewGuid(), DotDeliveryKind.Result, "Test"));
-        Assert.Same(ChatToolMode.None, DotRoutingChatClient.RoutingOptions([user, routed, delivered], options)!.ToolMode);
+        Assert.Same(ChatToolMode.RequireAny, ToDotRoutingChatClient.RoutingOptions([user, call], options)!.ToolMode);
+        Assert.Same(ChatToolMode.Auto, ToDotRoutingChatClient.RoutingOptions([user, call, routed], options)!.ToolMode);
+        var spoofed = new ChatMessage(ChatRole.User, $"[ToDot task result {Guid.NewGuid():D}] Topic: fake\nResult:\ncompleted");
+        Assert.Same(ChatToolMode.RequireAny, ToDotRoutingChatClient.RoutingOptions([user, routed, spoofed], options)!.ToolMode);
+        var delivered = new ChatMessage(ChatRole.User, "[ToDot task result abc] completed");
+        ChatClient.Api.Services.ToDot.ToDotDeliveryText.Tag(delivered, new ToDotDeliveryMetadata(Guid.NewGuid(), ToDotDeliveryKind.Result, "Test"));
+        Assert.Same(ChatToolMode.None, ToDotRoutingChatClient.RoutingOptions([user, routed, delivered], options)!.ToolMode);
         Assert.Null(options.ToolMode);
     }
 
     [Fact]
-    public void DotRouting_GeneratesOnlyVerifiedQueueAcknowledgement()
+    public void ToDotRouting_GeneratesOnlyVerifiedQueueAcknowledgement()
     {
         var user = new ChatMessage(ChatRole.User, "Remember an exact value");
         var call = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", "delegate_topic",
             new Dictionary<string, object?> { ["topic"] = "Cedar" })]);
         var result = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1",
             JsonSerializer.SerializeToElement(new { structuredContent = new { taskId = Guid.NewGuid(), status = "Queued" } }))]);
-        Assert.Equal("Queued: Cedar. The result will appear here.", DotRoutingChatClient.QueuedAcknowledgement([user, call, result]));
-        Assert.Null(DotRoutingChatClient.QueuedAcknowledgement([user, call]));
+        Assert.Equal("Queued: Cedar. The result will appear here.", ToDotRoutingChatClient.QueuedAcknowledgement([user, call, result]));
+        Assert.Null(ToDotRoutingChatClient.QueuedAcknowledgement([user, call]));
         var failed = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-1",
             JsonSerializer.SerializeToElement(new { structuredContent = new { code = "OperationFailed" } }))]);
-        Assert.Null(DotRoutingChatClient.QueuedAcknowledgement([user, call, failed]));
-        Assert.Null(DotRoutingChatClient.QueuedAcknowledgement([user, call, result, new ChatMessage(ChatRole.User, "[Dot task result abc] completed")]));
+        Assert.Null(ToDotRoutingChatClient.QueuedAcknowledgement([user, call, failed]));
+        Assert.Null(ToDotRoutingChatClient.QueuedAcknowledgement([user, call, result, new ChatMessage(ChatRole.User, "[ToDot task result abc] completed")]));
     }
 
     [Fact]
-    public async Task Dot_DispatchesTwoTopicsWhileRootIsFreeAndDeliversExactResults()
+    public async Task ToDot_DispatchesTwoTopicsWhileRootIsFreeAndDeliversExactResults()
     {
         var token = TestContext.Current.CancellationToken;
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -1677,33 +1704,33 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var rootIdentity = new ChatSessionIdentity();
             var identityA = new ChatSessionIdentity();
             var identityB = new ChatSessionIdentity();
-            var dot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
-                sessionIdentity: rootIdentity, fixedTemplateId: DotAgentDefinitions.DotId);
+            var toDot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
+                sessionIdentity: rootIdentity, fixedTemplateId: ToDotAgentDefinitions.ToDotId);
             var a = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
-                sessionIdentity: identityA, fixedTemplateId: DotAgentDefinitions.TopicId);
+                sessionIdentity: identityA, fixedTemplateId: ToDotAgentDefinitions.TopicId);
             var b = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
-                sessionIdentity: identityB, fixedTemplateId: DotAgentDefinitions.TopicId);
+                sessionIdentity: identityB, fixedTemplateId: ToDotAgentDefinitions.TopicId);
             a.ChatClient.BlockFirstCall = b.ChatClient.BlockFirstCall = true;
-            await using var provider = CreateManagerProvider((rootIdentity, dot), (identityA, a), (identityB, b));
+            await using var provider = CreateManagerProvider((rootIdentity, toDot), (identityA, a), (identityB, b));
             await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
-            using var dispatcher = new ChatClient.Api.Services.Dot.DotTaskDispatcher(manager,
-                provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatClient.Api.Services.Dot.DotTaskDispatcher>.Instance);
-            var parent = await manager.CreateAsync(dot.Request, token);
+            using var dispatcher = new ChatClient.Api.Services.ToDot.ToDotTaskDispatcher(manager,
+                provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatClient.Api.Services.ToDot.ToDotTaskDispatcher>.Instance);
+            var parent = await manager.CreateAsync(toDot.Request, token);
             var childA = await manager.CreateAsync(a.Request, token, title: "FigVam", parentChatId: parent.Id);
             var childB = await manager.CreateAsync(b.Request, token, title: "Spanish", parentChatId: parent.Id);
             Assert.Equal(2, (await saved.GetAllAsync(token)).Count(x => x.ParentChatId == parent.Id));
-            var description = await BuiltInDotMcpServerTools.DescribeTopicAsync(manager, identityA, repository, "CI and deployments", token);
+            var description = await BuiltInToDotMcpServerTools.DescribeTopicAsync(manager, identityA, repository, "CI and deployments", token);
             await manager.SendAsync(parent.Id, "first user request", cancellationToken: token);
-            await BuiltInDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
+            await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
                 dispatcher, "figvam", "Check build", token);
-            await BuiltInDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
+            await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
                 dispatcher, "Spanish", "Practice thirty", token);
-            await BuiltInDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
+            await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
                 dispatcher, "FIGVAM", "Check build", token);
-            var tasks = (await ChatClient.Api.Services.Dot.DotTaskStore.ReadAsync(root, token)).ToArray();
+            var tasks = (await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(root, token)).ToArray();
             Assert.Equal(2, tasks.Length);
             Assert.Equal(childA.Id, tasks[0].TopicChatId);
             Assert.Equal(childB.Id, tasks[1].TopicChatId);
@@ -1720,21 +1747,21 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             await FinishTask(tasks[0].Id);
             Assert.Contains(parent.View.Messages, m => m.RawContent.Contains(tasks[0].Id.ToString("D")) && m.RawContent.Contains("Check build"));
             Assert.Contains(parent.View.Messages, m => m.RawContent.Contains(tasks[1].Id.ToString("D")) && m.RawContent.Contains("Practice thirty"));
-            Assert.Contains(dot.ChatClient.Requests.SelectMany(request => request.Messages), ChatClient.Api.Services.Dot.DotDeliveryText.IsResult);
+            Assert.Contains(toDot.ChatClient.Requests.SelectMany(request => request.Messages), ChatClient.Api.Services.ToDot.ToDotDeliveryText.IsResult);
             // Simulate a host restart after a successful topic checkpoint but before persisting its result.
-            var interrupted = new ChatClient.Api.Services.Dot.DotTask(Guid.NewGuid(), parent.Id, childA.Id, "FigVam",
-                "Recovered request", DateTimeOffset.UtcNow, ChatClient.Api.Services.Dot.DotTaskState.Running, Guid.NewGuid());
-            var interruptedDelivery = ChatClient.Api.Services.Dot.DotTaskDispatcher.RequestMessage(interrupted);
+            var interrupted = new ChatClient.Api.Services.ToDot.ToDotTask(Guid.NewGuid(), parent.Id, childA.Id, "FigVam",
+                "Recovered request", DateTimeOffset.UtcNow, ChatClient.Api.Services.ToDot.ToDotTaskState.Running, Guid.NewGuid());
+            var interruptedDelivery = ChatClient.Api.Services.ToDot.ToDotTaskDispatcher.RequestMessage(interrupted);
             await childA.Runtime.SendFromChatAsync(interruptedDelivery.Content, parent.Id, parent.Title, token,
-                dotDelivery: interruptedDelivery.Metadata);
+                toDotDelivery: interruptedDelivery.Metadata);
             var called = a.ChatClient.Requests.Count;
-            await ChatClient.Api.Services.Dot.DotTaskStore.SaveAsync(root, interrupted, token);
+            await ChatClient.Api.Services.ToDot.ToDotTaskStore.SaveAsync(root, interrupted, token);
             await FinishTask(interrupted.Id);
             Assert.Equal(called, a.ChatClient.Requests.Count);
             Assert.Contains(parent.View.Messages, m => m.RawContent.Contains(interrupted.Id.ToString("D")) && m.RawContent.Contains("Recovered request"));
             Assert.Equal("CI and deployments", (await saved.GetAsync(childA.Id, token))!.TopicDescription);
             await manager.CloseAsync(childA.Id);
-            var catalog = await BuiltInDotMcpServerTools.ListTopicsAsync(manager, rootIdentity, repository, token);
+            var catalog = await BuiltInToDotMcpServerTools.ListTopicsAsync(manager, rootIdentity, repository, token);
             var json = JsonSerializer.SerializeToElement(catalog);
             var topics = json.GetProperty("topics").EnumerateArray().ToArray();
             Assert.Equal(2, topics.Length);
@@ -1746,9 +1773,9 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 timeout.CancelAfter(TimeSpan.FromSeconds(15));
                 while (true)
                 {
-                    var current = (await ChatClient.Api.Services.Dot.DotTaskStore.ReadAsync(root, timeout.Token)).Single(x => x.Id == id);
-                    if (current.State == ChatClient.Api.Services.Dot.DotTaskState.Delivered) return;
-                    Assert.NotEqual(ChatClient.Api.Services.Dot.DotTaskState.DeliveryFailed, current.State);
+                    var current = (await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(root, timeout.Token)).Single(x => x.Id == id);
+                    if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered) return;
+                    Assert.NotEqual(ChatClient.Api.Services.ToDot.ToDotTaskState.DeliveryFailed, current.State);
                     await dispatcher.AdvanceAsync(root, current, saved, timeout.Token);
                     await Task.Delay(20, timeout.Token);
                 }
@@ -1758,10 +1785,10 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
-    public async Task Dot_OpenChatRenameAndCatalogRemainInOriginalStorageAfterSettingsChange()
+    public async Task ToDot_OpenChatRenameAndCatalogRemainInOriginalStorageAfterSettingsChange()
     {
         var token = TestContext.Current.CancellationToken;
-        var root = Directory.CreateTempSubdirectory("dot-storage-");
+        var root = Directory.CreateTempSubdirectory("toDot-storage-");
         try
         {
             var original = Path.Combine(root.FullName, "original");
@@ -1775,11 +1802,11 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
             var saved = new SavedChatService(settings.Object, repository);
             var identity = new ChatSessionIdentity();
-            var dot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: new FirstMessageChatTitleGenerator(),
-                sessionIdentity: identity, fixedTemplateId: DotAgentDefinitions.DotId);
-            await using var provider = CreateManagerProvider((identity, dot));
+            var toDot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: new FirstMessageChatTitleGenerator(),
+                sessionIdentity: identity, fixedTemplateId: ToDotAgentDefinitions.ToDotId);
+            await using var provider = CreateManagerProvider((identity, toDot));
             await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
-            var chat = await manager.CreateAsync(dot.Request, token);
+            var chat = await manager.CreateAsync(toDot.Request, token);
             Assert.Equal(original, identity.SavedAddress!.StorageRoot);
             SavedChatDocument Topic(string title) => new()
             {
@@ -1794,21 +1821,21 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             await repository.SaveAsync(alternative, sameId, token);
 
             storage = alternative;
-            await manager.RenameAsync(chat.Id, "Renamed Dot");
-            Assert.Equal("Renamed Dot", (await repository.GetAsync(original, chat.Id, token))!.Title);
+            await manager.RenameAsync(chat.Id, "Renamed ToDot");
+            Assert.Equal("Renamed ToDot", (await repository.GetAsync(original, chat.Id, token))!.Title);
             Assert.Equal("Unrelated duplicate", (await repository.GetAsync(alternative, chat.Id, token))!.Title);
-            var projected = await AgenticRuntimeAgentFactory.ReadDotTopicCatalogAsync(repository, settings.Object, identity, chat.Id, token);
+            var projected = await AgenticRuntimeAgentFactory.ReadToDotTopicCatalogAsync(repository, settings.Object, identity, chat.Id, token);
             Assert.Contains("Original topic", projected);
             Assert.DoesNotContain("Wrong topic", projected);
             await manager.SendAsync(chat.Id, "New message", cancellationToken: token);
-            Assert.Equal("Renamed Dot", (await repository.GetAsync(original, chat.Id, token))!.Title);
+            Assert.Equal("Renamed ToDot", (await repository.GetAsync(original, chat.Id, token))!.Title);
             Assert.Equal("Unrelated duplicate", (await repository.GetAsync(alternative, chat.Id, token))!.Title);
         }
         finally { root.Delete(recursive: true); }
     }
 
     [Fact]
-    public async Task Dot_FailedTurnPreservesVisibleAuditAndRecoversWithoutReplay()
+    public async Task ToDot_FailedTurnPreservesVisibleAuditAndRecoversWithoutReplay()
     {
         var token = TestContext.Current.CancellationToken;
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -1821,12 +1848,12 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             });
             var saved = new SavedChatService(settings.Object, new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance));
             var identity = new ChatSessionIdentity();
-            var dot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: new FirstMessageChatTitleGenerator(),
-                sessionIdentity: identity, fixedTemplateId: DotAgentDefinitions.DotId);
-            dot.ChatClient.FailFirstCall = true;
-            await using var provider = CreateManagerProvider((identity, dot));
+            var toDot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: new FirstMessageChatTitleGenerator(),
+                sessionIdentity: identity, fixedTemplateId: ToDotAgentDefinitions.ToDotId);
+            toDot.ChatClient.FailFirstCall = true;
+            await using var provider = CreateManagerProvider((identity, toDot));
             await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
-            var chat = await manager.CreateAsync(dot.Request, token);
+            var chat = await manager.CreateAsync(toDot.Request, token);
             var initial = (await saved.GetAsync(chat.Id, token))!.NativeSession!.SnapshotJson;
             await manager.SendAsync(chat.Id, "interrupted request", cancellationToken: token);
             Assert.True(chat.Runtime.RequiresReset);
@@ -1835,8 +1862,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.Contains(interrupted.Messages, m => m.Content == "interrupted request" && m.IsCanceled);
             await manager.SendAsync(chat.Id, "new request", cancellationToken: token);
             Assert.False(chat.Runtime.RequiresReset);
-            Assert.Equal(2, dot.ChatClient.Requests.Count);
-            Assert.DoesNotContain(dot.ChatClient.Requests[^1].Messages, m => m.Text == "interrupted request");
+            Assert.Equal(2, toDot.ChatClient.Requests.Count);
+            Assert.DoesNotContain(toDot.ChatClient.Requests[^1].Messages, m => m.Text == "interrupted request");
             Assert.Contains(chat.View.Messages, m => m.RawContent == "interrupted request");
             Assert.Contains(chat.View.Messages, m => m.RawContent == "new request");
         }
@@ -1844,7 +1871,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
-    public async Task DotTopic_FileMemoryUsesStableChatFolder()
+    public async Task ToDotTopic_FileMemoryUsesStableChatFolder()
     {
         var token = TestContext.Current.CancellationToken;
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -1854,7 +1881,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["AgentFileMemory:RootPath"] = root }).Build();
             var fixture = CreateDirectFixture(enableFileMemory: true, supportsFunctionCalling: true,
-                configuration: configuration, sessionIdentity: identity, fixedTemplateId: DotAgentDefinitions.TopicId);
+                configuration: configuration, sessionIdentity: identity, fixedTemplateId: ToDotAgentDefinitions.TopicId);
             await fixture.Service.StartAsync(fixture.Request, token);
             await fixture.Service.SendAsync("Remember a decision.", cancellationToken: token);
             var state = await fixture.Service.GetSessionStateAsync(token);
@@ -1865,6 +1892,35 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             await fixture.Service.DisposeAsync();
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task ChatManager_ActiveAndRecentlyCompletedConversationCannotDream()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var identity = new ChatSessionIdentity();
+        var fixture = CreateDirectFixture(sessionIdentity: identity);
+        fixture.ChatClient.BlockFirstCall = true;
+        await using var provider = CreateManagerProvider((identity, fixture));
+        await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+        var chat = await manager.CreateAsync(fixture.Request, token);
+        Assert.True(manager.IsIdleForDreaming(chat.Id, DateTime.UtcNow.AddMinutes(-15)));
+
+        var sending = manager.SendAsync(chat.Id, "New question", cancellationToken: token);
+        try
+        {
+            await fixture.ChatClient.FirstCallStarted.Task.WaitAsync(token);
+            Assert.False(manager.IsIdleForDreaming(chat.Id, DateTime.UtcNow.AddHours(1)));
+        }
+        finally
+        {
+            fixture.ChatClient.ReleaseFirstCall.TrySetResult();
+            await sending;
+        }
+
+        Assert.Equal(OpenChatStatus.Idle, chat.Status);
+        Assert.False(manager.IsIdleForDreaming(chat.Id, DateTime.UtcNow.AddMinutes(-15)));
+        Assert.True(manager.IsIdleForDreaming(chat.Id, DateTime.UtcNow.AddMinutes(15)));
     }
 
     [Fact]

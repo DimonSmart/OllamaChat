@@ -90,12 +90,12 @@ Several independent mechanisms help manage longer-running work:
 
 - **Compaction Profiles** reduce the model's runtime context through configurable strategies such as tool-result compaction, summarization, history truncation, and sliding windows. A separate summarization model can be configured. Compaction does not remove messages from the visible transcript.
 - **Saved Chats** persist conversation transcripts locally and ordinarily checkpoint completed turns automatically. A compatible direct-agent chat restores its native Harness session; workflow restoration uses the recorded transcript and a currently valid workflow definition.
-- **File Memory** is an optional native Harness capability for retaining entries across turns. Ordinary sessions stay isolated; Dot topic agents use a stable chat-scoped folder. It is not cross-chat user memory.
+- **File Memory** is an optional native Harness capability for retaining entries across turns. Ordinary sessions stay isolated; ToDot topic agents use a stable chat-scoped folder. It is not cross-chat user memory.
 - **User Profile**, when explicitly connected through MCP bindings, provides a persistent flat string dictionary of up to 50 entries and 4096 characters across keys and values. Agents may update it only on explicit user request. It is not conversation memory or a knowledge base.
 
 Conversation history, compressed model context, session memory, and durable user preferences serve different purposes.
 
-**[Dot](docs/dot.md)** is a persistent personal coordinator. It automatically derives a topic catalog from saved child chats, delegates work asynchronously, and has each topic maintain its own Markdown knowledge book. Switch topics while previous tasks continue in the background.
+**[ToDot](docs/todot.md)** is a persistent personal coordinator. It automatically derives a topic catalog from saved child chats, delegates work asynchronously, and has each topic maintain its own Markdown knowledge book. Switch topics while previous tasks continue in the background.
 
 **[Dreaming](docs/dreaming.md)** optionally consolidates completed discussions in saved direct-agent chats into locally indexed episodes. The original conversation remains accessible; agents can search and recover past decisions without loading the complete dialogue.
 

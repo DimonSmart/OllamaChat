@@ -1,5 +1,5 @@
 using ChatClient.Api.Client.Services.Agentic;
-using ChatClient.Api.Services.Dot;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
@@ -11,17 +11,17 @@ using System.ComponentModel;
 namespace ChatClient.Api.Services.BuiltIn;
 
 [McpServerToolType]
-internal sealed class BuiltInDotMcpServerTools
+internal sealed class BuiltInToDotMcpServerTools
 {
     public static IBuiltInMcpServerDescriptor Descriptor { get; } = new BuiltInMcpServerDescriptor(
-        Guid.Parse("6df70f81-8b09-44c8-8ee8-dca525353c13"), "built-in-dot", "Built-in Dot",
-        "Routes work among a Dot's persistent child chats and delivers their results.", typeof(BuiltInDotMcpServerTools));
+        ToDotAgentDefinitions.McpServerId, ToDotAgentDefinitions.McpServerKey, ToDotAgentDefinitions.McpServerName,
+        "Routes work among a ToDot's persistent child chats and delivers their results.", typeof(BuiltInToDotMcpServerTools));
 
     private static ManagedChatSession Root(ChatManager manager, ChatSessionIdentity identity)
     {
         var chat = manager.GetSession(BuiltInChatManagementMcpServerTools.RequireCaller(manager, identity))!;
-        if (!chat.Runtime.IsDotRoot || chat.Runtime.SavedStorageRoot is null)
-            throw new ChatManagementException("DotRequired", "This tool requires a saved Dot chat.");
+        if (!chat.Runtime.IsToDotRoot || chat.Runtime.SavedStorageRoot is null)
+            throw new ChatManagementException("ToDotRequired", "This tool requires a saved ToDot chat.");
         return chat;
     }
 
@@ -34,7 +34,7 @@ internal sealed class BuiltInDotMcpServerTools
     }
 
     [McpServerTool(Name = "list_topics", ReadOnly = true, UseStructuredContent = true)]
-    [Description("Lists the Dot's actual saved child chats, including closed topics. Pick the best title before delegating.")]
+    [Description("Lists the ToDot's actual saved child chats, including closed topics. Pick the best title before delegating.")]
     public static Task<object> ListTopicsAsync(ChatManager manager, ChatSessionIdentity identity,
         ISavedChatRepository repository, CancellationToken cancellationToken = default,
         [Description("Optional title or routing description search when the catalog is large.")] string? query = null) =>
@@ -51,10 +51,10 @@ internal sealed class BuiltInDotMcpServerTools
         });
 
     [McpServerTool(Name = "delegate_topic", UseStructuredContent = true)]
-    [Description("Queues a request for the topic with this title (case-insensitive), creating a new topic agent if needed. Set recallMemory=true when the user explicitly wants to recover a prior discussion or archived fact. Returns immediately; the Dot is awakened automatically with the result.")]
+    [Description("Queues a request for the topic with this title (case-insensitive), creating a new topic agent if needed. Set recallMemory=true when the user explicitly wants to recover a prior discussion or archived fact. Returns immediately; the ToDot is awakened automatically with the result.")]
     public static Task<object> DelegateTopicAsync(ChatManager manager, ChatSessionIdentity identity,
         ISavedChatRepository repository, IAgentDefinitionCatalog catalog, IAgentSessionDefinitionResolver resolver,
-        IUserSettingsService settings, DotTaskDispatcher dispatcher,
+        IUserSettingsService settings, ToDotTaskDispatcher dispatcher,
         [Description("Exact existing topic title, or a short title for a new subject.")] string topic,
         [Description("Task for the chosen agent. The original human input is also forwarded automatically.")] string request,
         CancellationToken cancellationToken = default,
@@ -75,9 +75,9 @@ internal sealed class BuiltInDotMcpServerTools
             await dispatcher.RouteGate.WaitAsync(cancellationToken);
             try
             {
-                var outstanding = await DotTaskStore.ReadAsync(storage, cancellationToken, includeDelivered: false);
-                if (outstanding.Count(t => t.DotChatId == root.Id && t.State is not DotTaskState.DeliveryFailed and not DotTaskState.Delivered) >= 64)
-                    throw new ChatManagementException("TaskLimit", "Too many outstanding Dot tasks; wait for existing work.");
+                var outstanding = await ToDotTaskStore.ReadAsync(storage, cancellationToken, includeDelivered: false);
+                if (outstanding.Count(t => t.ToDotChatId == root.Id && t.State is not ToDotTaskState.DeliveryFailed and not ToDotTaskState.Delivered) >= 64)
+                    throw new ChatManagementException("TaskLimit", "Too many outstanding ToDot tasks; wait for existing work.");
                 var existing = (await repository.GetAllAsync(storage, cancellationToken))
                     .Where(t => t.ParentChatId == root.Id && string.Equals(t.Title, topic, StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (existing.Length > 1)
@@ -88,17 +88,17 @@ internal sealed class BuiltInDotMcpServerTools
                 {
                     var currentStorage = Path.GetFullPath((await settings.GetSettingsAsync(cancellationToken)).SavedChats.StorageRoot);
                     if (!string.Equals(storage, currentStorage, StringComparison.OrdinalIgnoreCase))
-                        throw new ChatManagementException("StorageChanged", "Restore the Dot from the current Saved Chats directory before creating a new topic.");
+                        throw new ChatManagementException("StorageChanged", "Restore the ToDot from the current Saved Chats directory before creating a new topic.");
                     var child = await BuiltInChatManagementMcpServerTools.CreateManagedChildAsync(manager, catalog, resolver,
-                        settings, root.Id, DotAgentDefinitions.TopicId.ToString("D"), topic, null, null, cancellationToken);
+                        settings, root.Id, ToDotAgentDefinitions.TopicId.ToString("D"), topic, null, null, cancellationToken);
                     id = child.Id;
                 }
-                if (original is not null && outstanding.FirstOrDefault(t => t.DotChatId == root.Id &&
+                if (original is not null && outstanding.FirstOrDefault(t => t.ToDotChatId == root.Id &&
                     t.TopicChatId == id && t.OriginalMessageId == original.Id && t.Request == request.Trim()) is { } accepted)
                     return new { taskId = accepted.Id, chatId = id, status = accepted.State.ToString() };
-                var task = new DotTask(Guid.NewGuid(), root.Id, id, topic, request.Trim(), DateTimeOffset.UtcNow,
+                var task = new ToDotTask(Guid.NewGuid(), root.Id, id, topic, request.Trim(), DateTimeOffset.UtcNow,
                     OriginalMessageId: original?.Id, OriginalUserMessage: original?.Content, RecallMemory: recallMemory);
-                await DotTaskStore.SaveAsync(storage, task, cancellationToken);
+                await ToDotTaskStore.SaveAsync(storage, task, cancellationToken);
                 return new { taskId = task.Id, chatId = id, status = "Queued" };
             }
             finally { dispatcher.RouteGate.Release(); }
@@ -113,19 +113,19 @@ internal sealed class BuiltInDotMcpServerTools
             return Task.FromResult<object>(new { status = "DirectResponse" });
         });
 
-    [McpServerTool(Name = "list_dot_tasks", ReadOnly = true, UseStructuredContent = true)]
-    [Description("Lists outstanding and recent Dot requests and their statuses. Failed deliveries retain the result here.")]
+    [McpServerTool(Name = ToDotAgentDefinitions.OutstandingTasksTool, ReadOnly = true, UseStructuredContent = true)]
+    [Description("Lists outstanding and recent ToDot requests and their statuses. Failed deliveries retain the result here.")]
     public static Task<object> ListTasksAsync(ChatManager manager, ChatSessionIdentity identity,
         CancellationToken cancellationToken = default) =>
         BuiltInChatManagementMcpServerTools.SafeAsync(async () =>
         {
             var root = Root(manager, identity);
-            var tasks = await DotTaskStore.ReadAsync(root.Runtime.SavedStorageRoot!, cancellationToken);
-            var own = tasks.Where(t => t.DotChatId == root.Id).Reverse().ToArray();
-            var active = own.Where(t => t.State != DotTaskState.Delivered).ToArray();
-            return new { tasks = active.Take(64).Concat(own.Where(t => t.State == DotTaskState.Delivered).Take(8))
+            var tasks = await ToDotTaskStore.ReadAsync(root.Runtime.SavedStorageRoot!, cancellationToken);
+            var own = tasks.Where(t => t.ToDotChatId == root.Id).Reverse().ToArray();
+            var active = own.Where(t => t.State != ToDotTaskState.Delivered).ToArray();
+            return new { tasks = active.Take(64).Concat(own.Where(t => t.State == ToDotTaskState.Delivered).Take(8))
                 .Select(t => new { taskId = t.Id, topic = t.Topic, status = t.State.ToString(),
-                    result = t.State == DotTaskState.DeliveryFailed ? t.Result is { Length: > 4000 } ? t.Result[..4000] + "…" : t.Result : null,
+                    result = t.State == ToDotTaskState.DeliveryFailed ? t.Result is { Length: > 4000 } ? t.Result[..4000] + "…" : t.Result : null,
                     error = t.Error }).ToArray(), hasMore = active.Length > 64 };
         });
 
@@ -147,7 +147,7 @@ internal sealed class BuiltInDotMcpServerTools
             return new { status = "Updated" };
         });
 
-    [McpServerTool(Name = "report_to_dot", UseStructuredContent = true)]
+    [McpServerTool(Name = ToDotAgentDefinitions.ReportTool, UseStructuredContent = true)]
     [Description("Delivers a meaningful later update, for example from a scheduled external check. Normal delegated results are already delivered automatically.")]
     public static Task<object> ReportAsync(ChatManager manager, ChatSessionIdentity identity, ISavedChatService saved,
         [Description("Verified new information to tell the user.")] string report, CancellationToken cancellationToken = default) =>
@@ -156,13 +156,13 @@ internal sealed class BuiltInDotMcpServerTools
             var chat = Topic(manager, identity);
             var rootId = chat.ParentChatId!.Value;
             var root = await saved.GetAsync(chat.Runtime.SavedStorageRoot!, rootId, cancellationToken);
-            if (!DotAgentDefinitions.IsDot(root?.Launch.RuntimeReference?.Id))
-                throw new ChatManagementException("DotRequired", "The parent must be a saved Dot.");
+            if (!ToDotAgentDefinitions.IsToDot(root?.Launch.RuntimeReference?.Id))
+                throw new ChatManagementException("ToDotRequired", "The parent must be a saved ToDot.");
             if (string.IsNullOrWhiteSpace(report) || report.Length > 24000)
                 throw new ChatManagementException("InvalidReport", "Provide a nonempty report up to 24000 characters.");
-            var task = new DotTask(Guid.NewGuid(), rootId, chat.Id, chat.Title, "Later topic update",
-                DateTimeOffset.UtcNow, DotTaskState.Ready, Result: report.Trim());
-            await DotTaskStore.SaveAsync(chat.Runtime.SavedStorageRoot!, task, cancellationToken);
+            var task = new ToDotTask(Guid.NewGuid(), rootId, chat.Id, chat.Title, "Later topic update",
+                DateTimeOffset.UtcNow, ToDotTaskState.Ready, Result: report.Trim());
+            await ToDotTaskStore.SaveAsync(chat.Runtime.SavedStorageRoot!, task, cancellationToken);
             return new { taskId = task.Id, status = "Queued" };
         });
 }

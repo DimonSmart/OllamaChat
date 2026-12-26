@@ -13,10 +13,10 @@ public class AppChatMessageViewModel
     public string RawContent { get; set; } = string.Empty;
     public string Content { get; set; } = string.Empty;
     public string HtmlContent { get; set; } = string.Empty;
-    private DotMessagePresentation? dotPresentation;
-    public string DisplayContent => dotPresentation?.VisibleText ?? Content;
-    public string DisplayHtmlContent => dotPresentation is null ? HtmlContent : AppMarkdown.ToHtmlModelOutput(dotPresentation.VisibleText);
-    public string? DotRoutingRawText => dotPresentation?.RawText;
+    private ToDotMessagePresentation? toDotPresentation;
+    public string DisplayContent => toDotPresentation?.VisibleText ?? Content;
+    public string DisplayHtmlContent => toDotPresentation is null ? HtmlContent : AppMarkdown.ToHtmlModelOutput(toDotPresentation.VisibleText);
+    public string? ToDotRoutingRawText => toDotPresentation?.RawText;
     public IReadOnlyCollection<string> ThinkSegments { get; set; } = [];
     public IReadOnlyCollection<string> HtmlThinkSegments { get; set; } = [];
     public IReadOnlyCollection<ToolInvocationViewState> ToolInvocations { get; set; } = [];
@@ -36,8 +36,8 @@ public class AppChatMessageViewModel
     public AppChatMessageViewModel UpdateFromDomainModel(IAppChatMessage message)
     {
         Id = message.Id;
-        dotPresentation = DotMessagePresentation.Project(message);
-        RawContent = dotPresentation?.RawText ?? message.Content;
+        toDotPresentation = ToDotMessagePresentation.Project(message);
+        RawContent = toDotPresentation?.RawText ?? message.Content;
         MsgDateTime = message.MsgDateTime;
         Role = message.Role;
         AgentId = message.AgentId;
