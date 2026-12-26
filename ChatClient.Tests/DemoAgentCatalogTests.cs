@@ -276,6 +276,17 @@ public sealed class DemoAgentCatalogTests
     }
 
     [Fact]
+    public async Task UpgradePreservesRetiredTemplateAuthorizedForToDot()
+    {
+        var fixture = new Fixture();
+        var legacyPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Fixtures", "demo-agent-catalog-before.json"));
+        fixture.Agents.AddRange(JsonSerializer.Deserialize<List<AgentTemplateDefinition>>(await File.ReadAllTextAsync(legacyPath, TestContext.Current.CancellationToken), new JsonSerializerOptions(JsonSerializerDefaults.Web))!);
+        fixture.Settings.ToDotRouting.AgentTemplateIds.Add(RustId);
+        await fixture.Seeder.SeedAsync();
+        Assert.Contains(fixture.Agents, agent => agent.Id == RustId);
+    }
+
+    [Fact]
     public async Task EmptyExternalSeedDoesNotInventConnectionsAndPreservesExistingExternalConfiguration()
     {
         var fixture = new Fixture();
@@ -301,6 +312,7 @@ public sealed class DemoAgentCatalogTests
         public List<AgentTemplateDefinition> Agents { get; private set; } = [];
         public List<FileAccessProviderProfile> Profiles { get; private set; } = [];
         public IReadOnlyCollection<SavedWorkflowDefinition> WorkflowReferences { get; set; } = [];
+        public UserSettings Settings { get; } = new();
         public IHostEnvironment Environment { get; }
         public AgentTemplateSeeder Seeder { get; }
 
@@ -325,8 +337,10 @@ public sealed class DemoAgentCatalogTests
                 });
             var workflowRepo = new Mock<IWorkflowDefinitionRepository>();
             workflowRepo.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => WorkflowReferences);
+            var settingsRepo = new Mock<IUserSettingsRepository>();
+            settingsRepo.Setup(x => x.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Settings);
             Seeder = new AgentTemplateSeeder(agentRepo.Object, new ConfigurationBuilder().Build(), Environment,
-                NullLogger<AgentTemplateSeeder>.Instance, fileRepo.Object, workflowRepo.Object);
+                NullLogger<AgentTemplateSeeder>.Instance, fileRepo.Object, workflowRepo.Object, userSettingsRepository: settingsRepo.Object);
         }
     }
 

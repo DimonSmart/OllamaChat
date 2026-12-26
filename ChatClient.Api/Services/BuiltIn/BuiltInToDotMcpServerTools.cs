@@ -28,7 +28,7 @@ internal sealed class BuiltInToDotMcpServerTools
     private static ManagedChatSession Topic(ChatManager manager, ChatSessionIdentity identity)
     {
         var chat = manager.GetSession(BuiltInChatManagementMcpServerTools.RequireCaller(manager, identity))!;
-        if (chat.ParentChatId is null || chat.Runtime.SavedStorageRoot is null)
+        if (chat.ParentChatId is null || chat.Runtime.SavedStorageRoot is null || !chat.Runtime.IsToDotTopic)
             throw new ChatManagementException("TopicRequired", "This tool requires a saved child chat.");
         return chat;
     }
@@ -47,18 +47,20 @@ internal sealed class BuiltInToDotMcpServerTools
                     t.TopicDescription?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)).ToArray();
             return new { topics = topics.Take(64)
                 .Select(t => new { chatId = t.Id, title = t.Title, description = t.TopicDescription,
+                    agentId = t.RuntimeReference?.Id, agentName = t.AgentName,
                     status = manager.GetSession(t.Id)?.Status.ToString() ?? "Closed" }).ToArray(), hasMore = topics.Length > 64 };
         });
 
     [McpServerTool(Name = "delegate_topic", UseStructuredContent = true)]
-    [Description("Queues a request for the topic with this title (case-insensitive), creating a new topic agent if needed. Set recallMemory=true when the user explicitly wants to recover a prior discussion or archived fact. Returns immediately; the ToDot is awakened automatically with the result.")]
+    [Description("Queues a request for the topic with this title (case-insensitive), creating a new topic if needed. For new work requiring specialist tools, choose an allowed agentId from the routing catalog; omit it for the default topic agent or to reuse the existing topic agent. Set recallMemory=true only for explicit memory recall. Returns immediately; ToDot receives the result automatically.")]
     public static Task<object> DelegateTopicAsync(ChatManager manager, ChatSessionIdentity identity,
         ISavedChatRepository repository, IAgentDefinitionCatalog catalog, IAgentSessionDefinitionResolver resolver,
-        IUserSettingsService settings, ToDotTaskDispatcher dispatcher,
+        IUserSettingsService settings, ToDotTaskDispatcher dispatcher, IWorkspaceResolver workspaceResolver,
         [Description("Exact existing topic title, or a short title for a new subject.")] string topic,
-        [Description("Task for the chosen agent. The original human input is also forwarded automatically.")] string request,
+        [Description("Self-contained task for the chosen agent: include exact project names, repository owner/name or URL, file references and all relevant constraints from the conversation. The latest human input is attached automatically, not earlier exchanges.")] string request,
         CancellationToken cancellationToken = default,
-        [Description("True for an explicit request to search this topic's archived memories. Makes the topic call search_memories before answering when an archive is available. False for ordinary new work.")] bool recallMemory = false) =>
+        [Description("True for an explicit request to search this topic's archived memories. Makes the topic call search_memories before answering when an archive is available. False for ordinary new work.")] bool recallMemory = false,
+        [Description("Allowed saved agent ID from the routing catalog for a new topic. Existing topics retain their own agent; a different ID requires another topic title.")] string? agentId = null) =>
         BuiltInChatManagementMcpServerTools.SafeAsync(async () =>
         {
             var root = Root(manager, identity);
@@ -82,15 +84,38 @@ internal sealed class BuiltInToDotMcpServerTools
                     .Where(t => t.ParentChatId == root.Id && string.Equals(t.Title, topic, StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (existing.Length > 1)
                     throw new ChatManagementException("AmbiguousTopic", "More than one child has this title; rename one in Chats.");
+                var configuration = await settings.GetSettingsAsync(cancellationToken);
+                var policy = configuration.ToDotRouting;
                 Guid id;
-                if (existing.Length == 1) { id = existing[0].Id; topic = existing[0].Title; }
+                if (existing.Length == 1)
+                {
+                    var saved = existing[0];
+                    var selected = ToDotRoutingPolicy.ChooseAgent(policy, agentId, saved.RuntimeReference?.Id ?? "");
+                    if (selected != ToDotAgentDefinitions.TopicId)
+                    {
+                        var document = await repository.GetAsync(storage, saved.Id, cancellationToken)
+                            ?? throw new ChatManagementException("TopicUnavailable", "The saved topic no longer exists.");
+                        if (!document.Launch.Overrides.IsToDotTopic)
+                            throw new ChatManagementException("TopicAgentMismatch", "This chat is not a persistent ToDot topic; choose another title.");
+                        var descriptor = await catalog.FindAsync(ToDotRoutingPolicy.Reference(selected), cancellationToken)
+                            ?? throw new ChatManagementException("AgentNotFound", "The saved topic agent is unavailable.");
+                        await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, workspaceResolver, cancellationToken,
+                            document.Launch.Overrides.WorkspacePath, document.Launch.Overrides.SandboxProfileId, reuse: true);
+                    }
+                    id = saved.Id;
+                    topic = saved.Title;
+                }
                 else
                 {
-                    var currentStorage = Path.GetFullPath((await settings.GetSettingsAsync(cancellationToken)).SavedChats.StorageRoot);
-                    if (!string.Equals(storage, currentStorage, StringComparison.OrdinalIgnoreCase))
+                    var currentStorage = Path.GetFullPath(configuration.SavedChats.StorageRoot);
+                    if (!ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(storage, currentStorage))
                         throw new ChatManagementException("StorageChanged", "Restore the ToDot from the current Saved Chats directory before creating a new topic.");
+                    var selected = ToDotRoutingPolicy.ChooseAgent(policy, agentId);
+                    var descriptor = await catalog.FindAsync(ToDotRoutingPolicy.Reference(selected), cancellationToken)
+                        ?? throw new ChatManagementException("AgentNotFound", "The selected saved agent was not found.");
+                    var (workspace, sandbox) = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, workspaceResolver, cancellationToken);
                     var child = await BuiltInChatManagementMcpServerTools.CreateManagedChildAsync(manager, catalog, resolver,
-                        settings, root.Id, ToDotAgentDefinitions.TopicId.ToString("D"), topic, null, null, cancellationToken);
+                        settings, root.Id, selected.ToString("D"), topic, workspace, sandbox, cancellationToken, isToDotTopic: true);
                     id = child.Id;
                 }
                 if (original is not null && outstanding.FirstOrDefault(t => t.ToDotChatId == root.Id &&

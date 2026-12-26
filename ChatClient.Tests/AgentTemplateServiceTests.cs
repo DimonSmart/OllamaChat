@@ -10,6 +10,31 @@ namespace ChatClient.Tests;
 public class AgentTemplateServiceTests
 {
     [Fact]
+    public async Task DefaultSandboxProfileIsOptionalAndPersistsAcrossTemplateReload()
+    {
+        var tempFile = Path.GetTempFileName();
+        File.WriteAllText(tempFile, "[]");
+        try
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["AgentTemplates:FilePath"] = tempFile }).Build();
+            using var loggerFactory = new LoggerFactory();
+            AgentTemplateService NewService() => new(new AgentTemplateRepository(config, loggerFactory.CreateLogger<AgentTemplateRepository>()));
+            var template = new AgentTemplateDefinition { AgentName = "Coding", EnableShell = true, Content = "Inspect files." };
+            await NewService().CreateAsync(template);
+            Assert.Null((await NewService().GetByIdAsync(template.Id))!.DefaultSandboxProfileId);
+            var profileId = Guid.NewGuid();
+            var edited = (await NewService().GetByIdAsync(template.Id))!.Clone();
+            edited.DefaultSandboxProfileId = profileId;
+            await NewService().UpdateAsync(edited);
+            var reopened = (await NewService().GetByIdAsync(template.Id))!;
+            Assert.Equal(profileId, reopened.DefaultSandboxProfileId);
+            Assert.Equal(profileId, reopened.Clone().DefaultSandboxProfileId);
+        }
+        finally { File.Delete(tempFile); }
+    }
+
+    [Fact]
     public async Task CreatePrompt_AssignsUniqueIdWhenCallerSendsEmptyGuid()
     {
         var tempFile = Path.GetTempFileName();

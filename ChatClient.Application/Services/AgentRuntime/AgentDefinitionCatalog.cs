@@ -97,6 +97,7 @@ public sealed class AgentDefinitionCatalog(
             RuntimeKind = AgentRuntimeKind.LlmAgent,
             AvatarText = agent.AvatarText ?? string.Empty,
             ConfiguredModel = new ServerModelSelection(agent.LlmId, agent.ModelName),
+            ConfiguredSandboxProfileId = agent.DefaultSandboxProfileId,
             ModelRequirement = AgentModelRequirement.Required,
             LaunchCapabilities = launchCapabilities,
             DefaultMcpServerBindings = agent.McpServerBindings

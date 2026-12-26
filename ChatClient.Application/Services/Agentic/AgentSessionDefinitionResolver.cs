@@ -25,6 +25,7 @@ public sealed record AgentSessionOverrides
     public IReadOnlyList<McpServerSessionBinding>? McpServerBindings { get; init; }
     public string? WorkspacePath { get; init; }
     public Guid? SandboxProfileId { get; init; }
+    public bool IsToDotTopic { get; init; }
 
     public AgentSessionOverrides Snapshot() =>
         new()
@@ -33,7 +34,8 @@ public sealed record AgentSessionOverrides
                 .Select(static binding => binding.Clone())
                 .ToList(),
             WorkspacePath = WorkspacePath,
-            SandboxProfileId = SandboxProfileId
+            SandboxProfileId = SandboxProfileId,
+            IsToDotTopic = IsToDotTopic
         };
 }
 
@@ -262,13 +264,15 @@ public sealed class AgentSessionDefinitionResolver(
             }
         }
 
-        if (descriptor.LaunchCapabilities.RequiresFunctionCalling && model is not null &&
+        if ((descriptor.LaunchCapabilities.RequiresFunctionCalling || request.Overrides.IsToDotTopic) && model is not null &&
             !await launchCapabilityValidator.SupportsFunctionCallingAsync(model, cancellationToken))
         {
             problems.Add(new AgentDefinitionLaunchProblem(
                 descriptor.LaunchCapabilities.SupportsSandboxProfile
                     ? "The selected model does not support function calling required by shell execution."
-                    : "The selected model does not support function calling required by File Access."));
+                    : request.Overrides.IsToDotTopic
+                        ? "The selected model does not support function calling required by ToDot topic memory."
+                        : "The selected model does not support function calling required by File Access."));
         }
 
         return (new AgentDefinitionLaunchValidation

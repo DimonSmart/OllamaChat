@@ -22,7 +22,7 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
     public void SetWorkspace(string workspace)
     {
         if (_strictWorkspaceBoundary)
-            throw new InvalidOperationException("The CLI workspace cannot be changed during execution.");
+            throw new InvalidOperationException("This isolated workspace cannot be changed during execution.");
         var normalized = ValidateWorkspace(workspace);
         Interlocked.Exchange(ref _inner, new FileSystemAgentFileStore(normalized));
         WorkspacePath = normalized;
@@ -82,7 +82,7 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
         if (relative == ".." ||
             relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
             Path.IsPathFullyQualified(relative))
-            throw new UnauthorizedAccessException("File operation is outside the CLI workspace.");
+            throw new UnauthorizedAccessException("File operation is outside the isolated workspace.");
 
         // Reject links and Windows reparse points anywhere in the path, including
         // intermediate directories. Do not trust a lexically in-workspace path.
@@ -97,11 +97,11 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
                 ? (FileSystemInfo)new DirectoryInfo(cursor)
                 : new FileInfo(cursor);
             if (info.LinkTarget is not null)
-                throw new UnauthorizedAccessException("Symbolic links are not permitted in CLI File Access.");
+                throw new UnauthorizedAccessException("Symbolic links are not permitted in isolated File Access.");
             try
             {
                 if ((File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0)
-                    throw new UnauthorizedAccessException("Filesystem aliases are not permitted in CLI File Access.");
+                    throw new UnauthorizedAccessException("Filesystem aliases are not permitted in isolated File Access.");
             }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }

@@ -39,6 +39,9 @@ public class UserSettings
     public string WorkspacesRoot { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OllamaChat", "Workspaces");
 
+    [JsonPropertyName("toDotRouting")]
+    public ToDotRoutingSettings ToDotRouting { get; set; } = new();
+
     [JsonPropertyName("savedChats")]
     public SavedChatsSettings SavedChats { get; set; } = new();
 }

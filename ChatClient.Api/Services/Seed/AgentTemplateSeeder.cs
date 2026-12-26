@@ -15,7 +15,8 @@ public sealed class AgentTemplateSeeder(
     IFileAccessProviderProfileRepository? fileAccessProfileRepository = null,
     IWorkflowDefinitionRepository? workflowRepository = null,
     IScheduledTaskRepository? scheduledTaskRepository = null,
-    ISavedChatService? savedChats = null)
+    ISavedChatService? savedChats = null,
+    IUserSettingsRepository? userSettingsRepository = null)
 {
     private static readonly Guid FallbackDefaultAssistantId = Guid.Parse("8d0f96a8-f827-4529-a5e9-c924dad2b6fc");
     private static readonly Guid SeededDefaultAssistantId = Guid.Parse("8ded8ce4-944a-4db7-9da4-96fd3ab17638");
@@ -136,11 +137,13 @@ public sealed class AgentTemplateSeeder(
         IReadOnlyCollection<SavedWorkflowDefinition> workflows;
         IReadOnlyList<ScheduledTaskDefinition> scheduled;
         IReadOnlyList<SavedChatSummary> chats;
+        IReadOnlyCollection<Guid> toDotTemplates;
         try
         {
             workflows = workflowRepository is null ? [] : await workflowRepository.GetAllAsync();
             scheduled = scheduledTaskRepository is null ? [] : await scheduledTaskRepository.GetAllAsync();
             chats = savedChats is null ? [] : await savedChats.GetAllAsync();
+            toDotTemplates = (userSettingsRepository is null ? null : await userSettingsRepository.GetAsync())?.ToDotRouting.AgentTemplateIds ?? [];
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -153,6 +156,7 @@ public sealed class AgentTemplateSeeder(
         {
             var id = template.Id;
             if (existing.Any(other => other.Id != id && other.BackgroundAgentIds.Contains(id)) ||
+                toDotTemplates.Contains(id) ||
                 scheduled.Any(task => task.AgentExecution?.AgentId == id) ||
                 chats.Any(chat => Guid.TryParse(chat.RuntimeReference?.Id, out var referenceId) && referenceId == id) ||
                 workflows.Any(workflow => workflow.SourceCode.Contains(id.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
@@ -743,6 +747,7 @@ public sealed class AgentTemplateSeeder(
                left.SkillsProviderProfileId == right.SkillsProviderProfileId &&
                left.CompactionProfileId == right.CompactionProfileId &&
                left.RagProviderProfileId == right.RagProviderProfileId &&
+               left.DefaultSandboxProfileId == right.DefaultSandboxProfileId &&
                left.EnableShell == right.EnableShell &&
                left.EnableFileMemory == right.EnableFileMemory &&
                left.ContinueUntilTodosComplete == right.ContinueUntilTodosComplete &&
