@@ -1,5 +1,6 @@
 using ChatClient.Api.Services.Dreaming;
 using Microsoft.Extensions.AI;
+using Microsoft.Agents.AI;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
@@ -53,7 +54,7 @@ internal sealed class DreamingChatContext(DreamingService dreaming, Guid chatId,
         for (var i = 0; i < input.Count; i++)
             if (input[i].Role == ChatRole.User && input[i].MessageId == requestedInputId)
                 index = i;
-        if (index < 0 || input.Skip(index + 1).Any(m => m.Role == ChatRole.User) ||
+        if (index < 0 || input.Skip(index + 1).Any(m => m.Role == ChatRole.User && m.GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External) ||
             input.Skip(index + 1).SelectMany(m => m.Contents).OfType<FunctionCallContent>()
                 .Any(c => c.Name == "search_memories"))
             return options;

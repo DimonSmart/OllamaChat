@@ -384,6 +384,10 @@ public sealed class AgenticRuntimeAgentFactory(
                 rootChatClient = new DreamingChatClient(rootChatClient, dreamingContext);
             }
 
+            if (fileMemoryStore is not null && !request.RuntimeResources.IsHeadlessExecution &&
+                (request.RuntimeResources.IsToDotTopic || request.Agent.Id == ToDotAgentDefinitions.TopicId))
+                rootChatClient = new ToDotTopicContextChatClient(rootChatClient);
+
             var runtimeAgent = HarnessRuntimeAgentBuilder.Create(
                 rootChatClient, request, server, toolSet, knowledgeSearchService, hasConfiguredKnowledge,
                 ragConfiguration, todoProfile, agentModeProfile, fileAccessProfile,
