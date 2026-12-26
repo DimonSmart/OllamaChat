@@ -226,7 +226,7 @@ public sealed class DockerSandboxProvider(
     internal static string CreateContainerName(string sessionId) =>
         $"ollamachat-sandbox-{sessionId.ToLowerInvariant()}-{Guid.NewGuid():N}";
 
-    private static string ResolveDockerBinaryPath()
+    internal static string ResolveDockerBinaryPath()
     {
         var executable = OperatingSystem.IsWindows() ? "docker.exe" : "docker";
         foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
@@ -296,7 +296,7 @@ public sealed class DockerSandboxProvider(
                ?? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
     }
 
-    private static bool TryParseUser(string value, out ContainerUser user)
+    internal static bool TryParseUser(string value, out ContainerUser user)
     {
         user = ContainerUser.Default;
         var parts = value.Split(':', StringSplitOptions.TrimEntries);

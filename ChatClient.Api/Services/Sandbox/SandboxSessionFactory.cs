@@ -1,20 +1,31 @@
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.Sandbox;
+using ChatClient.Api.Services.ToDot;
+using ChatClient.Domain.Models;
 
 namespace ChatClient.Api.Services.Sandbox;
 
 public sealed class SandboxSessionFactory(
     ISandboxProfileService sandboxProfileService,
     ISandboxProviderRegistry sandboxProviderRegistry,
-    ILogger<SandboxSessionFactory> logger) : ISandboxSessionFactory
+    ILogger<SandboxSessionFactory> logger,
+    SharedDockerSessionRegistry sharedRegistry, IUserSettingsService userSettings, IWorkspaceResolver workspaceResolver) : ISandboxSessionFactory
 {
-    public async Task<SandboxSessionHandle> StartAsync(
+    public Task<SandboxSessionHandle> StartAsync(
         Guid profileId,
         string workspacePath,
         string sessionId,
         CancellationToken cancellationToken = default,
-        IProgress<ChatSessionStartProgress>? progress = null)
+        IProgress<ChatSessionStartProgress>? progress = null) =>
+        StartCoreAsync(profileId, workspacePath, sessionId, null, cancellationToken, progress);
+
+    public Task<SandboxSessionHandle> StartSharedAsync(Guid profileId, string workspacePath, string sessionId, Guid toDotId,
+        CancellationToken cancellationToken = default, IProgress<ChatSessionStartProgress>? progress = null) =>
+        StartCoreAsync(profileId, workspacePath, sessionId, toDotId, cancellationToken, progress);
+
+    private async Task<SandboxSessionHandle> StartCoreAsync(Guid profileId, string workspacePath, string sessionId, Guid? toDotId,
+        CancellationToken cancellationToken, IProgress<ChatSessionStartProgress>? progress)
     {
         if (string.IsNullOrWhiteSpace(workspacePath))
         {
@@ -24,6 +35,20 @@ public sealed class SandboxSessionFactory(
         var normalizedWorkspacePath = Path.GetFullPath(workspacePath);
         var profile = await sandboxProfileService.GetByIdAsync(profileId)
             ?? throw new InvalidOperationException($"Sandbox profile '{profileId}' was not found.");
+        string? sharedRoot = null;
+        var sharedAutoApprove = false;
+        if (toDotId is Guid owner)
+        {
+            var policy = (await userSettings.GetSettingsAsync(cancellationToken)).ToDotRouting;
+            if (policy.SharedSandboxProfileId != profileId || policy.WorkspaceId is not Guid baseId ||
+                !string.Equals(profile.ProviderType, DockerSandboxProvider.ProviderType, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Select this shared Docker profile and its base workspace in ToDot settings before opening the topic.");
+            var approved = await workspaceResolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: baseId), cancellationToken)
+                ?? throw new InvalidOperationException("The approved ToDot workspace is unavailable.");
+            sharedAutoApprove = policy.SharedSandboxAutoApprove;
+            sharedRoot = ToDotRoutingPolicy.SharedWorkspaceRoot(approved.Path, owner, create: false);
+            normalizedWorkspacePath = ToDotRoutingPolicy.ValidateExistingWorkspace(sharedRoot, normalizedWorkspacePath);
+        }
         var provider = sandboxProviderRegistry.GetRequired(profile.ProviderType);
         var definition = provider.ParseDefinition(profile.Configuration);
         var validation = provider.ValidateDefinition(definition);
@@ -58,16 +83,16 @@ public sealed class SandboxSessionFactory(
             progress?.Report(new ChatSessionStartProgress(
                 ChatSessionStartStage.StartingSandbox,
                 $"Starting {provider.DisplayName} sandbox from {summary.Image}...{Environment.NewLine}The image may be downloaded on first launch."));
-            sandbox = await provider.CreateAsync(
-                definition,
-                new SandboxCreateContext
-                {
-                    ProfileId = profile.Id,
-                    SessionId = sessionId,
-                    WorkspacePath = normalizedWorkspacePath,
-                    ProfileName = profile.Name
-                },
-                cancellationToken);
+            var context = new SandboxCreateContext
+            {
+                ProfileId = profile.Id,
+                SessionId = sessionId,
+                WorkspacePath = normalizedWorkspacePath,
+                ProfileName = profile.Name
+            };
+            sandbox = toDotId is Guid sharedOwner && sharedRoot is not null
+                ? await sharedRegistry.AcquireAsync(sharedOwner, (DockerSandboxDefinition)definition, context, sharedRoot, profile.Configuration, cancellationToken)
+                : await provider.CreateAsync(definition, context, cancellationToken);
             await sandbox.InitializeAsync(cancellationToken);
             progress?.Report(new ChatSessionStartProgress(
                 ChatSessionStartStage.VerifyingSandbox,
@@ -100,7 +125,8 @@ public sealed class SandboxSessionFactory(
                 Summary = summary,
                 WorkspacePath = normalizedWorkspacePath,
                 Instance = sandbox,
-                AutoApproveShellCommands = provider.SupportsAutoApproveShellCommands && profile.AutoApproveShellCommands
+                AutoApproveShellCommands = provider.SupportsAutoApproveShellCommands &&
+                    (toDotId is null ? profile.AutoApproveShellCommands : sharedAutoApprove)
             };
         }
         catch
@@ -125,7 +151,7 @@ public sealed class SandboxSessionFactory(
         CancellationToken cancellationToken)
     {
         var result = await sandbox.ExecuteAsync(
-            "test \"$(pwd)\" = \"/workspace\" && test -d /workspace && test -w /workspace && command -v bash >/dev/null",
+            $"test \"$(pwd)\" = \"{sandbox.ContainerWorkspacePath}\" && test -d . && test -w . && command -v bash >/dev/null",
             cancellationToken);
         if (result.ExitCode == 0)
         {

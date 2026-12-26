@@ -49,6 +49,10 @@ public interface ISandboxSessionFactory
         string sessionId,
         CancellationToken cancellationToken = default,
         IProgress<ChatSessionStartProgress>? progress = null);
+
+    Task<SandboxSessionHandle> StartSharedAsync(Guid profileId, string workspacePath, string sessionId, Guid toDotId,
+        CancellationToken cancellationToken = default, IProgress<ChatSessionStartProgress>? progress = null) =>
+        throw new NotSupportedException("Shared ToDot sandbox sessions are not supported.");
 }
 
 public interface ISandbox : IAsyncDisposable
@@ -56,6 +60,8 @@ public interface ISandbox : IAsyncDisposable
     string ProviderType { get; }
 
     string WorkspacePath { get; }
+
+    string ContainerWorkspacePath => "/workspace";
 
     SandboxState State { get; }
 

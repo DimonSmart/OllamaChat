@@ -53,7 +53,8 @@ internal static class ToDotRoutingPolicy
                 mcpServers = descriptor.DefaultMcpServerBindings.Where(b => b.Enabled).Take(8).Select(b => new
                 { name = b.ServerName, tools = b.SelectAllTools ? ["all"] : b.SelectedTools.Take(16).ToArray() }),
                 configured = (!capabilities.SupportsWorkspace || policy.WorkspaceId is not null) &&
-                    (!capabilities.SupportsSandboxProfile || descriptor.ConfiguredSandboxProfileId is Guid sandboxId && sandboxId != Guid.Empty)
+                    (!capabilities.SupportsSandboxProfile || (policy.SharedSandboxProfileId ?? descriptor.ConfiguredSandboxProfileId) is Guid sandboxId && sandboxId != Guid.Empty &&
+                        (policy.SharedSandboxProfileId is null || descriptor.ConfiguredSandboxProfileId is null || descriptor.ConfiguredSandboxProfileId == policy.SharedSandboxProfileId))
             });
         }
         return agents.ToArray();
@@ -83,12 +84,15 @@ internal static class ToDotRoutingPolicy
 
     internal static async Task<(string? Workspace, string? Sandbox)> PrepareResourcesAsync(ToDotRoutingSettings policy,
         AgentDefinitionDescriptor descriptor, IWorkspaceResolver workspaceResolver, CancellationToken token, string? existingWorkspace = null,
-        Guid? existingSandbox = null, bool reuse = false)
+        Guid? existingSandbox = null, bool reuse = false, Guid? toDotId = null)
     {
         if (!descriptor.IsDefinitionValid)
             throw new ChatManagementException("TopicAgentUnavailable", "The selected saved agent has an invalid configuration.");
         var capabilities = descriptor.LaunchCapabilities;
-        Guid? sandbox = capabilities.SupportsSandboxProfile ? descriptor.ConfiguredSandboxProfileId : null;
+        var shared = capabilities.SupportsSandboxProfile && policy.SharedSandboxProfileId is not null;
+        if (shared && descriptor.ConfiguredSandboxProfileId is Guid configured && configured != policy.SharedSandboxProfileId)
+            throw new ChatManagementException("TopicLaunchPolicyChanged", "The agent's default sandbox profile differs from ToDot's shared profile. Configure compatible profiles before delegation.");
+        Guid? sandbox = capabilities.SupportsSandboxProfile ? policy.SharedSandboxProfileId ?? descriptor.ConfiguredSandboxProfileId : null;
         if (capabilities.SupportsSandboxProfile && (sandbox is null || sandbox == Guid.Empty))
             throw new ChatManagementException("TopicLaunchPolicyRequired", "Set Default sandbox profile on this saved agent in Agents → Edit template → Tools before delegating.");
         if (reuse && existingSandbox != sandbox)
@@ -112,9 +116,34 @@ internal static class ToDotRoutingPolicy
             throw new ChatManagementException("TopicWorkspaceUnavailable", ex.Message);
         }
         var basePath = Path.GetFullPath(baseWorkspace.Path);
+        if (shared)
+        {
+            if (toDotId is not Guid owner || owner == Guid.Empty)
+                throw new ChatManagementException("TopicLaunchPolicyRequired", "A saved ToDot identity is required for a shared sandbox.");
+            basePath = SharedWorkspaceRoot(basePath, owner, create: !reuse);
+        }
         var workspace = reuse ? ValidateExistingWorkspace(basePath, existingWorkspace) : CreateWorkspace(basePath);
         return (workspace, sandbox?.ToString("D"));
     }
+
+    internal static string SharedWorkspaceRoot(string basePath, Guid toDotId, bool create)
+    {
+        var baseDirectory = Path.GetFullPath(basePath);
+        RequirePlainDirectory(baseDirectory);
+        var root = Path.Combine(baseDirectory, "todot-root-" + toDotId.ToString("N"));
+        if (create && !Directory.Exists(root))
+        {
+            Directory.CreateDirectory(root);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(root, File.GetUnixFileMode(baseDirectory));
+        }
+        RequirePlainDirectory(root);
+        return root;
+    }
+
+    internal static bool IsSharedWorkspace(string path, Guid owner) =>
+        string.Equals(Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(path))),
+            "todot-root-" + owner.ToString("N"), StringComparison.Ordinal);
 
     internal static string CreateWorkspace(string basePath)
     {
@@ -162,12 +191,16 @@ internal static class ToDotRoutingPolicy
     {
         var copy = template.Clone();
         copy.EnableFileMemory = true;
-        // The minimal stock topic already has its complete tool surface. Explicitly configured
-        // topic or specialist templates retain their existing bindings and overlay.
+        // The stock topic needs only memory, routing description and blocking questions.
+        // Explicitly configured topic or specialist templates retain their existing bindings and overlay.
         if (copy.Id == ToDotAgentDefinitions.TopicId && copy.Content == MinimalTopicInstructions &&
             copy.McpServerBindings.Count == 1 && copy.McpServerBindings[0] is { IsToDotServer: true, Enabled: true, SelectAllTools: false } route &&
             route.SelectedTools.SequenceEqual(["describe_topic"]))
+        {
+            copy.Content += "\nIf a missing decision genuinely blocks the task, call ask_user so ToDot can show the question. Continue after the answer; otherwise reply directly.";
+            EnsureHumanInput(copy);
             return copy;
+        }
         if (copy.Id == ToDotAgentDefinitions.TopicId)
         {
             copy.Content += "\n\nWhen asked to remember a fact, call file_memory_write and acknowledge only a successful write; reading memory or profile is not saving. Store topic facts only in file_memory, using only flat file names such as notes.md. Retry a rejected name without slashes. If genuinely blocked, call ask_user; otherwise answer the request. The coordinator automatically receives your reply.";
@@ -201,6 +234,12 @@ internal static class ToDotRoutingPolicy
             SelectAllTools = false,
             SelectedTools = ["describe_topic", ToDotAgentDefinitions.ReportTool]
         });
+        EnsureHumanInput(copy);
+        return copy;
+    }
+
+    private static void EnsureHumanInput(AgentTemplateDefinition copy)
+    {
         var humanInput = BuiltInUserInteractionMcpServerTools.Descriptor;
         if (!copy.McpServerBindings.Any(binding => binding.Matches(humanInput)))
         {
@@ -213,6 +252,5 @@ internal static class ToDotRoutingPolicy
                 SelectedTools = [HumanInputTool.Name]
             });
         }
-        return copy;
     }
 }

@@ -104,7 +104,7 @@ internal sealed class SavedChatRestorer(
         ISessionToolApprovalCoordinator? coordinator = null;
         try
         {
-            sandbox = await runtimeBuilder.CreateSandboxSessionAsync(request, descriptor, chat.Id.ToString("N"), cancellationToken, CreateRestoreSandboxProgress(progress));
+            sandbox = await runtimeBuilder.CreateSandboxSessionAsync(request, descriptor, chat.Id.ToString("N"), cancellationToken, CreateRestoreSandboxProgress(progress), chat.ParentChatId);
             if (sandbox is not null)
                 logger.LogInformation("Saved chat sandbox prepared. ChatId={ChatId}, ElapsedMs={ElapsedMs}", chat.Id, Stopwatch.GetElapsedTime(restoreStartedAt).TotalMilliseconds);
             if (kind == AgentDefinitionKind.SavedAgent)

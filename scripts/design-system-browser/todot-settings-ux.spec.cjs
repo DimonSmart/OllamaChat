@@ -105,6 +105,26 @@ test('ToDot allows saved agents, each with its own sandbox, and persists the app
   expect(savedAgent().DefaultSandboxProfileId ?? savedAgent().defaultSandboxProfileId).toBe(configuredSandboxId);
   await page.getByText('Allow saved agents to handle persistent topics.', { exact: false }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('todot-settings.png') });
+
+  // The shared profile is an explicit opt-in, independent from isolated profile approval.
+  const sharedProfile = page.getByRole('combobox', { name: 'Shared ToDot Docker profile', exact: true });
+  const sharedAutomatic = page.getByRole('switch', { name: 'Auto-approve commands in the shared ToDot container', exact: true });
+  await expect(sharedProfile).toHaveValue('Isolated topic containers');
+  await expect(sharedAutomatic).toBeDisabled();
+  await selectOption(page, sharedProfile, '.NET 10 Small');
+  await expect(sharedAutomatic).not.toBeChecked();
+  await sharedAutomatic.check();
+  await save.click();
+  await expect(page.getByText('Application settings saved successfully', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(sharedProfile).toHaveValue('.NET 10 Small');
+  await expect(sharedAutomatic).toBeChecked();
+  expect(policy().sharedSandboxProfileId).toBe(configuredSandboxId);
+  expect(policy().sharedSandboxAutoApprove).toBe(true);
+  await sharedAutomatic.uncheck();
+  await selectOption(page, sharedProfile, 'Isolated topic containers');
+  await save.click();
+  await expect(page.getByText('Application settings saved successfully', { exact: true })).toBeVisible();
 });
 
 
