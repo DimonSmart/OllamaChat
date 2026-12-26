@@ -1673,6 +1673,21 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public void ToDotRouting_CoordinatorRegistersDiscoveryAndRoutingNotMutation()
+    {
+        static AppToolDescriptor Tool(string server, string name, bool readOnly, bool destructive = false) => new(
+            $"{server}:{name}", server, name, name, name, JsonSerializer.SerializeToElement(new { type = "object" }), null,
+            false, readOnly, destructive, false, false, (_, _) => Task.FromResult<object>("ok"));
+
+        Assert.True(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", "search_repositories", true)));
+        Assert.True(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool(ToDotAgentDefinitions.McpServerName, "delegate_topic", false)));
+        Assert.False(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", "create_pull_request_with_copilot", false)));
+        Assert.False(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", "delegate_topic", true)));
+        Assert.False(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", "unknown", false)));
+        Assert.False(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", "delete", true, true)));
+    }
+
+    [Fact]
     public void ToDotRouting_GeneratesOnlyVerifiedQueueAcknowledgement()
     {
         var user = new ChatMessage(ChatRole.User, "Remember an exact value");
@@ -1877,8 +1892,10 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
-    [Fact]
-    public async Task ToDot_DelegationLaunchesAllowedTemplateWithIsolatedWorkspaceAndPersistentMemory()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ToDot_DelegationLaunchesAllowedTemplateWithIsolatedWorkspaceAndPersistentMemory(bool failFirstTask)
     {
         var token = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("todot-specialist-");
@@ -1933,6 +1950,10 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 "DslKit coding", request, token, agentId: coder.ToString("D"));
             var result = JsonSerializer.SerializeToElement(queued);
             Assert.Equal("Queued", result.GetProperty("status").GetString());
+            var duplicate = JsonSerializer.SerializeToElement(await BuiltInToDotMcpServerTools.DelegateTopicAsync(
+                manager, parentIdentity, repository, catalog.Object, childFixture.Resolver.Object, settings.Object,
+                dispatcher, workspaceResolver.Object, "DslKit coding", request, token, agentId: coder.ToString("D")));
+            Assert.Equal(result.GetProperty("taskId").GetGuid(), duplicate.GetProperty("taskId").GetGuid());
             var childId = result.GetProperty("chatId").GetGuid();
             var document = (await saved.GetAsync(childId, token))!;
             Assert.Equal(coder, Guid.Parse(document.Launch.RuntimeReference!.Id));
@@ -1940,18 +1961,42 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.Equal(workspaceRoot, Path.GetDirectoryName(document.Launch.Overrides.WorkspacePath));
             Assert.True(manager.GetSession(childId)!.Runtime.IsToDotTopic);
             var task = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token));
+            childFixture.ChatClient.FailFirstCall = failFirstTask;
             Assert.Equal(request, task.Request);
             Assert.Equal("Please inspect the repository we discussed.", task.OriginalUserMessage);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            while (true)
+            async Task Deliver(Guid taskId)
             {
-                var current = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, timeout.Token));
-                if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered)
-                    break;
-                Assert.NotEqual(ChatClient.Api.Services.ToDot.ToDotTaskState.DeliveryFailed, current.State);
-                await dispatcher.AdvanceAsync(chatRoot, current, saved, timeout.Token);
-                await Task.Delay(20, timeout.Token);
+                while (true)
+                {
+                    var current = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, timeout.Token),
+                        candidate => candidate.Id == taskId);
+                    if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered)
+                        return;
+                    Assert.NotEqual(ChatClient.Api.Services.ToDot.ToDotTaskState.DeliveryFailed, current.State);
+                    await dispatcher.AdvanceAsync(chatRoot, current, saved, timeout.Token);
+                    await Task.Delay(20, timeout.Token);
+                }
+            }
+            await Deliver(task.Id);
+            if (failFirstTask)
+            {
+                Assert.True(manager.GetSession(childId)!.Runtime.RequiresReset);
+                Assert.True(manager.GetSession(childId)!.Runtime.CanRecoverInterruptedToDot);
+                var stable = (await saved.GetAsync(childId, token))!;
+                Assert.Equal(document.NativeSession!.SnapshotJson, stable.NativeSession!.SnapshotJson);
+                var retryRequest = "Check README only, do not repeat the earlier failed action.";
+                var retry = JsonSerializer.SerializeToElement(await BuiltInToDotMcpServerTools.DelegateTopicAsync(
+                    manager, parentIdentity, repository, catalog.Object, childFixture.Resolver.Object, settings.Object,
+                    dispatcher, workspaceResolver.Object, "DslKit coding", retryRequest, token, agentId: coder.ToString("D")));
+                Assert.Equal(childId, retry.GetProperty("chatId").GetGuid());
+                await Deliver(retry.GetProperty("taskId").GetGuid());
+                Assert.False(manager.GetSession(childId)!.Runtime.RequiresReset);
+                Assert.Contains(childFixture.ChatClient.Requests[^1].Messages, message => message.Text.Contains(retryRequest, StringComparison.Ordinal));
+                Assert.DoesNotContain(childFixture.ChatClient.Requests[^1].Messages, message => message.Text.Contains(request, StringComparison.Ordinal));
+                Assert.Equal(document.Launch.Overrides.WorkspacePath, (await saved.GetAsync(childId, token))!.Launch.Overrides.WorkspacePath);
+                Assert.Single(Directory.GetDirectories(workspaceRoot));
             }
             var child = manager.GetSession(childId)!;
             Assert.Equal($"topics/{childId:N}", (await child.Runtime.GetSessionStateAsync(token))!.FileMemory!.WorkingFolder);

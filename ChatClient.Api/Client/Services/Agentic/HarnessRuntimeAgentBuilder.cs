@@ -1,6 +1,7 @@
 using ChatClient.Api.Services;
 using ChatClient.Api.Services.Dreaming;
 using ChatClient.Api.Services.Sandbox;
+using ChatClient.Api.Startup;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
@@ -200,7 +201,7 @@ internal static class HarnessRuntimeAgentBuilder
             DisableAgentModeProvider = agentModeProfile is null,
             AgentModeProviderOptions = agentModeProfile is null
                 ? null
-                : BuildAgentModeProviderOptions(agentModeProfile),
+                : BuildAgentModeProviderOptions(agentModeProfile, request.RuntimeResources.IsToDotTopic && request.Agent.EnableShell),
             DisableWebSearch = true,
             DisableFileMemory = !request.Agent.EnableFileMemory || persistentMemory is not null,
             FileMemoryStore = fileMemoryStore,
@@ -338,7 +339,7 @@ internal static class HarnessRuntimeAgentBuilder
         };
     }
 
-    internal static AgentModeProviderOptions BuildAgentModeProviderOptions(AgentModeProviderProfile profile)
+    internal static AgentModeProviderOptions BuildAgentModeProviderOptions(AgentModeProviderProfile profile, bool delegatedSandboxTask = false)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -348,7 +349,10 @@ internal static class HarnessRuntimeAgentBuilder
             Modes = profile.Modes
                 .Select(mode => new AgentModeProviderOptions.AgentMode(mode.Name, mode.Instructions))
                 .ToList(),
-            DefaultMode = NormalizeOptionalText(profile.DefaultMode)
+            DefaultMode = delegatedSandboxTask && profile.Id == ApplicationStartupExtensions.DemoAgentModeProviderProfileId &&
+                profile.DefaultMode == "plan" && profile.Modes.Any(mode => mode.Name == "execute")
+                ? "execute"
+                : NormalizeOptionalText(profile.DefaultMode)
         };
     }
 

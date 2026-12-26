@@ -247,6 +247,9 @@ public sealed class AgenticRuntimeAgentFactory(
                 (toolRequestContext.HasBindings || usesExplicitFunctions)
                 ? await appToolCatalog.ListToolsAsync(usesExplicitFunctions ? null : toolRequestContext, cancellationToken)
                 : [];
+            if (request.Agent.Id == ToDotAgentDefinitions.ToDotId && !request.RuntimeResources.IsHeadlessExecution)
+                availableTools = availableTools.Where(ToDotRoutingChatClient.AllowsCoordinatorTool).ToArray();
+
             var requestedFunctions = ResolveRequestedFunctionNames(
                 request.Configuration,
                 effectiveMcpBindings,

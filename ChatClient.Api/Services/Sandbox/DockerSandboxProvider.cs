@@ -207,7 +207,7 @@ public sealed class DockerSandboxProvider(
             throw new InvalidOperationException("Docker sandbox user must use the 'UID:GID' format.");
         }
 
-        var containerName = $"ollamachat-sandbox-{context.SessionId.ToLowerInvariant()}";
+        var containerName = CreateContainerName(context.SessionId);
         logger.LogInformation(
             "Starting Docker sandbox. SessionId={SessionId}, Image={Image}, Network={Network}, CpuLimit={CpuLimit}, MemoryMb={MemoryMb}, PidsLimit={PidsLimit}, ContainerName={ContainerName}",
             context.SessionId,
@@ -222,6 +222,9 @@ public sealed class DockerSandboxProvider(
 
         return Task.FromResult<ISandbox>(new DockerSandbox(context.WorkspacePath, executor));
     }
+
+    internal static string CreateContainerName(string sessionId) =>
+        $"ollamachat-sandbox-{sessionId.ToLowerInvariant()}-{Guid.NewGuid():N}";
 
     private static string ResolveDockerBinaryPath()
     {

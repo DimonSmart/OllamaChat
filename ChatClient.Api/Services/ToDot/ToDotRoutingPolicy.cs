@@ -1,4 +1,5 @@
 using ChatClient.Api.Client.Services.Agentic;
+using ChatClient.Api.Services.BuiltIn;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
@@ -131,7 +132,7 @@ internal static class ToDotRoutingPolicy
     {
         var copy = template.Clone();
         copy.EnableFileMemory = true;
-        copy.Content += "\n\nYou are also a persistent ToDot topic. Keep relevant durable facts, decisions and open issues in file memory. Memory tools accept only flat file names (e.g. plan-dslkit.md), never paths or subdirectories. If a memory write rejects the name, retry with a flat name; describe_topic updates the routing description. The coordinator automatically receives the final result. Do not report the same result again. For repository work verify the actual files using your configured tools, never just search topic memory. If the repository or a necessary resource is missing, report that blocker.";
+        copy.Content += "\n\nYou are also a persistent ToDot topic. Keep relevant durable facts, decisions and open issues in file memory. Memory tools accept only flat file names (e.g. plan-dslkit.md), never paths or subdirectories. If a memory write rejects the name, retry with a flat name; describe_topic updates the routing description. The coordinator automatically receives the final result. Do not report the same result again. The delegated request is authorization to execute its bounded task; proceed without another plan approval or routine questions. Ask only when a missing decision prevents the task. If available, use ask_user for a blocking question so the coordinator can show it; continue after the answer, do not end with the question. Respect user constraints and existing tool approvals. For repository work verify the actual files using your configured tools; for read-only review prefer git clone --depth 1. Do not claim tests passed unless actual test output or a test report proves the number run. Never just search topic memory. If the repository or a necessary resource is missing, report that blocker.";
         copy.McpServerBindings.RemoveAll(b => b.IsToDotServer);
         copy.McpServerBindings.Add(new McpServerSessionBinding
         {
@@ -141,6 +142,18 @@ internal static class ToDotRoutingPolicy
             SelectAllTools = false,
             SelectedTools = ["describe_topic", ToDotAgentDefinitions.ReportTool]
         });
+        var humanInput = BuiltInUserInteractionMcpServerTools.Descriptor;
+        if (!copy.McpServerBindings.Any(binding => binding.Matches(humanInput)))
+        {
+            copy.McpServerBindings.Add(new McpServerSessionBinding
+            {
+                ServerId = humanInput.Id,
+                ServerName = humanInput.Name,
+                Enabled = true,
+                SelectAllTools = false,
+                SelectedTools = [HumanInputTool.Name]
+            });
+        }
         return copy;
     }
 }

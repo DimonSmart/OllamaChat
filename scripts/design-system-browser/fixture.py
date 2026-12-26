@@ -106,15 +106,20 @@ class Handler(BaseHTTPRequestHandler):
             calls = [c.get("function", {}).get("name") for m in messages[last_user_index+1:] for c in m.get("tool_calls", [])]
             # Exercise the actual ToDot dispatcher with deterministic model output.
             # The topic and the returned result get the normal Markdown response.
-            if ("Route the nested Markdown fixture." in user and "delegate_topic" in names
-                    and "delegate_topic" not in calls
-                    and "[ToDot task result " not in user and "[Dot task result " not in user):
-                print("ToDot visual fixture: delegate nested Markdown", flush=True)
+            is_new_route = ("delegate_topic" in names and "delegate_topic" not in calls
+                            and "[ToDot task result " not in user and "[Dot task result " not in user)
+            fixture_tool = None
+            if "Route the nested Markdown fixture." in user and is_new_route:
+                fixture_tool = ("delegate_topic", {"topic": "Markdown fixture", "request": "Return the nested Markdown fixture."})
+            elif "Route the pending question fixture." in user and is_new_route:
+                fixture_tool = ("delegate_topic", {"topic": "Question fixture", "request": "Ask the blocking question fixture."})
+            elif "Ask the blocking question fixture." in user and "ask_user" in names and "ask_user" not in calls:
+                fixture_tool = ("ask_user", {"question": "Which sample value should I use?"})
+            if fixture_tool:
+                print("ToDot visual fixture: " + fixture_tool[0], flush=True)
                 common["id"] = "chatcmpl-" + uuid.uuid4().hex
                 call = dict(id="call_" + uuid.uuid4().hex, type="function", function=dict(
-                    name="delegate_topic", arguments=json.dumps({
-                        "topic": "Markdown fixture", "request": "Return the nested Markdown fixture."
-                    })))
+                    name=fixture_tool[0], arguments=json.dumps(fixture_tool[1])))
                 if request.get("stream"):
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")

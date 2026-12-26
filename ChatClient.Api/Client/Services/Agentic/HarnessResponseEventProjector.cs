@@ -1,5 +1,8 @@
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Domain.Models;
+using ChatClient.Api.Services.Sandbox;
+using ChatClient.Application.Services.Sandbox;
+using ModelContextProtocol.Protocol;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using System.Text.Encodings.Web;
@@ -196,6 +199,14 @@ public sealed class HarnessResponseEventProjector(ILogger<HarnessResponseEventPr
                     completedAt);
             }
 
+            if (GetKnownFailure(pending.RegisteredName, pending.Source, result.RawRepresentation is CallToolResult ? result.RawRepresentation : result.Result) is { } failure)
+            {
+                return new HarnessToolCallFailed(
+                    pending.CallId, pending.RegisteredName, pending.OriginalName,
+                    pending.Source, pending.ServerName, pending.BindingName,
+                    pending.IsInteractive, pending.Arguments, failure, pending.StartedAt, completedAt);
+            }
+
             return new HarnessToolCallCompleted(
                 pending.CallId,
                 pending.RegisteredName,
@@ -208,6 +219,39 @@ public sealed class HarnessResponseEventProjector(ILogger<HarnessResponseEventPr
                 Serialize(result.Result),
                 pending.StartedAt,
                 completedAt);
+        }
+
+        private static string? GetKnownFailure(string toolName, string source, object? result)
+        {
+            // Only inspect recognized protocol types or the exact native shell contract.
+            // No guessing from strings (which may contain arbitrary user or repository text).
+            if (toolName == SandboxToolNames.RunShell && source == "unknown")
+            {
+                var shell = result as SandboxShellToolResult;
+                if (shell is null && result is JsonElement { ValueKind: JsonValueKind.Object } json &&
+                    json.TryGetProperty("timed_out", out _) &&
+                    (json.TryGetProperty("exit_code", out _) || json.TryGetProperty("denied", out _)))
+                {
+                    try
+                    { shell = json.Deserialize<SandboxShellToolResult>(); }
+                    catch (JsonException) { }
+                }
+                if (shell is not null && (shell.Denied || shell.TimedOut || shell.ExitCode is not 0))
+                    return Serialize(shell);
+            }
+            if (source is "mcp" or "application")
+            {
+                if (result is CallToolResult { IsError: true })
+                    return Serialize(result);
+                if (result is JsonElement { ValueKind: JsonValueKind.Object } json &&
+                    (json.TryGetProperty("isError", out var error) || json.TryGetProperty("IsError", out error)) &&
+                    error.ValueKind == JsonValueKind.True &&
+                    (json.TryGetProperty("content", out _) || json.TryGetProperty("Content", out _) ||
+                     json.TryGetProperty("structuredContent", out _) || json.TryGetProperty("StructuredContent", out _)))
+                    return Serialize(result);
+            }
+
+            return null;
         }
 
         private static string Serialize(object? value)

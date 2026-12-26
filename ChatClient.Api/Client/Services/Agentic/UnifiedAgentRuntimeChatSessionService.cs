@@ -668,6 +668,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
     internal bool IsToDotTopic => IsDirectSavedAgent &&
         (_parameters?.Overrides.IsToDotTopic == true || ToDotAgentDefinitions.IsTopic(_parameters?.RuntimeReference?.Id));
     internal Task SaveToDotCheckpointAsync() => CheckpointCurrentAsync();
+    internal bool CanRecoverInterruptedToDot => RequiresReset && (IsToDotRoot || IsToDotTopic) && _identity.SavedAddress is not null;
     internal bool IsDirectSavedAgent => _parameters?.RuntimeReference?.Kind == AgentDefinitionKind.SavedAgent;
 
     internal Task SendFromTimerAsync(Guid timerId, string text, CancellationToken cancellationToken = default) =>

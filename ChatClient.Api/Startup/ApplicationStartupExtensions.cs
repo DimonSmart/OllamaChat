@@ -13,7 +13,7 @@ internal static class ApplicationStartupExtensions
 {
     private static readonly Guid DemoTodoProviderProfileId = Guid.Parse("9bbf0bcb-d651-466c-87f7-c4d949bc2a3c");
     private const string DemoTodoProviderProfileName = "MAF Planning Assistant (Demo)";
-    private static readonly Guid DemoAgentModeProviderProfileId = Guid.Parse("bcd47fb2-74df-4a5d-9767-2dd0ed2b8aa3");
+    internal static readonly Guid DemoAgentModeProviderProfileId = Guid.Parse("bcd47fb2-74df-4a5d-9767-2dd0ed2b8aa3");
     private const string DemoAgentModeProviderProfileName = "MAF Plan / Execute (Demo)";
 
     public static async Task InitializeApplicationAsync(this WebApplication app)

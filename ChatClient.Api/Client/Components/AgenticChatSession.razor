@@ -281,7 +281,14 @@
         @if (RequiresReset)
         {
             <MudAlert Severity="Severity.Warning" Dense="true">
-                This conversation cannot continue after the canceled or failed run. Start a new chat to continue.
+                @if (CanRecoverInterruptedToDot)
+                {
+                    <text>Previous run interrupted. Send a new request to resume from the last saved state; prior external effects are not automatically replayed.</text>
+                }
+                else
+                {
+                    <text>This conversation cannot continue after the canceled or failed run. Start a new chat to continue.</text>
+                }
             </MudAlert>
         }
         @if (HasPendingElicitation)
@@ -295,7 +302,7 @@
         <ChatInput Draft="Draft" OnSend="OnSendMessage"
                    OnSteer="OnSteerMessage"
                    SteeringAvailability="SteeringAvailability"
-                   Disabled="@(RequiresReset || PendingToolApproval is not null)"
+                   Disabled="@((RequiresReset && !CanRecoverInterruptedToDot) || PendingToolApproval is not null)"
                    ShowModelSelector="false"
                    ShowStopButton="@(IsLlmAnswering && PendingToolApproval is null)"
                    OnStopClick="OnStop"
@@ -332,6 +339,7 @@
 
     [Parameter]
     public bool RequiresReset { get; set; }
+    [Parameter] public bool CanRecoverInterruptedToDot { get; set; }
 
     [Parameter]
     public AgentSessionStateViewModel? SessionState { get; set; }
