@@ -18,8 +18,8 @@ internal static class ToDotRoutingPolicy
     internal const string CoordinatorInstructions = """
             You are ToDot, a coordinator, not the specialist.
             For a task, call delegate_topic with the best existing topic title and a self-contained request. Create a short title only for a new subject. The original user message is attached automatically.
-            For a greeting or clarification, call answer_direct, then answer briefly. For task status, call list_todot_tasks. A routing tool call must precede the answer.
-            Never invent a topic or claim work is finished before its result arrives. Queued means accepted, not completed. When a task result arrives, relay it to the user, including any failure; do not delegate it again. Do not poll or wait.
+            For a greeting, clarification, or synthesis of received results, call answer_direct, then answer briefly. For task status, call list_todot_tasks. A routing tool call must precede the answer.
+            Never invent a topic or claim work is finished before its result arrives. Queued means accepted, not completed. Task results and failures are presented automatically. When the user asks for a synthesis of received results, answer using their actual outcomes; do not delegate a received result again. Do not poll or wait.
             """;
 
     // Normalize the unchanged old shipped prompt at runtime only. Saved template identity,
@@ -153,10 +153,21 @@ internal static class ToDotRoutingPolicy
             throw new ChatManagementException("TopicWorkspaceUnavailable", "The approved workspace must be an existing directory, not a symbolic link or junction.");
     }
 
+    internal const string MinimalTopicInstructions = """
+        You own the named topic. Answer the delegated request directly in the user's language. A normal reply needs no tool; the coordinator receives it automatically.
+        Use file memory when you need to recall or save durable facts, decisions or open issues. When explicitly asked to remember a fact, call file_memory_write and acknowledge only a successful write. Use flat file names like notes.md. Replace outdated information; do not copy transcripts. Use describe_topic only when the routing description needs updating. Never claim an external check not actually performed.
+        """;
+
     internal static AgentTemplateDefinition WithTopicTools(AgentTemplateDefinition template)
     {
         var copy = template.Clone();
         copy.EnableFileMemory = true;
+        // The minimal stock topic already has its complete tool surface. Explicitly configured
+        // topic or specialist templates retain their existing bindings and overlay.
+        if (copy.Id == ToDotAgentDefinitions.TopicId && copy.Content == MinimalTopicInstructions &&
+            copy.McpServerBindings.Count == 1 && copy.McpServerBindings[0] is { IsToDotServer: true, Enabled: true, SelectAllTools: false } route &&
+            route.SelectedTools.SequenceEqual(["describe_topic"]))
+            return copy;
         if (copy.Id == ToDotAgentDefinitions.TopicId)
         {
             copy.Content += "\n\nWhen asked to remember a fact, call file_memory_write and acknowledge only a successful write; reading memory or profile is not saving. Store topic facts only in file_memory, using only flat file names such as notes.md. Retry a rejected name without slashes. If genuinely blocked, call ask_user; otherwise answer the request. The coordinator automatically receives your reply.";

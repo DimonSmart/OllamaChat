@@ -140,7 +140,7 @@ internal sealed class BuiltInToDotMcpServerTools
         });
 
     [McpServerTool(Name = "answer_direct", ReadOnly = true, UseStructuredContent = true)]
-    [Description("Choose only for greetings, general coordination, or a clarification when no topic work is needed. Then reply directly.")]
+    [Description("Choose for greetings, general coordination, clarification, or synthesis of already received results when no new topic work is needed. Then reply directly.")]
     public static Task<object> AnswerDirectAsync(ChatManager manager, ChatSessionIdentity identity) =>
         BuiltInChatManagementMcpServerTools.SafeAsync(() =>
         {

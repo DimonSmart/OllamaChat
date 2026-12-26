@@ -62,6 +62,7 @@ public sealed class AgentTemplateSeeder(
         hasChanges = EnableMcpManagerForUnchangedAssistant(existing) || hasChanges;
         hasChanges = await MigrateCatalogAsync(existing, seeded) || hasChanges;
         hasChanges = UpgradeToDotNames(existing) || hasChanges;
+        hasChanges = await UpgradeUnusedStockTopicAsync(existing) || hasChanges;
 
         foreach (var template in seeded)
         {
@@ -472,7 +473,39 @@ public sealed class AgentTemplateSeeder(
             CreateBinding(BuiltInToDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_todot_tasks", "answer_direct"])]
     };
 
+    private async Task<bool> UpgradeUnusedStockTopicAsync(List<AgentTemplateDefinition> existing)
+    {
+        var index = existing.FindIndex(t => t.Id == ToDotAgentDefinitions.TopicId);
+        if (index < 0 || !AreEquivalent(existing[index], CreateLegacyTopicAgent()) ||
+            scheduledTaskRepository is null || savedChats is null)
+            return false;
+        try
+        {
+            // Do not change the available tools under an existing native session or schedule.
+            if ((await savedChats.GetAllAsync()).Any(c => ToDotAgentDefinitions.IsTopic(c.RuntimeReference?.Id)) ||
+                (await scheduledTaskRepository.GetAllAsync()).Any(t => t.AgentExecution?.AgentId == ToDotAgentDefinitions.TopicId || t.ChatDelivery is not null))
+                return false;
+            return UpsertSeededTemplate(existing, index, CreateTopicAgent());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Existing topic agent was kept because its references could not be checked.");
+            return false;
+        }
+    }
+
     private static AgentTemplateDefinition CreateTopicAgent() => new()
+    {
+        Id = ToDotAgentDefinitions.TopicId,
+        AgentName = "ToDot/Topic Agent",
+        Summary = "Persistent specialist for one personal topic; maintains a Markdown knowledge book.",
+        Content = ToDotRoutingPolicy.MinimalTopicInstructions,
+        CompactionProfileId = CompactionProfileSeeder.BalancedProfileId,
+        EnableFileMemory = true,
+        McpServerBindings = [CreateBinding(BuiltInToDotMcpServerTools.Descriptor, ["describe_topic"])]
+    };
+
+    private static AgentTemplateDefinition CreateLegacyTopicAgent() => new()
     {
         Id = ToDotAgentDefinitions.TopicId,
         AgentName = "ToDot/Topic Agent",
