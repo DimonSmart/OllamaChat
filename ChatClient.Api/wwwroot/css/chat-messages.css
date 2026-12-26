@@ -111,8 +111,7 @@
 
 /* Bubble placement and document direction are independent: Markdown paragraphs,
    list markers and nested list text share the same reading alignment. */
-.chat-messages-content .chat-message-bubble,
-.chat-messages-content .chat-markdown-content {
+.chat-messages-content .chat-message-bubble {
     text-align: start;
 }
 

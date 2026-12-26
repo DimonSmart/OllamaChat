@@ -817,6 +817,10 @@ test('ToDot delivery preserves Markdown reading alignment in both request and re
   const markdown = result.locator('.chat-markdown-content');
   await expect(markdown.getByText('Nested item', { exact: true })).toBeVisible({ timeout: 60000 });
   await expect(markdown.getByText('Ordered item', { exact: true })).toBeVisible();
+  await expect(markdown.locator('h1')).toHaveText('Design system sample');
+  await expect(markdown.locator('pre code')).toContainText('longIdentifierForVisualVerification');
+  await expect(markdown.locator('table')).toContainText('Success');
+  await expect(markdown.locator('ol')).toHaveAttribute('start', '3');
   await expect(markdown.locator('ul ul li')).toContainText('Nested item');
   await expect(result.locator('.todot-routing-details pre')).not.toBeVisible();
   await expect(human).toHaveClass(/mudx-chat-end/);
@@ -827,8 +831,19 @@ test('ToDot delivery preserves Markdown reading alignment in both request and re
       textAlign: getComputedStyle(el).textAlign,
       rows: [...el.querySelectorAll('li')].map(li => ({
         align: getComputedStyle(li).textAlign,
-        direction: getComputedStyle(li).direction
-      }))
+        direction: getComputedStyle(li).direction,
+        marker: getComputedStyle(li).listStyleType,
+        before: getComputedStyle(li, '::before').content,
+        ordered: li.parentElement.tagName === 'OL',
+        task: !!li.querySelector(':scope > input[type="checkbox"], :scope > p > input[type="checkbox"]')
+      })),
+      orderedStart: el.querySelector('ol')?.start,
+      code: [...el.querySelectorAll('pre')].map(pre => ({
+        scroll: getComputedStyle(pre).overflowX,
+        whitespace: getComputedStyle(pre.querySelector('code')).whiteSpace,
+        tabSize: getComputedStyle(pre.querySelector('code')).tabSize
+      })),
+      tables: [...el.querySelectorAll('table')].map(table => getComputedStyle(table).overflowX)
     }));
     if (verify) {
       expect(['start', 'left']).toContain(metrics.textAlign);
@@ -836,7 +851,18 @@ test('ToDot delivery preserves Markdown reading alignment in both request and re
       for (const row of metrics.rows) {
         expect(['start', 'left']).toContain(row.align);
         expect(row.direction).toBe('ltr');
+        expect(['none', 'normal']).toContain(row.before);
+        if (row.task) expect(row.marker).toBe('none');
+        else if (row.ordered) expect(row.marker).toBe('decimal');
+        else expect(['disc', 'circle', 'square']).toContain(row.marker);
       }
+      for (const code of metrics.code) {
+        expect(code.scroll).toBe('auto');
+        expect(code.whitespace).toBe('pre');
+        expect(code.tabSize).toBe('4');
+      }
+      for (const overflow of metrics.tables) expect(overflow).toBe('auto');
+      if (metrics.orderedStart !== undefined) expect(metrics.orderedStart).toBe(3);
     }
   }
 

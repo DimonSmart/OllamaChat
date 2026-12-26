@@ -18,8 +18,8 @@ A paragraph with **bold text**, `inline_code` and [a link](https://example.com).
   - Nested item
 - Another item
 
-1. Ordered item
-2. Second item
+3. Ordered item
+4. Second item
 
 > A quotation with readable contrast.
 
