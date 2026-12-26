@@ -1,0 +1,49 @@
+diff --git a/ChatClient.Api/Services/ToDot/ToDotRoutingPolicy.cs b/ChatClient.Api/Services/ToDot/ToDotRoutingPolicy.cs
+index 652a18e..c5c8266 100644
+--- a/ChatClient.Api/Services/ToDot/ToDotRoutingPolicy.cs
++++ b/ChatClient.Api/Services/ToDot/ToDotRoutingPolicy.cs
+@@ -159,7 +159,9 @@ internal static class ToDotRoutingPolicy
+         copy.EnableFileMemory = true;
+         if (copy.Id == ToDotAgentDefinitions.TopicId)
+         {
+-            copy.Content += "\n\nWhen asked to remember a fact, call file_memory_write and acknowledge only a successful write; reading memory or profile is not saving. Store topic facts only in file_memory, using only flat file names such as notes.md. Retry a rejected name without slashes. If genuinely blocked, call ask_user; otherwise answer the request. The coordinator automatically receives your reply.";
++            // EXPERIMENT ONLY: memory-first built-in topic; specialist templates unchanged.
++            copy.McpServerBindings.Clear();
++            copy.Content = "You own the named topic. Answer the delegated request directly in the user's language. Use a tool only if the task needs it; an ordinary reply needs no tool. Read or write memory only when the delegated request needs stored facts. Use the original user message only for exact values, names and constraints relevant to this topic. When asked to remember a fact, call file_memory_write and acknowledge only a successful write. Store topic facts only in file_memory, using flat file names such as notes.md. Read relevant existing memory when needed. Use describe_topic only when the subject changes. If blocked, explain the missing information in your reply. The coordinator automatically receives your final reply.";
+         }
+         else
+         {
+@@ -167,20 +169,6 @@ internal static class ToDotRoutingPolicy
+         }
+         if (copy.EnableShell && copy.AgentModeProviderProfileId == ApplicationStartupExtensions.DemoAgentModeProviderProfileId)
+             copy.Content += "\nFor the shipped plan/execute profile, a concrete delegated task is already approved. If a saved previous turn left you in plan mode, switch to execute with mode_set rather than asking the same approval again.";
+-        if (copy.Id == ToDotAgentDefinitions.TopicId)
+-        {
+-            copy.Content += "\nStore topic facts only in this topic's file_memory tools. The global User Profile is read-only for this generic topic agent.";
+-            foreach (var binding in copy.McpServerBindings.Where(b => b.Matches(BuiltInUserProfileMcpServerTools.Descriptor)))
+-            {
+-                var selected = binding.SelectAllTools
+-                    ? new[] { "profile_get", "profile_get_all" }
+-                    : binding.GetCompatibleSelectedTools().Where(name => name is "profile_get" or "profile_get_all").ToArray();
+-                binding.SelectAllTools = false;
+-                binding.SelectedTools = selected.ToList();
+-                if (selected.Length == 0)
+-                    binding.Enabled = false;
+-            }
+-        }
+         copy.McpServerBindings.RemoveAll(b => b.IsToDotServer);
+         copy.McpServerBindings.Add(new McpServerSessionBinding
+         {
+@@ -188,10 +176,10 @@ internal static class ToDotRoutingPolicy
+             ServerName = ToDotAgentDefinitions.McpServerName,
+             Enabled = true,
+             SelectAllTools = false,
+-            SelectedTools = ["describe_topic", ToDotAgentDefinitions.ReportTool]
++            SelectedTools = copy.Id == ToDotAgentDefinitions.TopicId ? ["describe_topic"] : ["describe_topic", ToDotAgentDefinitions.ReportTool]
+         });
+         var humanInput = BuiltInUserInteractionMcpServerTools.Descriptor;
+-        if (!copy.McpServerBindings.Any(binding => binding.Matches(humanInput)))
++        if (copy.Id != ToDotAgentDefinitions.TopicId && !copy.McpServerBindings.Any(binding => binding.Matches(humanInput)))
+         {
+             copy.McpServerBindings.Add(new McpServerSessionBinding
+             {
