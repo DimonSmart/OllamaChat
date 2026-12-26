@@ -45,6 +45,11 @@
                     </MudSelect>
                     <MudSwitch T="bool" @bind-Value="_settings.SavedChats.AutoSaveEnabled" Color="Color.Primary" Label="Automatically save completed chats" />
                     <MudSwitch T="bool" @bind-Value="_settings.SavedChats.DreamingEnabled" Color="Color.Primary" Label="Dreaming: archive completed discussions in the background" />
+                    <MudNumericField Class="app-numeric-field app-numeric-field--wide" T="int" @bind-Value="_settings.SavedChats.DreamingIdleMinutes"
+                                     Label="Dreaming inactivity (minutes)" Min="@SavedChatsSettings.MinimumDreamingIdleMinutes" Max="@SavedChatsSettings.MaximumDreamingIdleMinutes"
+                                     Step="1" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Disabled="@(!_settings.SavedChats.AutoSaveEnabled || !_settings.SavedChats.DreamingEnabled)"
+                                     HelperText="Wait after the last conversation before Dreaming can start. New messages restart the wait." />
                     <MudText Typo="Typo.caption">Uses the chat's configured model to analyze saved text and local embeddings to index it. Original chat history is retained. Enable only for models you trust with this history. Reopen existing direct chats after enabling.</MudText>
                     <MudTextField T="string" Label="Saved chats folder" @bind-Value="_settings.SavedChats.StorageRoot" Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true" />
                 </AppSection>
@@ -206,6 +211,11 @@
 
     private async Task<bool> SaveSettings()
     {
+        if (!SavedChatsSettings.IsValidDreamingIdleMinutes(_settings.SavedChats.DreamingIdleMinutes))
+        {
+            Snackbar.Add($"Dreaming inactivity must be between {SavedChatsSettings.MinimumDreamingIdleMinutes} and {SavedChatsSettings.MaximumDreamingIdleMinutes} minutes.", Severity.Error);
+            return false;
+        }
         try
         {
             await UserSettingsService.SaveSettingsAsync(_settings);

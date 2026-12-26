@@ -61,7 +61,7 @@ public sealed class DotDreamingLiveTests
             await services.GetRequiredService<IUserSettingsService>().SaveSettingsAsync(new UserSettings
             {
                 DefaultModel = new ServerModelSelection(serverId, model),
-                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, DreamingEnabled = true, StorageRoot = chatRoot }
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, DreamingEnabled = true, DreamingIdleMinutes = 1, StorageRoot = chatRoot }
             }, token);
             var resolver = services.GetRequiredService<IAgentSessionDefinitionResolver>();
             var resolved = await resolver.ResolveAsync(new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, DotAgentDefinitions.DotId.ToString("D")),

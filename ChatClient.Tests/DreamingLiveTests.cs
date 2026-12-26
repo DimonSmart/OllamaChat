@@ -61,7 +61,7 @@ public sealed class DreamingLiveTests
             await services.GetRequiredService<IUserSettingsService>().SaveSettingsAsync(new UserSettings
             {
                 DefaultModel = new ServerModelSelection(serverId, model),
-                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, DreamingEnabled = true, StorageRoot = chatRoot }
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, DreamingEnabled = true, DreamingIdleMinutes = 1, StorageRoot = chatRoot }
             }, token);
             var template = new AgentTemplateDefinition
             {
@@ -119,7 +119,7 @@ public sealed class DreamingLiveTests
                 try
                 {
                     using var sleepTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    sleepTimeout.CancelAfter(TimeSpan.FromMinutes(3));
+                    sleepTimeout.CancelAfter(TimeSpan.FromMinutes(4));
                     do
                     {
                         await Task.Delay(1000, sleepTimeout.Token);

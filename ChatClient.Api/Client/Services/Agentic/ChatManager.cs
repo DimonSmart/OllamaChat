@@ -37,6 +37,8 @@ public sealed class ManagedChatSession
     internal Task? OperationCancellationSignal { get; set; }
     internal Task? Cancellation { get; set; }
     internal Task? Closing { get; set; }
+    // A request can be admitted or interrupted before its next successful saved checkpoint.
+    internal DateTime? LastActivityAtUtc { get; set; }
     public Guid Id => Runtime.Id;
     public DateTime CreatedAtUtc { get; internal set; } = DateTime.UtcNow;
     public Guid? ParentChatId { get; internal set; }
@@ -104,6 +106,19 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
     {
         lock (gate)
             return sessions.GetValueOrDefault(id);
+    }
+
+    internal bool IsIdleForDreaming(Guid id, DateTime cutoffUtc)
+    {
+        lock (gate)
+        {
+            if (stopping || initializing.ContainsKey(id)) return false;
+            if (!sessions.TryGetValue(id, out var session)) return true;
+            lock (session.Gate)
+                return session.Status == OpenChatStatus.Idle && session.ActiveRun is null &&
+                    session.Cancellation is not { IsCompleted: false } &&
+                    (session.LastActivityAtUtc is not { } activity || activity <= cutoffUtc);
+        }
     }
 
     public void UpdateSavedTitle(Guid id, string title)
@@ -324,6 +339,7 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
             throw new ChatSessionBusyException();
         var linked = CancellationTokenSource.CreateLinkedTokenSource(session.Lifetime.Token, cancellationToken);
         session.OperationCancellation = linked;
+        session.LastActivityAtUtc = DateTime.UtcNow;
         session.Operation = Task.Run(async () =>
         {
             try
@@ -336,6 +352,7 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
                 lock (session.Gate)
                 {
                     session.OperationCancellation = null;
+                    session.LastActivityAtUtc = DateTime.UtcNow;
                     signal = session.OperationCancellationSignal;
                     session.OperationCancellationSignal = null;
                 }

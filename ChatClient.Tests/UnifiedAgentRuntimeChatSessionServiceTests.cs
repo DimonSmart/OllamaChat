@@ -1868,6 +1868,35 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public async Task ChatManager_ActiveAndRecentlyCompletedConversationCannotDream()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var identity = new ChatSessionIdentity();
+        var fixture = CreateDirectFixture(sessionIdentity: identity);
+        fixture.ChatClient.BlockFirstCall = true;
+        await using var provider = CreateManagerProvider((identity, fixture));
+        await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+        var chat = await manager.CreateAsync(fixture.Request, token);
+        Assert.True(manager.IsIdleForDreaming(chat.Id, DateTime.UtcNow.AddMinutes(-15)));
+
+        var sending = manager.SendAsync(chat.Id, "New question", cancellationToken: token);
+        try
+        {
+            await fixture.ChatClient.FirstCallStarted.Task.WaitAsync(token);
+            Assert.False(manager.IsIdleForDreaming(chat.Id, DateTime.UtcNow.AddHours(1)));
+        }
+        finally
+        {
+            fixture.ChatClient.ReleaseFirstCall.TrySetResult();
+            await sending;
+        }
+
+        Assert.Equal(OpenChatStatus.Idle, chat.Status);
+        Assert.False(manager.IsIdleForDreaming(chat.Id, DateTime.UtcNow.AddMinutes(-15)));
+        Assert.True(manager.IsIdleForDreaming(chat.Id, DateTime.UtcNow.AddMinutes(15)));
+    }
+
+    [Fact]
     public async Task ChatManager_ParallelSessionsRejectBusyAndCancelIndependently()
     {
         var token = TestContext.Current.CancellationToken;

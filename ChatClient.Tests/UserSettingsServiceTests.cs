@@ -77,6 +77,7 @@ public class UserSettingsServiceTests
                 DefaultModel = new(serverId, "test-model"),
                 DefaultModelContextWindowTokens = 96_000,
                 UserName = "Test User",
+                SavedChats = new SavedChatsSettings { DreamingEnabled = true, DreamingIdleMinutes = 37 },
                 WorkspacesRoot = Path.Combine(tempDir, "workspaces"),
                 VoiceInput = new VoiceInputSettings
                 {
@@ -94,6 +95,8 @@ public class UserSettingsServiceTests
             Assert.Equal(testSettings.DefaultModel.ServerId, loadedSettings.DefaultModel.ServerId);
             Assert.Equal(testSettings.DefaultModelContextWindowTokens, loadedSettings.DefaultModelContextWindowTokens);
             Assert.Equal(testSettings.UserName, loadedSettings.UserName);
+            Assert.Equal(37, loadedSettings.SavedChats.DreamingIdleMinutes);
+            Assert.True(loadedSettings.SavedChats.DreamingEnabled);
             Assert.True(loadedSettings.VoiceInput.IsEnabled);
             Assert.Equal(VoiceInputInitializationStatus.Ready, loadedSettings.VoiceInput.Status);
             Assert.Equal("Small", loadedSettings.VoiceInput.ModelType);
@@ -128,8 +131,21 @@ public class UserSettingsServiceTests
 
             Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OllamaChat", "Workspaces"), settings.WorkspacesRoot);
             Assert.Equal(ModelRuntimeLimitsDefaults.DefaultContextWindowTokens, settings.DefaultModelContextWindowTokens);
+            Assert.Equal(15, settings.SavedChats.DreamingIdleMinutes);
         }
         finally { Directory.Delete(tempDir, true); }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1441)]
+    public async Task SaveSettingsAsync_RejectsInvalidDreamingInactivity(int minutes)
+    {
+        var service = new UserSettingsService(new ThrowingUserSettingsRepository(),
+            new LoggerFactory().CreateLogger<UserSettingsService>(), new MockLlmServerConfigService());
+        var settings = new UserSettings { SavedChats = new SavedChatsSettings { DreamingIdleMinutes = minutes } };
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            service.SaveSettingsAsync(settings, TestContext.Current.CancellationToken));
     }
 
     [Fact]

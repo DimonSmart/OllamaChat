@@ -87,6 +87,36 @@ public sealed class FileSavedChatRepositoryTests
     }
 
     [Fact]
+    public async Task LegacyChatMetadataEditDoesNotResetActivityAndCatalogPreservesNewCheckpoint()
+    {
+        var root = CreateRoot();
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var chat = CreateChat();
+            var originalActivity = chat.UpdatedAtUtc;
+            Assert.Null(chat.LastActivityAtUtc);
+            await repository.SaveAsync(root, chat, token);
+            await repository.UpdateAsync(root, chat.Id, current =>
+            {
+                current.Title = "Renamed";
+                current.UpdatedAtUtc = originalActivity.AddHours(1);
+                return current;
+            }, token);
+            var afterRename = (await repository.GetAsync(root, chat.Id, token))!;
+            Assert.Equal(originalActivity, afterRename.ActivityAtUtc);
+            Assert.Equal(originalActivity, Assert.Single(await repository.GetAllAsync(root, token)).ActivityAtUtc);
+
+            afterRename.LastActivityAtUtc = afterRename.UpdatedAtUtc = originalActivity.AddHours(2);
+            await repository.SaveCheckpointAsync(root, afterRename, token);
+            var freshRepository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            Assert.Equal(afterRename.LastActivityAtUtc, Assert.Single(await freshRepository.GetAllAsync(root, token)).LastActivityAtUtc);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task ConcurrentSaves_LeaveOneValidDocumentWithoutSharedTemporaryFiles()
     {
         var root = CreateRoot();

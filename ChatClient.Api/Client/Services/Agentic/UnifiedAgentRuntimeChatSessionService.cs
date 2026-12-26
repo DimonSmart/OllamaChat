@@ -1632,7 +1632,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     await savedChatService.GetAsync(stableHandle.StorageRoot, stableHandle.Id) is { } stable)
                 {
                     PreserveInterruptedDotMessages(stable);
-                    stable.UpdatedAtUtc = DateTime.UtcNow;
+                    stable.LastActivityAtUtc = stable.UpdatedAtUtc = DateTime.UtcNow;
                     await savedChatService.UpdateCheckpointAsync(stable);
                 }
                 return;
@@ -1649,16 +1649,17 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 return;
             }
             var firstUserMessage = GetMessageSnapshot().FirstOrDefault(static message => message.Role == AppChatRole.User)?.Content ?? string.Empty;
-            var now = DateTime.UtcNow;
             var nativeSession = _parameters.RuntimeReference.Kind == AgentDefinitionKind.SavedAgent
                 ? new SavedChatNativeSession { SnapshotJson = await CreateHarnessSnapshotAsync() }
                 : null;
+            var now = DateTime.UtcNow;
             var document = new SavedChatDocument
             {
                 Id = Id,
                 ParentChatId = ParentChatId,
                 CreatedAtUtc = existing?.CreatedAtUtc ?? now,
                 UpdatedAtUtc = now,
+                LastActivityAtUtc = now,
                 Title = existing?.Title ?? InitialTitle ?? chatTitleGenerator.Generate(firstUserMessage),
                 IsTitleManual = existing?.IsTitleManual ?? !string.IsNullOrWhiteSpace(InitialTitle),
                 Launch = new SavedChatLaunchSnapshot

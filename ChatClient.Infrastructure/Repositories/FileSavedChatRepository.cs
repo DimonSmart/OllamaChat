@@ -44,6 +44,8 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
         await WithFileGateAsync(target, async () =>
         {
             var current = await ReadRequiredAsync(target, cancellationToken);
+            // Freeze the legacy activity timestamp before a metadata-only edit changes UpdatedAtUtc.
+            current.LastActivityAtUtc ??= current.UpdatedAtUtc;
             var updated = update(current) ?? throw new InvalidOperationException("Saved chat update returned no document.");
             if (updated.Id != id)
                 throw new InvalidOperationException("A saved chat update cannot change its identifier.");
@@ -146,8 +148,13 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
             Guid? parentChatId = root.TryGetProperty("parentChatId", out var parentValue) &&
                                  parentValue.ValueKind == JsonValueKind.String &&
                                  parentValue.TryGetGuid(out var parentId) ? parentId : null;
-            summary = new SavedChatSummary(id, titleValue.GetString() ?? "New chat", agentNameValue.GetString()!, updated, created, reference, parentChatId,
-                root.TryGetProperty("topicDescription", out var description) && description.ValueKind == JsonValueKind.String ? description.GetString() : null);
+            DateTime? lastActivity = root.TryGetProperty("lastActivityAtUtc", out var activityValue) &&
+                                     activityValue.ValueKind == JsonValueKind.String && activityValue.TryGetDateTime(out var activity)
+                ? activity : null;
+            summary = new SavedChatSummary(id, titleValue.GetString() ?? "New chat", agentNameValue.GetString()!, updated, created,
+                reference, parentChatId,
+                root.TryGetProperty("topicDescription", out var description) && description.ValueKind == JsonValueKind.String ? description.GetString() : null,
+                lastActivity);
         }
 
         // Only cache a snapshot if no external writer changed the file during the read.
@@ -191,7 +198,7 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
                 {
                     var summary = chat.Launch is { } launch && !string.IsNullOrWhiteSpace(launch.AgentName)
                         ? new SavedChatSummary(chat.Id, chat.Title ?? "New chat", launch.AgentName, chat.UpdatedAtUtc,
-                            chat.CreatedAtUtc, launch.RuntimeReference, chat.ParentChatId, chat.TopicDescription)
+                            chat.CreatedAtUtc, launch.RuntimeReference, chat.ParentChatId, chat.TopicDescription, chat.LastActivityAtUtc)
                         : null;
                     summaries[target] = new CachedSummary(stamp, summary);
                 }
