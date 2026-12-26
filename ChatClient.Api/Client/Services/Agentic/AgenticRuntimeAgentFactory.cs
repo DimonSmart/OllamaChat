@@ -86,16 +86,11 @@ public sealed class AgenticRuntimeAgentFactory(
     IAppToolCatalog appToolCatalog,
     IMcpUserInteractionService mcpUserInteractionService,
     IKnowledgeSearchService knowledgeSearchService,
-    ITodoProviderProfileService todoProviderProfileService,
-    IAgentModeProviderProfileService agentModeProviderProfileService,
+    AgentRuntimeProfileResolver profileResolver,
     IOptions<AgenticToolInvocationPolicyOptions> toolPolicyOptions,
     ILogger<AgenticRuntimeAgentFactory> logger,
     ILoggerFactory loggerFactory,
-    IFileAccessProviderProfileService? fileAccessProviderProfileService = null,
-    IAgentSkillsProfileService? agentSkillsProfileService = null,
-    ICompactionProfileService? compactionProfileService = null,
     ICompactionStrategyResolver? compactionStrategyResolver = null,
-    IRagProviderProfileService? ragProviderProfileService = null,
     IAgentTemplateService? agentTemplateService = null,
     IConfiguration? configuration = null,
     ContextCaptureStore? contextCaptureStore = null,
@@ -138,66 +133,8 @@ public sealed class AgenticRuntimeAgentFactory(
                     $"Configured LLM server '{request.ResolvedModel.ServerId}' was not found.");
             }
 
-            var todoProfile = await GetTodoProviderProfileAsync(request.Agent.TodoProviderProfileId);
-            var agentModeProfile = await GetAgentModeProviderProfileAsync(request.Agent.AgentModeProviderProfileId);
-            var executionPolicy = request.RuntimeResources.ExecutionPolicy;
-            var isCliExecution = executionPolicy?.Mode == AgentExecutionMode.CliNonInteractive;
-            var isPinnedRoot = request.RuntimeResources.IsHeadlessExecution &&
-                request.RuntimeResources.RootSavedAgentId == request.Agent.Id;
-            var fileAccessProfile = isPinnedRoot
-                ? request.RuntimeResources.HeadlessFileAccessProfile
-                : await GetFileAccessProviderProfileAsync(request.Agent.FileAccessProviderProfileId);
-            var skillsProfile = isPinnedRoot
-                ? request.RuntimeResources.HeadlessSkillsProfile
-                : await GetAgentSkillsProfileAsync(request.Agent.SkillsProviderProfileId);
-            if (request.RuntimeResources.IsHeadlessExecution)
-            {
-                if (request.Agent.FileAccessProviderProfileId != fileAccessProfile?.Id ||
-                    request.Agent.SkillsProviderProfileId != skillsProfile?.Id ||
-                    (!isCliExecution && fileAccessProfile is not null &&
-                        (fileAccessProfile.AccessMode != FileAccessMode.ReadOnly ||
-                         fileAccessProfile.RequireReadApproval)))
-                    throw new InvalidOperationException("Headless provider permissions do not match the approved run snapshot.");
-            }
-            if (isCliExecution)
-            {
-                if (fileAccessProfile is not null)
-                {
-                    if (!executionPolicy!.AllowRead ||
-                        (fileAccessProfile.AccessMode != FileAccessMode.ReadOnly && !executionPolicy.AllowWrite))
-                        throw new InvalidOperationException("CLI File Access is not authorized by the root execution policy.");
-                    // In headless mode the explicit CLI flags are the noninteractive approval.
-                    fileAccessProfile = new FileAccessProviderProfile
-                    {
-                        Id = fileAccessProfile.Id,
-                        Name = fileAccessProfile.Name,
-                        Instructions = fileAccessProfile.Instructions,
-                        AccessMode = fileAccessProfile.AccessMode,
-                        RequireReadApproval = false,
-                        RequireWriteApproval = false
-                    };
-                }
-                if (request.Agent.EnableShell && (!executionPolicy!.AllowShell || !executionPolicy.AllowWrite))
-                    throw new InvalidOperationException("CLI sandbox shell requires --allow-shell and --allow-write.");
-                if (request.Agent.EnableFileMemory && !executionPolicy!.AllowFileMemory)
-                    throw new InvalidOperationException("CLI File Memory requires --allow-file-memory.");
-            }
-            if (request.Agent.SkillsProviderProfileId is Guid skillsProfileId && skillsProfileId != Guid.Empty && skillsProfile is null)
-                throw new InvalidOperationException($"Selected Skills Provider profile '{skillsProfileId}' was not found.");
-            var ragProfile = await GetRagProviderProfileAsync(request.Agent.RagProviderProfileId);
-            if (request.Agent.RagProviderProfileId is Guid ragProfileId && ragProfileId != Guid.Empty && ragProfile is null)
-                throw new InvalidOperationException($"Selected RAG Provider profile '{ragProfileId}' was not found.");
-            if (request.Agent.FileAccessProviderProfileId is Guid fileAccessProfileId && fileAccessProfileId != Guid.Empty && fileAccessProfile is null)
-            {
-                throw new InvalidOperationException($"Selected File Access Provider profile '{fileAccessProfileId}' was not found.");
-            }
-            ValidateTodoCompletionConfiguration(request.Agent, todoProfile, agentModeProfile);
-
-            var compactionProfile = await GetCompactionProfileAsync(request.Agent.CompactionProfileId);
-            if (request.Agent.CompactionProfileId is Guid compactionProfileId && compactionProfileId != Guid.Empty && compactionProfile is null)
-            {
-                throw new InvalidOperationException($"Selected compaction profile '{compactionProfileId}' was not found.");
-            }
+            var (todoProfile, agentModeProfile, fileAccessProfile, skillsProfile, ragProfile, compactionProfile, isCliExecution) =
+                await profileResolver.ResolveAsync(request);
             if (compactionProfile is not null)
             {
                 await (compactionStrategyResolver ?? throw new InvalidOperationException("Compaction strategy resolver is not configured."))
@@ -785,57 +722,6 @@ public sealed class AgenticRuntimeAgentFactory(
     }
 #pragma warning restore MAAI001
 
-    private async Task<CompactionProfile?> GetCompactionProfileAsync(Guid? id)
-    {
-        if (id is not Guid profileId || profileId == Guid.Empty)
-            return null;
-        return compactionProfileService is null
-            ? null
-            : await compactionProfileService.GetByIdAsync(profileId);
-    }
-
-    private async Task<RagProviderProfile?> GetRagProviderProfileAsync(Guid? id) =>
-        id is Guid profileId && profileId != Guid.Empty && ragProviderProfileService is not null
-            ? await ragProviderProfileService.GetByIdAsync(profileId)
-            : null;
-
-    internal static void ValidateTodoCompletionConfiguration(
-        AgentExecutionSpec agent,
-        TodoProviderProfile? todoProfile,
-        AgentModeProviderProfile? agentModeProfile)
-    {
-        ArgumentNullException.ThrowIfNull(agent);
-
-        if (!agent.ContinueUntilTodosComplete)
-        {
-            return;
-        }
-
-        if (todoProfile is null)
-        {
-            throw new InvalidOperationException(
-                "Todo provider is required for autonomous TODO execution.");
-        }
-
-        if (agentModeProfile is null)
-        {
-            throw new InvalidOperationException(
-                "Agent mode provider is required for autonomous TODO execution.");
-        }
-
-        if (!agentModeProfile.Modes.Any(mode =>
-                string.Equals(mode.Name, "execute", StringComparison.Ordinal)))
-        {
-            throw new InvalidOperationException(
-                "Selected Agent Mode Provider must contain an \"execute\" mode.");
-        }
-
-        if (agent.MaxTodoCompletionIterations is < 1 or > 100)
-        {
-            throw new InvalidOperationException(
-                "Maximum autonomous iterations must be between 1 and 100.");
-        }
-    }
 
 #pragma warning disable MAAI001
     internal static void ConfigureTodoCompletionLoop(
@@ -865,30 +751,6 @@ public sealed class AgenticRuntimeAgentFactory(
         };
     }
 #pragma warning restore MAAI001
-
-    private async Task<TodoProviderProfile?> GetTodoProviderProfileAsync(Guid? profileId)
-    {
-        return profileId is Guid id && id != Guid.Empty
-            ? await todoProviderProfileService.GetByIdAsync(id)
-            : null;
-    }
-
-    private async Task<AgentModeProviderProfile?> GetAgentModeProviderProfileAsync(Guid? profileId)
-    {
-        return profileId is Guid id && id != Guid.Empty
-            ? await agentModeProviderProfileService.GetByIdAsync(id)
-            : null;
-    }
-
-    private async Task<FileAccessProviderProfile?> GetFileAccessProviderProfileAsync(Guid? profileId) =>
-        profileId is Guid id && id != Guid.Empty && fileAccessProviderProfileService is not null
-            ? await fileAccessProviderProfileService.GetByIdAsync(id)
-            : null;
-
-    private async Task<AgentSkillsProfile?> GetAgentSkillsProfileAsync(Guid? profileId) =>
-        profileId is Guid id && id != Guid.Empty && agentSkillsProfileService is not null
-            ? await agentSkillsProfileService.GetByIdAsync(id)
-            : null;
 
 #pragma warning disable MAAI001
     internal static FileAccessProviderOptions BuildFileAccessProviderOptions(FileAccessProviderProfile profile)

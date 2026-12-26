@@ -219,14 +219,14 @@ public class AgentProviderProfileRuntimeOptionsTests
         var agent = new AgentExecutionSpec { ContinueUntilTodosComplete = true };
 
         var missingTodo = Assert.Throws<InvalidOperationException>(() =>
-            AgenticRuntimeAgentFactory.ValidateTodoCompletionConfiguration(agent, null, new AgentModeProviderProfile
+            AgentRuntimeProfileResolver.ValidateTodoCompletionConfiguration(agent, null, new AgentModeProviderProfile
             {
                 Modes = [new AgentModeProfile { Name = "execute", Instructions = "run" }]
             }));
         Assert.Contains("Todo provider", missingTodo.Message);
 
         var missingExecute = Assert.Throws<InvalidOperationException>(() =>
-            AgenticRuntimeAgentFactory.ValidateTodoCompletionConfiguration(agent, new TodoProviderProfile(), new AgentModeProviderProfile
+            AgentRuntimeProfileResolver.ValidateTodoCompletionConfiguration(agent, new TodoProviderProfile(), new AgentModeProviderProfile
             {
                 Modes = [new AgentModeProfile { Name = "Execute", Instructions = "run" }]
             }));

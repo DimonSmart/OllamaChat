@@ -209,6 +209,7 @@ public static class ServiceCollectionExtensions
     private static IServiceCollection AddAgenticServices(this IServiceCollection services)
     {
         services.AddScoped<AgenticRuntimeAgentFactory>();
+        services.AddScoped<AgentRuntimeProfileResolver>();
         services.AddSingleton<ISandboxProvider, DockerSandboxProvider>();
         services.AddSingleton<ISandboxProviderRegistry, SandboxProviderRegistry>();
         services.AddScoped<ISandboxSessionFactory, SandboxSessionFactory>();
