@@ -1,7 +1,11 @@
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services.Sandbox;
 using ChatClient.Api.Services.ToDot;
+using ChatClient.Application.Services;
 using ChatClient.Application.Services.Sandbox;
+using ChatClient.Domain.Models;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace ChatClient.Tests;
 
@@ -43,28 +47,47 @@ public sealed class SharedDockerSessionTests
             var one = ToDotRoutingPolicy.CreateWorkspace(root);
             var two = ToDotRoutingPolicy.CreateWorkspace(root);
             var three = ToDotRoutingPolicy.CreateWorkspace(otherRoot);
-            var profileId = Guid.NewGuid();
-            var definition = new DockerSandboxDefinition { Image = "ubuntu:24.04", Network = "none", CommandTimeoutSeconds = 20 };
+            var profile = new SandboxProfile
+            {
+                Name = "Shared test", ProviderType = "docker", AutoApproveShellCommands = true,
+                Configuration = "image: ubuntu:24.04\nnetwork: none\ncommandTimeoutSeconds: 20"
+            };
+            var workspaceId = Guid.NewGuid();
+            var settings = new UserSettings
+            {
+                ToDotRouting = new ToDotRoutingSettings { WorkspaceId = workspaceId, SharedSandboxProfileId = profile.Id }
+            };
+            var profiles = new Mock<ISandboxProfileService>();
+            profiles.Setup(p => p.GetByIdAsync(profile.Id)).ReturnsAsync(profile);
+            var userSettings = new Mock<IUserSettingsService>();
+            userSettings.Setup(p => p.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(settings);
+            var workspaces = new Mock<IWorkspaceResolver>();
+            workspaces.Setup(p => p.ResolveAsync(new WorkspaceSelection(WorkspaceId: workspaceId), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ResolvedWorkspace(workspaceId, directory.FullName));
             var token = TestContext.Current.CancellationToken;
             await using var registry = new SharedDockerSessionRegistry();
-            async Task<ISandbox> Open(Guid id, string workspace, string sharedRoot)
-            {
-                var sandbox = await registry.AcquireAsync(id, definition, new SandboxCreateContext
-                {
-                    ProfileId = profileId, ProfileName = "Test", SessionId = Guid.NewGuid().ToString("N"), WorkspacePath = workspace
-                }, sharedRoot, "test", token);
-                try { await sandbox.InitializeAsync(token); return sandbox; }
-                catch { await sandbox.DisposeAsync(); throw; }
-            }
+            var provider = new DockerSandboxProvider(NullLogger<DockerSandboxProvider>.Instance);
+            var factory = new SandboxSessionFactory(profiles.Object, new SandboxProviderRegistry([provider]),
+                NullLogger<SandboxSessionFactory>.Instance, registry, userSettings.Object, workspaces.Object);
+            Task<SandboxSessionHandle> Open(Guid id, string workspace) => factory.StartSharedAsync(profile.Id, workspace,
+                Guid.NewGuid().ToString("N"), id, token);
+            await Assert.ThrowsAsync<ChatManagementException>(() => Open(otherOwner, one));
             async Task<string> Run(ISandbox sandbox, string command)
             {
                 var result = await sandbox.ExecuteAsync(command, token);
                 Assert.Equal(0, result.ExitCode);
                 return result.StandardOutput.Trim();
             }
-            await using var first = await Open(owner, one, root);
-            await using var second = await Open(owner, two, root);
-            await using var isolated = await Open(otherOwner, three, otherRoot);
+            await using var firstHandle = await Open(owner, one);
+            await using var secondHandle = await Open(owner, two);
+            Assert.False(firstHandle.AutoApproveShellCommands);
+            Assert.False(secondHandle.AutoApproveShellCommands);
+            settings.ToDotRouting.SharedSandboxAutoApprove = true;
+            await using var isolatedHandle = await Open(otherOwner, three);
+            Assert.True(isolatedHandle.AutoApproveShellCommands);
+            var first = firstHandle.Instance;
+            var second = secondHandle.Instance;
+            var isolated = isolatedHandle.Instance;
             var host = await Run(first, "hostname");
             Assert.Equal(host, await Run(second, "hostname"));
             Assert.NotEqual(host, await Run(isolated, "hostname"));
@@ -78,15 +101,22 @@ public sealed class SharedDockerSessionTests
             Assert.EndsWith("/b", await Run(second, "pwd"));
             Assert.Equal("shared", await Run(second, $"cat /workspace/{Path.GetFileName(one)}/proof"));
             Assert.Equal("isolated", await Run(isolated, $"test ! -e /workspace/{Path.GetFileName(one)}/proof && echo isolated"));
-            await first.DisposeAsync();
+            using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                cancellation.CancelAfter(TimeSpan.FromMilliseconds(250));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.ExecuteAsync("sleep 2", cancellation.Token));
+            }
+            await Task.WhenAll(firstHandle.DisposeAsync().AsTask(), Run(second, "echo still-running"));
             Assert.Equal(host, await Run(second, "hostname"));
-            await using var reopened = await Open(owner, one, root);
+            await using var reopenedHandle = await Open(owner, one);
+            var reopened = reopenedHandle.Instance;
             Assert.Equal(host, await Run(reopened, "hostname"));
             Assert.Equal("shared", await Run(reopened, "cat proof"));
             Assert.Equal("", await Run(reopened, "echo ${TOPIC-}"));
-            await reopened.DisposeAsync();
-            await second.DisposeAsync();
-            await using var restored = await Open(owner, one, root);
+            await reopenedHandle.DisposeAsync();
+            await secondHandle.DisposeAsync();
+            await using var restoredHandle = await Open(owner, one);
+            var restored = restoredHandle.Instance;
             Assert.NotEqual(host, await Run(restored, "hostname"));
             Assert.Equal("shared", await Run(restored, "cat proof"));
         }
