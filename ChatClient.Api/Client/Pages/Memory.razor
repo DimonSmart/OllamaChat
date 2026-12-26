@@ -134,7 +134,7 @@
                                         }
                                         @foreach (var routing in row.RoutingDetails)
                                         {
-                                            <DotRoutingDetails RawText="@routing" />
+                                            <ToDotRoutingDetails RawText="@routing" />
                                         }
                                         <a class="memory-source-link" href="@OriginalUrl(row.ChatId, row.FirstMessageId)">Open original</a>
                                     </div>

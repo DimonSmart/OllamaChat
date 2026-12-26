@@ -60,7 +60,7 @@
                     <div id="@($"chat-message-{message.Id:N}")">
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">@(message.AgentName ?? message.Role.ToString())</MudText>
                         <div class="app-markdown mb-3">@((MarkupString)message.DisplayHtmlContent)</div>
-                        <DotRoutingDetails RawText="@message.DotRoutingRawText" />
+                        <ToDotRoutingDetails RawText="@message.ToDotRoutingRawText" />
                     </div>
                 }
             </div>

@@ -1,5 +1,5 @@
 using ChatClient.Api.Client.Services.Agentic;
-using ChatClient.Api.Services.Dot;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Api.Services.Rag;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
@@ -65,10 +65,10 @@ public sealed class DreamingService(
         chat.NativeSession is not null && chat.Launch.RuntimeReference?.Kind == "SavedAgent" &&
         chat.ContextMarks.Count == 0 && !chat.Messages.Any(m => m.ContextMarkEvent is not null);
 
-    private async Task<bool> HasPendingDotWorkAsync(string root, Guid id, CancellationToken token) =>
-        (await DotTaskStore.ReadAsync(root, token, includeDelivered: false))
-        .Any(t => (t.DotChatId == id || t.TopicChatId == id) &&
-            t.State is not (DotTaskState.Delivered or DotTaskState.DeliveryFailed));
+    private async Task<bool> HasPendingToDotWorkAsync(string root, Guid id, CancellationToken token) =>
+        (await ToDotTaskStore.ReadAsync(root, token, includeDelivered: false))
+        .Any(t => (t.ToDotChatId == id || t.TopicChatId == id) &&
+            t.State is not (ToDotTaskState.Delivered or ToDotTaskState.DeliveryFailed));
 
     public async Task<IReadOnlyList<DreamingEpisode>> GetEpisodesAsync(string? root, Guid id, CancellationToken token = default)
     {
@@ -136,7 +136,7 @@ public sealed class DreamingService(
             if (chat is null || !Safe(chat) || chat.Launch.Model is null) return 0;
             var activity = expectedActivityUtc ?? chat.ActivityAtUtc;
             // A catalogue snapshot may be stale by the time the full document has been read.
-            if (!await IsStillIdleAsync(chat, activity, token) || await HasPendingDotWorkAsync(root, id, token))
+            if (!await IsStillIdleAsync(chat, activity, token) || await HasPendingToDotWorkAsync(root, id, token))
                 return null;
             var existing = await LoadAsync(dir, token);
             var positions = DreamingEpisodes.SourcePositions(chat);
@@ -162,7 +162,7 @@ public sealed class DreamingService(
             var beforeInference = await chats.GetAsync(root, id, token);
             if (beforeInference is null || !Safe(beforeInference) ||
                 !await IsStillIdleAsync(beforeInference, activity, token) ||
-                await HasPendingDotWorkAsync(root, id, token)) return null;
+                await HasPendingToDotWorkAsync(root, id, token)) return null;
             var input = JsonSerializer.Serialize(turns.Select(t => new
             {
                 turn = t.Ordinal,
@@ -183,7 +183,7 @@ public sealed class DreamingService(
             // invalidates the proposed sleep; it must wait for a new idle interval.
             var latest = await chats.GetAsync(root, id, token);
             if (latest is null || !Safe(latest) || !await IsStillIdleAsync(latest, activity, token) ||
-                await HasPendingDotWorkAsync(root, id, token)) return null;
+                await HasPendingToDotWorkAsync(root, id, token)) return null;
             if (proposed.Length == 0) return 0;
             var latestPositions = DreamingEpisodes.SourcePositions(latest);
             if (proposed.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null)) return null;
@@ -196,7 +196,7 @@ public sealed class DreamingService(
             await ReindexAsync(dir, combined, token);
             latest = await chats.GetAsync(root, id, token);
             if (latest is null || !Safe(latest) || !await IsStillIdleAsync(latest, activity, token) ||
-                await HasPendingDotWorkAsync(root, id, token)) return null;
+                await HasPendingToDotWorkAsync(root, id, token)) return null;
             latestPositions = DreamingEpisodes.SourcePositions(latest);
             if (combined.Any(e => DreamingEpisodes.Source(latest, e, latestPositions) is null)) return null;
             await AtomicWriteAsync(Manifest(dir), JsonSerializer.Serialize(combined, DreamingEpisodes.Json), token);

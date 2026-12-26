@@ -27,8 +27,9 @@ public static class McpServerSessionBindingMerger
             return;
         }
 
-        foreach (var binding in bindings)
+        foreach (var original in bindings)
         {
+            var binding = original?.IsToDotServer == true ? original.Clone() : original;
             if (binding is null || !binding.HasIdentity)
             {
                 continue;

@@ -1,13 +1,14 @@
 using Microsoft.Extensions.AI;
-using ChatClient.Api.Services.Dot;
+using ChatClient.Api.Services.ToDot;
+using ChatClient.Domain.Models;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
-/// <summary>Dot makes an explicit routing decision before answering new human input.
+/// <summary>ToDot makes an explicit routing decision before answering new human input.
 /// Native function invocation still owns execution and tool approval.</summary>
-internal sealed class DotRoutingChatClient(IChatClient inner, Func<CancellationToken, Task<string?>>? topicCatalog = null) : DelegatingChatClient(inner)
+internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<CancellationToken, Task<string?>>? topicCatalog = null) : DelegatingChatClient(inner)
 {
     internal static ChatOptions? RoutingOptions(IReadOnlyList<ChatMessage> messages, ChatOptions? options)
     {
@@ -18,14 +19,14 @@ internal sealed class DotRoutingChatClient(IChatClient inner, Func<CancellationT
                 lastUser = i;
         if (lastUser < 0) return options;
         var clone = options.Clone();
-        if (DotDeliveryText.IsResult(messages[lastUser]))
+        if (ToDotDeliveryText.IsResult(messages[lastUser]))
         {
             // A completed task is already routed; render its result, never delegate it again.
             clone.ToolMode = ChatToolMode.None;
             return clone;
         }
         var decided = messages.Skip(lastUser + 1).SelectMany(m => m.Contents.OfType<FunctionCallContent>())
-            .Any(c => c.Name is "delegate_topic" or "answer_direct" or "list_dot_tasks");
+            .Any(c => c.Name is "delegate_topic" or "answer_direct" or ToDotAgentDefinitions.OutstandingTasksTool or "list_dot_tasks");
         clone.ToolMode = decided ? ChatToolMode.Auto : ChatToolMode.RequireAny;
         return clone;
     }
@@ -37,7 +38,7 @@ internal sealed class DotRoutingChatClient(IChatClient inner, Func<CancellationT
         var index = -1;
         for (var i = 0; i < messages.Count; i++)
             if (messages[i].Role == ChatRole.User && messages[i].Contents.OfType<TextContent>().Any()) index = i;
-        if (index < 0 || DotDeliveryText.IsResult(messages[index])) return null;
+        if (index < 0 || ToDotDeliveryText.IsResult(messages[index])) return null;
         var turn = messages.Skip(index + 1).SelectMany(m => m.Contents).ToArray();
         var calls = turn.OfType<FunctionCallContent>().Where(c => c.Name == "delegate_topic").ToArray();
         if (calls.Length == 0) return null;

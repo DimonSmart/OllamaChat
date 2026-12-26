@@ -87,6 +87,37 @@ public sealed class FileSavedChatRepositoryTests
     }
 
     [Fact]
+    public async Task LegacyCoordinatorPresentationChangesWithoutChangingNativeSnapshotOrHistory()
+    {
+        var root = CreateRoot();
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var chat = CreateChat();
+            chat.Title = "Dot";
+            chat.Launch.AgentName = "Dot";
+            chat.Launch.RuntimeReference = new SavedChatRuntimeReference("SavedAgent", ToDotAgentDefinitions.ToDotId.ToString("D"));
+            chat.NativeSession = new SavedChatNativeSession { SnapshotJson = "unchanged native data" };
+            chat.Messages.Add(new AppChatMessage("I was called Dot then.", DateTime.Now, AppChatRole.Assistant));
+            await repository.SaveAsync(root, chat, token);
+            var summary = Assert.Single(await repository.GetAllAsync(root, token));
+            Assert.Equal("ToDot", summary.Title);
+            Assert.Equal("ToDot", summary.AgentName);
+            var freshRepository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            Assert.Equal("ToDot", Assert.Single(await freshRepository.GetAllAsync(root, token)).Title);
+            var restored = (await freshRepository.GetAsync(root, chat.Id, token))!;
+            Assert.Equal("ToDot", restored.Title);
+            Assert.Equal("ToDot", restored.Launch.AgentName);
+            Assert.Equal(chat.Id, restored.Id);
+            Assert.Equal(chat.Launch.RuntimeReference, restored.Launch.RuntimeReference);
+            Assert.Equal("unchanged native data", restored.NativeSession!.SnapshotJson);
+            Assert.Equal("I was called Dot then.", Assert.Single(restored.Messages).Content);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task LegacyChatMetadataEditDoesNotResetActivityAndCatalogPreservesNewCheckpoint()
     {
         var root = CreateRoot();

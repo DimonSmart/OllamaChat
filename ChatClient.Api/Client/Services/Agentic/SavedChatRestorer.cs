@@ -183,7 +183,9 @@ internal sealed class SavedChatRestorer(
         var unmatched = (right ?? []).ToList();
         foreach (var binding in left ?? [])
         {
-            var index = unmatched.FindIndex(candidate => HaveEquivalentMcpBinding(binding, candidate));
+            var normalized = binding.IsToDotServer ? binding.Clone() : binding;
+            var index = unmatched.FindIndex(candidate => HaveEquivalentMcpBinding(normalized,
+                candidate.IsToDotServer ? candidate.Clone() : candidate));
             if (index < 0)
                 return false;
             unmatched.RemoveAt(index);

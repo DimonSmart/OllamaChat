@@ -1,4 +1,4 @@
-using ChatClient.Api.Services.Dot;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Domain.Models;
 using Microsoft.Extensions.AI;
 using DimonSmart.AiUtils;
@@ -70,11 +70,11 @@ internal static class DreamingEpisodes
     }
 
     internal static string VisibleText(AppChatMessage message) =>
-        message.Role == AppChatRole.Assistant ? ThinkTagParser.ExtractThinkAnswer(message.Content).Answer : DotDeliveryText.ModelText(message.DotDelivery, message.Content);
+        message.Role == AppChatRole.Assistant ? ThinkTagParser.ExtractThinkAnswer(message.Content).Answer : ToDotDeliveryText.ModelText(message.ToDotDelivery, message.Content);
 
     internal static string Hash(IEnumerable<AppChatMessage> messages) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(
-            messages.Select(m => new { m.Id, m.Role, Content = DotDeliveryText.ModelText(m.DotDelivery, m.Content), m.IsCanceled }), Json))));
+            messages.Select(m => new { m.Id, m.Role, Content = ToDotDeliveryText.ModelText(m.ToDotDelivery, m.Content), m.IsCanceled }), Json))));
 
     // Build the ID lookup once per snapshot, so checking many memories does
     // not rescan or copy the complete transcript for every episode.

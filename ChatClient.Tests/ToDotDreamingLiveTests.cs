@@ -1,7 +1,7 @@
 using ChatClient.Api;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
-using ChatClient.Api.Services.Dot;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Api.Services.Dreaming;
 using ChatClient.Api.Services.Seed;
 using ChatClient.Application.Repositories;
@@ -18,16 +18,16 @@ using Microsoft.Extensions.Hosting;
 namespace ChatClient.Tests;
 
 /// <summary>Actual root routing, independent topic conversations, idle Dreaming, and archived recall on a local model.</summary>
-public sealed class DotDreamingLiveTests
+public sealed class ToDotDreamingLiveTests
 {
     [Fact]
     public async Task InterleavedTopicsSleepAndRecallThroughRoot()
     {
-        var url = Environment.GetEnvironmentVariable("OLLAMACHAT_DOT_TEST_URL");
-        var model = Environment.GetEnvironmentVariable("OLLAMACHAT_DOT_TEST_MODEL");
+        var url = Environment.GetEnvironmentVariable("OLLAMACHAT_TODOT_TEST_URL");
+        var model = Environment.GetEnvironmentVariable("OLLAMACHAT_TODOT_TEST_MODEL");
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(model),
-            "Set OLLAMACHAT_DOT_TEST_URL and OLLAMACHAT_DOT_TEST_MODEL for the real local-model experiment.");
-        var root = Path.Combine(Path.GetTempPath(), "dot-dreaming-live-" + Guid.NewGuid().ToString("N"));
+            "Set OLLAMACHAT_TODOT_TEST_URL and OLLAMACHAT_TODOT_TEST_MODEL for the real local-model experiment.");
+        var root = Path.Combine(Path.GetTempPath(), "toDot-dreaming-live-" + Guid.NewGuid().ToString("N"));
         var chatRoot = Path.Combine(root, "Chats");
         var source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "ChatClient.Api"));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -53,7 +53,7 @@ public sealed class DotDreamingLiveTests
             var serverId = Guid.NewGuid();
             await services.GetRequiredService<ILlmServerConfigService>().CreateAsync(new LlmServerConfig
             {
-                Id = serverId, Name = "Dot Dreaming live test", BaseUrl = url!, ServerType = ServerType.ChatGpt, ApiKey = "local-test"
+                Id = serverId, Name = "ToDot Dreaming live test", BaseUrl = url!, ServerType = ServerType.ChatGpt, ApiKey = "local-test"
             });
             await services.GetRequiredService<IModelRuntimeLimitsRepository>().SaveAllAsync([
                 new ModelRuntimeLimits { ServerId = serverId, ModelName = model!, ContextWindowTokens = 8192, MaxOutputTokens = 1024 }
@@ -64,15 +64,15 @@ public sealed class DotDreamingLiveTests
                 SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, DreamingEnabled = true, DreamingIdleMinutes = 1, StorageRoot = chatRoot }
             }, token);
             var resolver = services.GetRequiredService<IAgentSessionDefinitionResolver>();
-            var resolved = await resolver.ResolveAsync(new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, DotAgentDefinitions.DotId.ToString("D")),
+            var resolved = await resolver.ResolveAsync(new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, ToDotAgentDefinitions.ToDotId.ToString("D")),
                 new AgentSessionDefinitionRequest { UiModelSelection = new ServerModelSelection(serverId, model), UseCompleteModelSelection = true }, token);
             Assert.True(resolved.Validation.CanLaunch, string.Join("; ", resolved.Validation.Problems.Select(p => p.Message)));
             var manager = services.GetRequiredService<ChatManager>();
-            var dispatcher = services.GetRequiredService<DotTaskDispatcher>();
+            var dispatcher = services.GetRequiredService<ToDotTaskDispatcher>();
             var saved = services.GetRequiredService<ISavedChatService>();
             var dreaming = services.GetRequiredService<DreamingService>();
             var worker = app.Services.GetServices<IHostedService>().OfType<DreamingWorker>().Single();
-            var dot = await manager.CreateAsync(new ChatEngineSessionStartRequest
+            var toDot = await manager.CreateAsync(new ChatEngineSessionStartRequest
             {
                 Configuration = new AppChatConfiguration(model!, []), Agents = [],
                 RuntimeReference = resolved.RuntimeReference, RuntimeDefaultModel = resolved.DefaultModel,
@@ -88,7 +88,7 @@ public sealed class DotDreamingLiveTests
                 var numbers = await Route("NumberGym", "NumberGym: in the NumberGym topic discuss forgiving speech-to-text punctuation. Just acknowledge the idea.");
                 Assert.Equal(fig, await Route("FigVam", "Returning to FigVam: the host does not need the local tunnel. Acknowledge this investigation note."));
                 Assert.Equal(sql, await Route("DslKit", "Returning to DslKit: use the existing Choice construct. Acknowledge this investigation note."));
-                Assert.Equal(3, (await saved.GetAllAsync(token)).Count(t => t.ParentChatId == dot.Id));
+                Assert.Equal(3, (await saved.GetAllAsync(token)).Count(t => t.ParentChatId == toDot.Id));
                 Assert.Equal(3, new[] { fig,sql,numbers }.Distinct().Count());
 
                 // Ten additional turns in each topical chat. Interleave two
@@ -162,7 +162,7 @@ public sealed class DotDreamingLiveTests
                 workerStarted = false;
                 figMemories = await dreaming.GetEpisodesAsync(chatRoot, fig, token);
                 sqlMemories = await dreaming.GetEpisodesAsync(chatRoot, sql, token);
-                if (Environment.GetEnvironmentVariable("OLLAMACHAT_DOT_TEST_RECALL_FIXTURE_OUT") is { Length: > 0 } fixtureOut)
+                if (Environment.GetEnvironmentVariable("OLLAMACHAT_TODOT_TEST_RECALL_FIXTURE_OUT") is { Length: > 0 } fixtureOut)
                     ExportSyntheticFixture(root, fixtureOut);
                 // Keep the strict multi-topic experiment strict. The optional
                 // resume test can independently validate recall in a real,
@@ -184,9 +184,9 @@ public sealed class DotDreamingLiveTests
                 var restored = await manager.RestoreAsync((await saved.GetAsync(fig,token))!,token);
                 restored.Capture.Mode = ContextCaptureMode.FullContext;
                 Assert.Equal(fig, await Route("FigVam", "Returning to FigVam: what was the transient staging diagnostic identifier for hosted OAuth? Ask FigVam to search its Dreaming memories and recover the exact value."));
-                var recallTask = (await DotTaskStore.ReadAsync(chatRoot,token)).Last(t => t.TopicChatId == fig && t.OriginalUserMessage?.Contains("recover the exact value") == true);
-                Assert.True(recallTask.RecallMemory, "Dot must explicitly route the recall operation.");
-                var rootReply = DotTaskDispatcher.FindRecordedAnswer(await saved.GetAsync(dot.Id, token), DotTaskDispatcher.ResultMessage(recallTask));
+                var recallTask = (await ToDotTaskStore.ReadAsync(chatRoot,token)).Last(t => t.TopicChatId == fig && t.OriginalUserMessage?.Contains("recover the exact value") == true);
+                Assert.True(recallTask.RecallMemory, "ToDot must explicitly route the recall operation.");
+                var rootReply = ToDotTaskDispatcher.FindRecordedAnswer(await saved.GetAsync(toDot.Id, token), ToDotTaskDispatcher.ResultMessage(recallTask));
                 Console.WriteLine($"Recall result from topic: {recallTask.Result}; root reply: {rootReply}");
                 Assert.Contains(hidden, recallTask.Result, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains(hidden, rootReply, StringComparison.OrdinalIgnoreCase);
@@ -197,30 +197,30 @@ public sealed class DotDreamingLiveTests
                 var subsequent = invocations.Skip(1).SelectMany(x => restored.Capture.GetSegments(x.InvocationId)).ToArray();
                 Assert.Contains(subsequent, s => s.Category == ContextCategory.ToolCalls && s.ToolName == "search_memories");
                 Assert.Contains(subsequent, s => s.Category == ContextCategory.ToolResults && restored.Capture.GetContent(s.BlobId)?.Content.Contains(hidden) == true);
-                Assert.Equal(3, (await saved.GetAllAsync(token)).Count(t => t.ParentChatId == dot.Id));
+                Assert.Equal(3, (await saved.GetAllAsync(token)).Count(t => t.ParentChatId == toDot.Id));
                 Assert.Equal(figOriginal.Messages.Select(m => m.Id),(await saved.GetAsync(fig,token))!.Messages.Take(figOriginal.Messages.Count).Select(m => m.Id));
                 Console.WriteLine($"Root delegated recall to {fig}; first prompt lacked the identifier; actual search returned {hidden}; elapsed {stopwatch.Elapsed.TotalSeconds:F1}s. Provider input tokens: {string.Join(", ", invocations.Select(i=>i.ProviderInputTokens))}.");
 
                 async Task<Guid> Route(string topic, string input)
                 {
-                    var before = (await DotTaskStore.ReadAsync(chatRoot,token)).Select(t=>t.Id).ToHashSet();
-                    while (dot.IsBusy) await Task.Delay(250,token);
-                    Assert.Equal(ChatSendResult.Completed,await manager.SendAsync(dot.Id,input,cancellationToken:token));
-                    var accepted = Assert.Single((await DotTaskStore.ReadAsync(chatRoot,token)).Where(t=>!before.Contains(t.Id)));
+                    var before = (await ToDotTaskStore.ReadAsync(chatRoot,token)).Select(t=>t.Id).ToHashSet();
+                    while (toDot.IsBusy) await Task.Delay(250,token);
+                    Assert.Equal(ChatSendResult.Completed,await manager.SendAsync(toDot.Id,input,cancellationToken:token));
+                    var accepted = Assert.Single((await ToDotTaskStore.ReadAsync(chatRoot,token)).Where(t=>!before.Contains(t.Id)));
                     Assert.Equal(topic, accepted.Topic, ignoreCase:true);
-                    Assert.Equal(dot.Id, accepted.DotChatId);
+                    Assert.Equal(toDot.Id, accepted.ToDotChatId);
                     Assert.Equal(input,accepted.OriginalUserMessage);
                     while (true)
                     {
-                        var task = (await DotTaskStore.ReadAsync(chatRoot,token)).Single(t=>t.Id==accepted.Id);
-                        Assert.NotEqual(DotTaskState.DeliveryFailed,task.State);
-                        if (task.State == DotTaskState.Delivered)
+                        var task = (await ToDotTaskStore.ReadAsync(chatRoot,token)).Single(t=>t.Id==accepted.Id);
+                        Assert.NotEqual(ToDotTaskState.DeliveryFailed,task.State);
+                        if (task.State == ToDotTaskState.Delivered)
                         {
                             Assert.Null(task.Error);
                             Assert.False(string.IsNullOrWhiteSpace(task.Result));
-                            var answer=DotTaskDispatcher.FindRecordedAnswer(await saved.GetAsync(dot.Id,token),DotTaskDispatcher.ResultMessage(task));
+                            var answer=ToDotTaskDispatcher.FindRecordedAnswer(await saved.GetAsync(toDot.Id,token),ToDotTaskDispatcher.ResultMessage(task));
                             Assert.False(string.IsNullOrWhiteSpace(answer));
-                            Console.WriteLine($"Route {topic} → {task.TopicChatId}: {task.Result}; Dot: {answer}");
+                            Console.WriteLine($"Route {topic} → {task.TopicChatId}: {task.Result}; ToDot: {answer}");
                             return task.TopicChatId;
                         }
                         await Task.Delay(500,token);
@@ -299,7 +299,7 @@ public sealed class DotDreamingLiveTests
             }
             else File.Copy(file, target);
         }
-        File.WriteAllText(Path.Combine(destination, FixtureMarker), "Generated synthetic Dot Dreaming experiment only.\n");
+        File.WriteAllText(Path.Combine(destination, FixtureMarker), "Generated synthetic ToDot Dreaming experiment only.\n");
     }
 
     private static bool HasFact(SavedChatDocument original,IReadOnlyList<DreamingEpisode> memories,string fact) =>

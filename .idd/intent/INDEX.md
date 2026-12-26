@@ -44,5 +44,5 @@ Git history is the source for deleted or previous document versions.
 | IDD-0036 | Spec | Chat Management MCP | Agent-managed concurrent chats through built-in MCP | ENG-0001 |
 | IDD-0038 | Spec | Chat context marks | Native session marks and user-input barriers | — |
 | IDD-0037 | Spec | Chat hierarchy | Logical parent/child relationships and hierarchical open-chat UI | — |
-| IDD-0039 | Spec | Dot | Persistent topic agents, task delivery and topic memory | — |
+| IDD-0039 | Spec | ToDot | Persistent topic agents, task delivery and topic memory | — |
 | IDD-0040 | Spec | Dreaming | Background episodic memory, local index and recall | — |

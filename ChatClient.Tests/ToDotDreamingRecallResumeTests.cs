@@ -1,7 +1,7 @@
 using ChatClient.Api;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
-using ChatClient.Api.Services.Dot;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Api.Services.Dreaming;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
@@ -13,17 +13,17 @@ using System.Text.RegularExpressions;
 namespace ChatClient.Tests;
 
 /// <summary>Resume the actual synthetic checkpoint of a multi-topic experiment after sleep.</summary>
-public sealed class DotDreamingRecallResumeTests
+public sealed class ToDotDreamingRecallResumeTests
 {
     [Fact]
-    public async Task ReopenSavedExperimentAndRecallThroughDot()
+    public async Task ReopenSavedExperimentAndRecallThroughToDot()
     {
-        var fixture = Environment.GetEnvironmentVariable("OLLAMACHAT_DOT_TEST_RECALL_FIXTURE");
-        var source = Environment.GetEnvironmentVariable("OLLAMACHAT_DOT_TEST_SOURCE") ??
+        var fixture = Environment.GetEnvironmentVariable("OLLAMACHAT_TODOT_TEST_RECALL_FIXTURE");
+        var source = Environment.GetEnvironmentVariable("OLLAMACHAT_TODOT_TEST_SOURCE") ??
             Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "ChatClient.Api"));
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(fixture), "Set the isolated generated experiment fixture.");
-        Assert.True(File.Exists(Path.Combine(fixture!, DotDreamingLiveTests.FixtureMarker)), "Only a generated synthetic experiment fixture may be resumed.");
-        var root = Path.Combine(Path.GetTempPath(), "dot-recall-resume-" + Guid.NewGuid().ToString("N"));
+        Assert.True(File.Exists(Path.Combine(fixture!, ToDotDreamingLiveTests.FixtureMarker)), "Only a generated synthetic experiment fixture may be resumed.");
+        var root = Path.Combine(Path.GetTempPath(), "toDot-recall-resume-" + Guid.NewGuid().ToString("N"));
         var chatRoot = Path.Combine(root, "Chats");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -60,45 +60,45 @@ public sealed class DotDreamingRecallResumeTests
             var server = await serverService.GetByIdAsync(settings.DefaultModel.ServerId!.Value);
             Assert.NotNull(server);
             // The same small model must be running; its local port may change.
-            server.BaseUrl = Environment.GetEnvironmentVariable("OLLAMACHAT_DOT_TEST_URL") ?? server.BaseUrl;
+            server.BaseUrl = Environment.GetEnvironmentVariable("OLLAMACHAT_TODOT_TEST_URL") ?? server.BaseUrl;
             Assert.True(Uri.TryCreate(server.BaseUrl, UriKind.Absolute, out var uri) && uri.IsLoopback);
             await serverService.UpdateAsync(server);
             var saved = services.GetRequiredService<ISavedChatService>();
             var manager = services.GetRequiredService<ChatManager>();
-            var dispatcher = services.GetRequiredService<DotTaskDispatcher>();
+            var dispatcher = services.GetRequiredService<ToDotTaskDispatcher>();
             var dreaming = services.GetRequiredService<DreamingService>();
             var summaries = await saved.GetAllAsync(token);
-            var dotDoc = await saved.GetAsync(Assert.Single(summaries, s => s.ParentChatId is null && s.Title == "Dot").Id, token);
-            var figDoc = await saved.GetAsync(Assert.Single(summaries, s => s.ParentChatId == dotDoc!.Id && s.Title == "FigVam").Id, token);
+            var toDotDoc = await saved.GetAsync(Assert.Single(summaries, s => s.ParentChatId is null && s.Title == "ToDot").Id, token);
+            var figDoc = await saved.GetAsync(Assert.Single(summaries, s => s.ParentChatId == toDotDoc!.Id && s.Title == "FigVam").Id, token);
             var hidden = Assert.Single(figDoc!.Messages.Where(m => m.Role == AppChatRole.User)
                 .SelectMany(m => Regex.Matches(m.Content, "SUNBIRD-[A-F0-9]{6}").Select(x => x.Value)).Distinct());
             var memories = await dreaming.GetEpisodesAsync(chatRoot, figDoc.Id, token);
             Assert.Contains(memories, e => DreamingEpisodes.Source(figDoc, e)!.Any(m => m.Content.Contains(hidden)));
             Assert.Contains(await dreaming.SearchAsync(chatRoot, figDoc.Id, "hosted OAuth staging diagnostic identifier", token),
                 hit => hit.Excerpt.Contains(hidden));
-            var dot = await manager.RestoreAsync(dotDoc!, token);
+            var toDot = await manager.RestoreAsync(toDotDoc!, token);
             var figVam = await manager.RestoreAsync(figDoc, token);
             figVam.Capture.Mode = ContextCaptureMode.FullContext;
-            dot.Capture.Mode = ContextCaptureMode.FullContext;
+            toDot.Capture.Mode = ContextCaptureMode.FullContext;
             await dispatcher.StartAsync(token);
             try
             {
-                var prior = (await DotTaskStore.ReadAsync(chatRoot, token)).Select(t => t.Id).ToHashSet();
+                var prior = (await ToDotTaskStore.ReadAsync(chatRoot, token)).Select(t => t.Id).ToHashSet();
                 var input = "Returning to FigVam: what was the transient staging diagnostic identifier for hosted OAuth? Ask FigVam to search its Dreaming memories and recover the exact value.";
-                Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(dot.Id, input, cancellationToken: token));
-                var accepted = Assert.Single((await DotTaskStore.ReadAsync(chatRoot, token)).Where(t => !prior.Contains(t.Id)));
+                Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(toDot.Id, input, cancellationToken: token));
+                var accepted = Assert.Single((await ToDotTaskStore.ReadAsync(chatRoot, token)).Where(t => !prior.Contains(t.Id)));
                 Assert.Equal(figVam.Id, accepted.TopicChatId);
                 Assert.True(accepted.RecallMemory);
-                DotTask task;
+                ToDotTask task;
                 do
                 {
                     await Task.Delay(500, token);
-                    task = (await DotTaskStore.ReadAsync(chatRoot, token)).Single(t => t.Id == accepted.Id);
-                    Assert.NotEqual(DotTaskState.DeliveryFailed, task.State);
-                } while (task.State != DotTaskState.Delivered);
+                    task = (await ToDotTaskStore.ReadAsync(chatRoot, token)).Single(t => t.Id == accepted.Id);
+                    Assert.NotEqual(ToDotTaskState.DeliveryFailed, task.State);
+                } while (task.State != ToDotTaskState.Delivered);
                 Assert.Null(task.Error);
-                var answer = DotTaskDispatcher.FindRecordedAnswer(await saved.GetAsync(dot.Id, token), DotTaskDispatcher.ResultMessage(task));
-                Console.WriteLine($"Recall result from topic: {task.Result}; Dot: {answer}");
+                var answer = ToDotTaskDispatcher.FindRecordedAnswer(await saved.GetAsync(toDot.Id, token), ToDotTaskDispatcher.ResultMessage(task));
+                Console.WriteLine($"Recall result from topic: {task.Result}; ToDot: {answer}");
                 var invocations = figVam.Capture.GetInvocations().Where(x => x.Purpose == "main").ToArray();
                 Assert.NotEmpty(invocations);
                 var first = figVam.Capture.GetSegments(invocations[0].InvocationId);
@@ -110,8 +110,8 @@ public sealed class DotDreamingRecallResumeTests
                 Assert.Contains(hidden, task.Result, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains(hidden, answer, StringComparison.OrdinalIgnoreCase);
                 Assert.Equal(figDoc.Messages.Select(m => m.Id), (await saved.GetAsync(figDoc.Id, token))!.Messages.Take(figDoc.Messages.Count).Select(m => m.Id));
-                Assert.Equal(3, (await saved.GetAllAsync(token)).Count(t => t.ParentChatId == dot.Id));
-                Console.WriteLine($"PASS: typed recall used saved topic {figVam.Id}; initial prompt lacked {hidden}, actual search provided it; Dot returned it. Provider input tokens: {string.Join(", ", invocations.Select(i => i.ProviderInputTokens))}.");
+                Assert.Equal(3, (await saved.GetAllAsync(token)).Count(t => t.ParentChatId == toDot.Id));
+                Console.WriteLine($"PASS: typed recall used saved topic {figVam.Id}; initial prompt lacked {hidden}, actual search provided it; ToDot returned it. Provider input tokens: {string.Join(", ", invocations.Select(i => i.ProviderInputTokens))}.");
             }
             finally
             {

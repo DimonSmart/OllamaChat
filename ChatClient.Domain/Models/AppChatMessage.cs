@@ -15,8 +15,9 @@ public class AppChatMessage : IAppChatMessage
     public bool IsCanceled { get; set; }
     public SteeringMessageMetadata? Steering { get; set; }
     public ChatContextMarkEvent? ContextMarkEvent { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DotDeliveryMetadata? DotDelivery { get; set; }
+    // The existing JSON key is a saved-chat format contract.
+    [JsonPropertyName("DotDelivery"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ToDotDeliveryMetadata? ToDotDelivery { get; set; }
     public IReadOnlyList<AppChatMessageFile> Files { get; set; } = [];
     public IReadOnlyCollection<ToolInvocationViewState> ToolInvocations { get; set; } = [];
     public IReadOnlyCollection<RagRetrievalTrace> RagRetrievals { get; set; } = [];
@@ -65,7 +66,7 @@ public class AppChatMessage : IAppChatMessage
         IsCanceled = message.IsCanceled;
         Steering = message.Steering?.Clone();
         ContextMarkEvent = message.ContextMarkEvent;
-        DotDelivery = message.DotDelivery;
+        ToDotDelivery = message.ToDotDelivery;
         Files = message.Files;
         ToolInvocations = message.ToolInvocations.ToList();
         RagRetrievals = message.RagRetrievals.ToList();

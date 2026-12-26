@@ -59,6 +59,7 @@ public sealed class AgentTemplateSeeder(
         hasChanges = RemoveObsoleteContextListTool(existing) || hasChanges;
         hasChanges = EnableMcpManagerForUnchangedAssistant(existing) || hasChanges;
         hasChanges = await MigrateCatalogAsync(existing, seeded) || hasChanges;
+        hasChanges = UpgradeToDotNames(existing) || hasChanges;
 
         foreach (var template in seeded)
         {
@@ -89,6 +90,7 @@ public sealed class AgentTemplateSeeder(
         }
 
         var hasChanges = await MigrateCatalogAsync(existing, seeded);
+        hasChanges = UpgradeToDotNames(existing) || hasChanges;
 
         foreach (var template in seeded)
         {
@@ -395,39 +397,87 @@ public sealed class AgentTemplateSeeder(
     {
         EnsureReadmeWriter(templates);
         EnsureFactoryDemoAgents(templates);
-        if (!templates.Any(t => t.Id == DotAgentDefinitions.DotId))
-            templates.Add(CreateDot());
-        if (!templates.Any(t => t.Id == DotAgentDefinitions.TopicId))
+        if (!templates.Any(t => t.Id == ToDotAgentDefinitions.ToDotId))
+            templates.Add(CreateToDot());
+        if (!templates.Any(t => t.Id == ToDotAgentDefinitions.TopicId))
             templates.Add(CreateTopicAgent());
     }
 
-    private static AgentTemplateDefinition CreateDot() => new()
+    private static bool UpgradeToDotNames(List<AgentTemplateDefinition> templates)
     {
-        Id = DotAgentDefinitions.DotId,
-        AgentName = "Dot",
-        ShortName = "Dot",
+        var changed = false;
+        foreach (var template in templates)
+        {
+            var currentName = ToDotAgentDefinitions.CurrentAgentName(template.Id, template.AgentName);
+            if (currentName != template.AgentName)
+            {
+                template.AgentName = currentName;
+                changed = true;
+            }
+            if (template.Id == ToDotAgentDefinitions.ToDotId && template.ShortName == "Dot")
+            {
+                template.ShortName = "ToDot";
+                changed = true;
+            }
+
+            var usesToDot = template.Id == ToDotAgentDefinitions.ToDotId || template.Id == ToDotAgentDefinitions.TopicId;
+            for (var i = 0; i < template.McpServerBindings.Count; i++)
+            {
+                var binding = template.McpServerBindings[i];
+                if (!binding.IsToDotServer) continue;
+                usesToDot = true;
+                var normalized = binding.Clone();
+                if (binding.ServerId != normalized.ServerId || binding.ServerName != normalized.ServerName ||
+                    binding.DisplayName != normalized.DisplayName ||
+                    !binding.SelectedTools.SequenceEqual(normalized.SelectedTools))
+                {
+                    template.McpServerBindings[i] = normalized;
+                    changed = true;
+                }
+            }
+            if (!usesToDot || template.Content is null) continue;
+            var instructions = template.Content
+                .Replace("list_dot_tasks", ToDotAgentDefinitions.OutstandingTasksTool, StringComparison.Ordinal)
+                .Replace("report_to_dot", ToDotAgentDefinitions.ReportTool, StringComparison.Ordinal)
+                .Replace("[Dot task", "[ToDot task", StringComparison.Ordinal);
+            if (instructions != template.Content)
+            {
+                template.Content = instructions;
+                changed = true;
+            }
+            // This is an identity/terminology migration with the same behavior and permissions;
+            // keep UpdatedAt so a compatible saved native session remains resumable.
+        }
+        return changed;
+    }
+
+    private static AgentTemplateDefinition CreateToDot() => new()
+    {
+        Id = ToDotAgentDefinitions.ToDotId,
+        AgentName = "ToDot",
+        ShortName = "ToDot",
         Summary = "Personal coordinator of persistent topic conversations.",
         Content = """
             You are the user's persistent personal coordinator. For substantive requests, use the supplied catalog of saved topics, choose the best existing title, and call delegate_topic with that exact title and task. Use list_topics with a query only if the catalog is incomplete. The original human message is forwarded automatically. Create a new short topic title only when no existing topic fits. Do not copy entire histories or answer instead of delegating. For greetings, simple coordination, or a necessary clarification, call answer_direct instead of delegating. A tool decision must precede your answer.
-            Queued means only accepted, NOT completed. After delegate_topic, reply in one short sentence, e.g. "Sent to Cedar; waiting for its answer." Never say the work is done or a fact is saved until the result arrives. Finish the turn immediately. Do not poll or wait. When you receive a [Dot task result ...] message, answer the user with its result, not a plan or another delegation. Report failures as failures. Use list_dot_tasks only when asked about outstanding work.
+            Queued means only accepted, NOT completed. After delegate_topic, reply in one short sentence, e.g. "Sent to Cedar; waiting for its answer." Never say the work is done or a fact is saved until the result arrives. Finish the turn immediately. Do not poll or wait. When you receive a [ToDot task result ...] message, answer the user with its result, not a plan or another delegation. Report failures as failures. Use list_todot_tasks only when asked about outstanding work.
             """,
         CompactionProfileId = CompactionProfileSeeder.BalancedProfileId,
         McpServerBindings = [CreateDefaultProfileBinding(),
-            CreateBinding(BuiltInDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_dot_tasks", "answer_direct"])]
+            CreateBinding(BuiltInToDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_todot_tasks", "answer_direct"])]
     };
 
     private static AgentTemplateDefinition CreateTopicAgent() => new()
     {
-        Id = DotAgentDefinitions.TopicId,
-        AgentName = "Dot/Topic Agent",
+        Id = ToDotAgentDefinitions.TopicId,
+        AgentName = "ToDot/Topic Agent",
         Summary = "Persistent specialist for one personal topic; maintains a Markdown knowledge book.",
         Content = """
-            You own the named topic. Answer the delegated request in the user's language, using the original user message for exact values, names and constraints relevant to your topic. Keep a compact up-to-date Markdown knowledge book using the native File Memory tools. Read the relevant existing chapter before relying on old facts. After each substantial turn update only the affected chapters: enduring decisions, verified facts, preferences, open issues and source references when available. Replace superseded information, omit transient tool output and secrets, and distinguish unverified claims. Do not just append transcripts. Use describe_topic to provide a short routing description when the subject or current work changes. Your final reply is returned automatically to the coordinator. For recurring external checks use Scheduled Tasks in this chat; use report_to_dot only when a later timer finds meaningful news, not on ordinary delegated replies. Use marks/rewind only if you have preserved important new knowledge. Never claim an external check not actually performed.
+            You own the named topic. Answer the delegated request in the user's language, using the original user message for exact values, names and constraints relevant to your topic. Keep a compact up-to-date Markdown knowledge book using the native File Memory tools. Read the relevant existing chapter before relying on old facts. After each substantial turn update only the affected chapters: enduring decisions, verified facts, preferences, open issues and source references when available. Replace superseded information, omit transient tool output and secrets, and distinguish unverified claims. Do not just append transcripts. Use describe_topic to provide a short routing description when the subject or current work changes. Your final reply is returned automatically to the coordinator. For recurring external checks use Scheduled Tasks in this chat; use report_to_todot only when a later timer finds meaningful news, not on ordinary delegated replies. Use marks/rewind only if you have preserved important new knowledge. Never claim an external check not actually performed.
             """,
         CompactionProfileId = CompactionProfileSeeder.BalancedProfileId,
         EnableFileMemory = true,
         McpServerBindings = [.. CreateDefaultAssistantBindings(),
-            CreateBinding(BuiltInDotMcpServerTools.Descriptor, ["describe_topic", "report_to_dot"])]
+            CreateBinding(BuiltInToDotMcpServerTools.Descriptor, ["describe_topic", "report_to_todot"])]
     };
 
     private static void EnsureReadmeWriter(List<AgentTemplateDefinition> templates)
