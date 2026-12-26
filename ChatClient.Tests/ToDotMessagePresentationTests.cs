@@ -16,6 +16,8 @@ public sealed class ToDotMessagePresentationTests
         var message = new AppChatMessage(raw, DateTime.UtcNow, AppChatRole.User, agentId: Source);
         var view = AppChatMessageViewModel.CreateFromDomainModel(message);
         Assert.Equal("Set the cover.", view.DisplayContent);
+        Assert.False(view.IsAssistantPresentation);
+        Assert.Equal(AppChatRole.User, view.Role);
         Assert.Equal(raw, view.ToDotRoutingRawText);
         Assert.Equal(raw, view.RawContent);
         Assert.Equal(raw, message.Content);
@@ -29,17 +31,24 @@ public sealed class ToDotMessagePresentationTests
         view.UpdateFromDomainModel(new AppChatMessage("ordinary message", DateTime.UtcNow, AppChatRole.User));
         Assert.Null(view.ToDotRoutingRawText);
         Assert.Equal("ordinary message", view.DisplayContent);
+        Assert.False(view.IsAssistantPresentation);
     }
 
     [Theory]
-    [InlineData("Result:\nCover updated.", "Cover updated.")]
-    [InlineData("Failed: No access.", "Failed: No access.")]
-    public void DelegatedResultDisplaysTheOutcome(string result, string expected)
+    [InlineData("Result:\nCover updated.", "Cover updated.", ToDotDeliveryKind.Result)]
+    [InlineData("Failed: No access.", "Failed: No access.", ToDotDeliveryKind.Failed)]
+    public void DelegatedResultDisplaysTheOutcome(string result, string expected, ToDotDeliveryKind kind)
     {
         var raw = $"[Dot task result {TaskId:D}] Topic: FigVam\nDelegated request: Set the cover.\nOriginal user message: Use the existing image.\n{result}";
         var visible = ToDotMessagePresentation.Parse(AppChatRole.User, Source, raw)!;
         Assert.Equal(expected, visible.VisibleText);
         Assert.Equal(raw, visible.RawText);
+        Assert.Equal(kind, visible.Kind);
+        var message = new AppChatMessage(raw, DateTime.UtcNow, AppChatRole.User, agentId: Source);
+        var view = AppChatMessageViewModel.CreateFromDomainModel(message);
+        Assert.True(view.IsAssistantPresentation);
+        Assert.Equal(AppChatRole.User, view.Role);
+        Assert.Equal(AppChatRole.User, message.Role);
     }
 
     [Fact]
@@ -67,10 +76,33 @@ public sealed class ToDotMessagePresentationTests
         Assert.Equal(metadata, persisted.ToDotDelivery);
         var view = AppChatMessageViewModel.CreateFromDomainModel(persisted);
         Assert.Equal(answer, view.DisplayContent);
+        Assert.True(view.IsAssistantPresentation);
+        Assert.Equal(AppChatRole.User, view.Role);
         Assert.StartsWith("[ToDot task result ", view.ToDotRoutingRawText);
         Assert.Contains("Request with a separator", view.ToDotRoutingRawText);
         Assert.EndsWith(answer, view.ToDotRoutingRawText);
         Assert.Equal(answer, persisted.Content);
+    }
+
+    [Theory]
+    [InlineData(ToDotDeliveryKind.Request, false)]
+    [InlineData(ToDotDeliveryKind.Result, true)]
+    [InlineData(ToDotDeliveryKind.Failed, true)]
+    public void TypedDeliveryPlacementDoesNotChangeTheDomainRole(ToDotDeliveryKind kind, bool expected)
+    {
+        var message = new AppChatMessage("- First\n  - Nested", DateTime.UtcNow, AppChatRole.User, agentId: Source)
+        {
+            ToDotDelivery = new ToDotDeliveryMetadata(TaskId, kind, "FigVam")
+        };
+        var view = AppChatMessageViewModel.CreateFromDomainModel(message);
+        Assert.Equal(expected, view.IsAssistantPresentation);
+        Assert.Equal(AppChatRole.User, view.Role);
+        Assert.Equal(AppChatRole.User, message.Role);
+        Assert.Equal("- First\n  - Nested", message.Content);
+        view.UpdateFromDomainModel(new AppChatMessage("Normal user message", DateTime.UtcNow, AppChatRole.User));
+        Assert.False(view.IsAssistantPresentation);
+        view.UpdateFromDomainModel(new AppChatMessage("Normal answer", DateTime.UtcNow, AppChatRole.Assistant));
+        Assert.True(view.IsAssistantPresentation);
     }
 
     [Fact]

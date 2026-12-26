@@ -17,6 +17,9 @@ public class AppChatMessageViewModel
     public string DisplayContent => toDotPresentation?.VisibleText ?? Content;
     public string DisplayHtmlContent => toDotPresentation is null ? HtmlContent : AppMarkdown.ToHtmlModelOutput(toDotPresentation.VisibleText);
     public string? ToDotRoutingRawText => toDotPresentation?.RawText;
+    // Host results enter the model as User input, but they are answers from another agent in the transcript.
+    public bool IsAssistantPresentation => Role == AppChatRole.Assistant ||
+        toDotPresentation?.Kind is ToDotDeliveryKind.Result or ToDotDeliveryKind.Failed;
     public IReadOnlyCollection<string> ThinkSegments { get; set; } = [];
     public IReadOnlyCollection<string> HtmlThinkSegments { get; set; } = [];
     public IReadOnlyCollection<ToolInvocationViewState> ToolInvocations { get; set; } = [];
