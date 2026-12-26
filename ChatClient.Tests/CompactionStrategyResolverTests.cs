@@ -272,7 +272,7 @@ public sealed class CompactionStrategyResolverTests
             new ServerModel(Guid.NewGuid(), "primary"),
             new StubChatClient(), CreateOwnedChatClient, cancellationToken: TestContext.Current.CancellationToken);
 
-        var options = AgenticRuntimeAgentFactory.BuildHarnessAgentOptions(
+        var options = HarnessRuntimeAgentBuilder.BuildHarnessAgentOptions(
             new AgentRunRequest
             {
                 Agent = new AgentExecutionSpec(),
@@ -284,8 +284,7 @@ public sealed class CompactionStrategyResolverTests
             AgenticToolSet.Empty,
             null!,
             hasConfiguredKnowledge: false,
-            supportsFunctions: false,
-            ragConfiguration: AgenticRuntimeAgentFactory.ResolveRagConfiguration(null, false),
+            ragConfiguration: AgentRagContext.ResolveRagConfiguration(null, false),
             todoProfile: null,
             agentModeProfile: null,
             fileAccessProfile: null,

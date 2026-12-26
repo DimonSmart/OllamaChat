@@ -56,7 +56,7 @@ public class AgentProviderProfileRuntimeOptionsTests
     [Fact]
     public void BuildTodoProviderOptions_MapsProfileAndRendersTemplate()
     {
-        var options = AgenticRuntimeAgentFactory.BuildTodoProviderOptions(new TodoProviderProfile
+        var options = HarnessRuntimeAgentBuilder.BuildTodoProviderOptions(new TodoProviderProfile
         {
             Instructions = " Use a concise plan. ",
             SuppressTodoListMessage = true,
@@ -75,7 +75,7 @@ public class AgentProviderProfileRuntimeOptionsTests
     [Fact]
     public void BuildAgentModeProviderOptions_MapsInstructionsModesAndDefault()
     {
-        var options = AgenticRuntimeAgentFactory.BuildAgentModeProviderOptions(new AgentModeProviderProfile
+        var options = HarnessRuntimeAgentBuilder.BuildAgentModeProviderOptions(new AgentModeProviderProfile
         {
             Instructions = "Modes: {available_modes}; current: {current_mode}",
             DefaultMode = "execute",
@@ -99,7 +99,7 @@ public class AgentProviderProfileRuntimeOptionsTests
     [InlineData(FileAccessMode.ReadWrite, false)]
     public void BuildFileAccessProviderOptions_MapsPositivePolicy(FileAccessMode accessMode, bool disableWriteTools)
     {
-        var options = AgenticRuntimeAgentFactory.BuildFileAccessProviderOptions(new FileAccessProviderProfile
+        var options = HarnessRuntimeAgentBuilder.BuildFileAccessProviderOptions(new FileAccessProviderProfile
         {
             Instructions = " Use relative paths. ",
             AccessMode = accessMode,
@@ -125,12 +125,11 @@ public class AgentProviderProfileRuntimeOptionsTests
             UserMessage = "Hello"
         };
 
-        var providers = AgenticRuntimeAgentFactory.BuildContextProviders(
+        var providers = HarnessRuntimeAgentBuilder.BuildContextProviders(
             request,
             null!,
             hasConfiguredKnowledge: false,
-            supportsFunctions: false,
-            ragConfiguration: AgenticRuntimeAgentFactory.ResolveRagConfiguration(null, false),
+            ragConfiguration: AgentRagContext.ResolveRagConfiguration(null, false),
             loggerFactory: NullLoggerFactory.Instance,
             todoProfile: new TodoProviderProfile { Instructions = "Track the work." });
 
@@ -186,7 +185,7 @@ public class AgentProviderProfileRuntimeOptionsTests
     {
         var options = new HarnessAgentOptions();
 
-        AgenticRuntimeAgentFactory.ConfigureTodoCompletionLoop(
+        HarnessRuntimeAgentBuilder.ConfigureTodoCompletionLoop(
             options,
             new AgentExecutionSpec { ContinueUntilTodosComplete = false });
 
@@ -199,7 +198,7 @@ public class AgentProviderProfileRuntimeOptionsTests
     {
         var options = new HarnessAgentOptions();
 
-        AgenticRuntimeAgentFactory.ConfigureTodoCompletionLoop(
+        HarnessRuntimeAgentBuilder.ConfigureTodoCompletionLoop(
             options,
             new AgentExecutionSpec
             {
@@ -261,12 +260,11 @@ public class AgentProviderProfileRuntimeOptionsTests
             UserMessage = "Hello"
         };
 
-        var providers = AgenticRuntimeAgentFactory.BuildContextProviders(
+        var providers = HarnessRuntimeAgentBuilder.BuildContextProviders(
             request,
             Mock.Of<IKnowledgeSearchService>(),
             hasConfiguredKnowledge: true,
-            supportsFunctions: true,
-            ragConfiguration: AgenticRuntimeAgentFactory.ResolveRagConfiguration(null, true),
+            ragConfiguration: AgentRagContext.ResolveRagConfiguration(null, true),
             loggerFactory: NullLoggerFactory.Instance,
             todoProfile: null);
 
@@ -280,7 +278,7 @@ public class AgentProviderProfileRuntimeOptionsTests
         var options = BuildHarnessAgentOptions(null, hasConfiguredKnowledge: true, supportsFunctions: true);
         var chatOptions = Assert.IsType<ChatOptions>(options.ChatOptions);
 
-        AgenticRuntimeAgentFactory.ConfigureToolMode(
+        HarnessRuntimeAgentBuilder.ConfigureToolMode(
             chatOptions,
             AgenticToolSet.Empty,
             hasConfiguredKnowledge: true,
@@ -292,7 +290,7 @@ public class AgentProviderProfileRuntimeOptionsTests
         Assert.IsType<TextSearchProvider>(Assert.Single(options.AIContextProviders!));
         Assert.Equal(
             TextSearchProviderOptions.TextSearchBehavior.OnDemandFunctionCalling,
-            AgenticRuntimeAgentFactory.ResolveRagSearchBehavior(supportsFunctions: true));
+            AgentRagContext.ResolveRagSearchBehavior(supportsFunctions: true));
     }
 
     [Fact]
@@ -300,7 +298,7 @@ public class AgentProviderProfileRuntimeOptionsTests
     {
         Assert.Equal(
             TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke,
-            AgenticRuntimeAgentFactory.ResolveRagSearchBehavior(supportsFunctions: false));
+            AgentRagContext.ResolveRagSearchBehavior(supportsFunctions: false));
     }
 
     [Fact]
@@ -311,15 +309,15 @@ public class AgentProviderProfileRuntimeOptionsTests
         var loadedHistoryMessage = new ChatMessage(ChatRole.User, "loaded")
             .WithAgentRequestMessageSource(AgentRequestMessageSourceType.ChatHistory, "history");
 
-        Assert.False(AgenticRuntimeAgentFactory.ShouldStoreChatHistoryMessage(aiContextMessage));
-        Assert.False(AgenticRuntimeAgentFactory.ShouldStoreChatHistoryMessage(loadedHistoryMessage));
-        Assert.True(AgenticRuntimeAgentFactory.ShouldStoreChatHistoryMessage(new ChatMessage(ChatRole.User, "user")));
-        Assert.True(AgenticRuntimeAgentFactory.ShouldStoreChatHistoryMessage(new ChatMessage(ChatRole.Assistant, "assistant")));
+        Assert.False(HarnessRuntimeAgentBuilder.ShouldStoreChatHistoryMessage(aiContextMessage));
+        Assert.False(HarnessRuntimeAgentBuilder.ShouldStoreChatHistoryMessage(loadedHistoryMessage));
+        Assert.True(HarnessRuntimeAgentBuilder.ShouldStoreChatHistoryMessage(new ChatMessage(ChatRole.User, "user")));
+        Assert.True(HarnessRuntimeAgentBuilder.ShouldStoreChatHistoryMessage(new ChatMessage(ChatRole.Assistant, "assistant")));
 
-        Assert.Null(AgenticRuntimeAgentFactory.BuildChatHistoryProvider(null).ChatReducer);
+        Assert.Null(HarnessRuntimeAgentBuilder.BuildChatHistoryProvider(null).ChatReducer);
 
         var strategy = new ContextWindowCompactionStrategy(16_000, 2_000, 0.5, 0.8);
-        var provider = AgenticRuntimeAgentFactory.BuildChatHistoryProvider(new ResolvedCompactionStrategy(
+        var provider = HarnessRuntimeAgentBuilder.BuildChatHistoryProvider(new ResolvedCompactionStrategy(
             strategy,
             new CompactionBudget(16_000, 2_000, 14_000),
             []));
@@ -335,7 +333,7 @@ public class AgentProviderProfileRuntimeOptionsTests
             .ReturnsAsync(new RagSearchResponse());
         var profile = new RagProviderProfile { Name = "No threshold", MaxResults = 9, MinRelevanceScore = null };
 
-        await AgenticRuntimeAgentFactory.SearchAgentKnowledgeAsync([storeId], search.Object, "fact", TestContext.Current.CancellationToken, AgenticRuntimeAgentFactory.ResolveRagConfiguration(profile, false));
+        await AgentRagContext.SearchAgentKnowledgeAsync([storeId], search.Object, "fact", TestContext.Current.CancellationToken, AgentRagContext.ResolveRagConfiguration(profile, false));
 
         search.VerifyAll();
     }
@@ -343,10 +341,10 @@ public class AgentProviderProfileRuntimeOptionsTests
     [Fact]
     public void ResolveRagConfiguration_ExplicitBeforeInvokeDoesNotRequireToolMode()
     {
-        var configuration = AgenticRuntimeAgentFactory.ResolveRagConfiguration(new RagProviderProfile { Name = "Always", SearchMode = RagSearchMode.BeforeInvoke, IncludeAssistantMessages = false, AdditionalContextInstructions = "Prioritize facts." }, true);
+        var configuration = AgentRagContext.ResolveRagConfiguration(new RagProviderProfile { Name = "Always", SearchMode = RagSearchMode.BeforeInvoke, IncludeAssistantMessages = false, AdditionalContextInstructions = "Prioritize facts." }, true);
         var options = new ChatOptions();
 
-        AgenticRuntimeAgentFactory.ConfigureToolMode(options, AgenticToolSet.Empty, true, configuration.SearchBehavior, null);
+        HarnessRuntimeAgentBuilder.ConfigureToolMode(options, AgenticToolSet.Empty, true, configuration.SearchBehavior, null);
 
         Assert.Equal(TextSearchProviderOptions.TextSearchBehavior.BeforeAIInvoke, configuration.SearchBehavior);
         Assert.Null(options.ToolMode);
@@ -364,7 +362,7 @@ public class AgentProviderProfileRuntimeOptionsTests
         string? section,
         string expected)
     {
-        Assert.Equal(expected, AgenticRuntimeAgentFactory.BuildKnowledgeSourceName(new RagSearchResult
+        Assert.Equal(expected, AgentRagContext.BuildKnowledgeSourceName(new RagSearchResult
         {
             KnowledgeStoreName = storeName,
             FileName = fileName,
@@ -388,9 +386,9 @@ public class AgentProviderProfileRuntimeOptionsTests
                     Results = [new RagSearchResult { Content = "indexed after agent creation" }]
                 });
 
-        var first = await AgenticRuntimeAgentFactory.SearchAgentKnowledgeAsync(
+        var first = await AgentRagContext.SearchAgentKnowledgeAsync(
             [attachedStoreId], search.Object, "fact", TestContext.Current.CancellationToken);
-        var second = await AgenticRuntimeAgentFactory.SearchAgentKnowledgeAsync(
+        var second = await AgentRagContext.SearchAgentKnowledgeAsync(
             [attachedStoreId], search.Object, "fact", TestContext.Current.CancellationToken);
 
         Assert.Empty(first);
@@ -413,13 +411,12 @@ public class AgentProviderProfileRuntimeOptionsTests
             UserMessage = "Hello"
         };
 
-        return AgenticRuntimeAgentFactory.BuildHarnessAgentOptions(
+        return HarnessRuntimeAgentBuilder.BuildHarnessAgentOptions(
             request,
             AgenticToolSet.Empty,
             hasConfiguredKnowledge ? Mock.Of<IKnowledgeSearchService>() : null!,
             hasConfiguredKnowledge,
-            supportsFunctions,
-            ragConfiguration: AgenticRuntimeAgentFactory.ResolveRagConfiguration(null, supportsFunctions),
+            ragConfiguration: AgentRagContext.ResolveRagConfiguration(null, supportsFunctions),
             todoProfile: null,
             agentModeProfile: null,
             fileAccessProfile: null,
