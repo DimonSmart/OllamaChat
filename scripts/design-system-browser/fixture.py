@@ -39,6 +39,11 @@ def seed(root):
     seed_mcp(root)
     data = Path(root) / "UserData"
     server_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "Demo Ollama"))
+    # The shipped ToDot and topic definitions use the Balanced compaction profile.
+    (data / "model_runtime_limits.json").write_text(json.dumps([{
+        "ServerId": server_id, "ModelName": MODEL,
+        "ContextWindowTokens": 32768, "MaxOutputTokens": 2048
+    }]), encoding="utf-8")
     (data / "user_settings.json").write_text(json.dumps({
         "defaultModel": {"ServerId": server_id, "ModelName": MODEL},
         "userName": "Developer", "agentName": "Assistant",
@@ -104,6 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             if ("Route the nested Markdown fixture." in user and "delegate_topic" in names
                     and "delegate_topic" not in calls
                     and "[ToDot task result " not in user and "[Dot task result " not in user):
+                print("ToDot visual fixture: delegate nested Markdown", flush=True)
                 common["id"] = "chatcmpl-" + uuid.uuid4().hex
                 call = dict(id="call_" + uuid.uuid4().hex, type="function", function=dict(
                     name="delegate_topic", arguments=json.dumps({
