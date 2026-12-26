@@ -14,6 +14,7 @@ public interface IAppChatMessage : IEquatable<IAppChatMessage>
     bool IsCanceled { get; }
     SteeringMessageMetadata? Steering { get; }
     ChatContextMarkEvent? ContextMarkEvent { get; }
+    DotDeliveryMetadata? DotDelivery { get; }
     IReadOnlyList<AppChatMessageFile> Files { get; }
     IReadOnlyCollection<ToolInvocationViewState> ToolInvocations { get; }
     IReadOnlyCollection<RagRetrievalTrace> RagRetrievals { get; }

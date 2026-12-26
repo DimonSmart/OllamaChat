@@ -1,4 +1,5 @@
 using ChatClient.Api.Services.Sandbox;
+using ChatClient.Api.Services.Dot;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
@@ -653,8 +654,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         string text,
         Guid sourceChatId,
         string sourceChatTitle,
-        CancellationToken cancellationToken = default, bool recallMemory = false) =>
-        RunAsync(text, [], includeUserMessage: true, sourceChatId, sourceChatTitle, cancellationToken, recallMemory: recallMemory);
+        CancellationToken cancellationToken = default, bool recallMemory = false, DotDeliveryMetadata? dotDelivery = null) =>
+        RunAsync(text, [], includeUserMessage: true, sourceChatId, sourceChatTitle, cancellationToken, recallMemory: recallMemory, dotDelivery: dotDelivery);
 
     internal string? SavedStorageRoot => _identity.SavedAddress?.StorageRoot;
 
@@ -681,14 +682,14 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         Guid? sourceChatId,
         string? sourceChatTitle,
         CancellationToken cancellationToken,
-        Guid? timerId = null, bool recallMemory = false)
+        Guid? timerId = null, bool recallMemory = false, DotDeliveryMetadata? dotDelivery = null)
     {
         if (_parameters is null)
         {
             throw new InvalidOperationException("Chat session not started.");
         }
 
-        if (includeUserMessage && string.IsNullOrWhiteSpace(text))
+        if (includeUserMessage && dotDelivery is null && string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("A message is required.", nameof(text));
 
         if (IsAnswering || _resetting || PendingToolApproval is not null ||
@@ -763,6 +764,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     agentId: timerId is Guid scheduledId ? $"timer:{scheduledId:D}" : sourceChatId is Guid originId ? $"chat:{originId:D}" : null,
                     agentName: timerId is not null ? "Scheduler" : sourceChatId is null ? null :
                         (string.IsNullOrWhiteSpace(sourceChatTitle) ? "Another chat" : sourceChatTitle.Trim()));
+                userMessage.DotDelivery = dotDelivery;
                 await AddMessageAsync(userMessage);
             }
             _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -776,7 +778,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
         if (_parameters.RuntimeReference.Kind == AgentDefinitionKind.SavedAgent)
         {
-            await SendDirectAsync(text!, files, generation, cancellationToken, recallMemory);
+            await SendDirectAsync(text!, files, generation, cancellationToken, recallMemory, dotDelivery);
             return;
         }
 
@@ -1104,14 +1106,15 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         string text,
         IReadOnlyList<AppChatMessageFile> files,
         long generation,
-        CancellationToken cancellationToken, bool recallMemory = false)
+        CancellationToken cancellationToken, bool recallMemory = false, DotDeliveryMetadata? dotDelivery = null)
     {
         if (generation != Interlocked.Read(ref _generation))
         {
             return;
         }
 
-        var input = BuildDirectUserMessage(text, files);
+        var input = BuildDirectUserMessage(DotDeliveryText.ModelText(dotDelivery, text), files);
+        DotDeliveryText.Tag(input, dotDelivery);
         input.MessageId = GetMessageSnapshot().LastOrDefault(m => m.Role == AppChatRole.User)?.Id.ToString("N");
         await RunDirectAsync([input], generation, recallMemory);
     }

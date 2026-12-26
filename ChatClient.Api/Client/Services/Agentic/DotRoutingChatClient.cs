@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using ChatClient.Api.Services.Dot;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
@@ -17,7 +18,7 @@ internal sealed class DotRoutingChatClient(IChatClient inner, Func<CancellationT
                 lastUser = i;
         if (lastUser < 0) return options;
         var clone = options.Clone();
-        if (messages[lastUser].Text.StartsWith("[Dot task result ", StringComparison.Ordinal))
+        if (DotDeliveryText.IsResult(messages[lastUser]))
         {
             // A completed task is already routed; render its result, never delegate it again.
             clone.ToolMode = ChatToolMode.None;
@@ -36,7 +37,7 @@ internal sealed class DotRoutingChatClient(IChatClient inner, Func<CancellationT
         var index = -1;
         for (var i = 0; i < messages.Count; i++)
             if (messages[i].Role == ChatRole.User && messages[i].Contents.OfType<TextContent>().Any()) index = i;
-        if (index < 0 || messages[index].Text.StartsWith("[Dot task result ", StringComparison.Ordinal)) return null;
+        if (index < 0 || DotDeliveryText.IsResult(messages[index])) return null;
         var turn = messages.Skip(index + 1).SelectMany(m => m.Contents).ToArray();
         var calls = turn.OfType<FunctionCallContent>().Where(c => c.Name == "delegate_topic").ToArray();
         if (calls.Length == 0) return null;

@@ -8,12 +8,12 @@ public sealed record MemoryTopic(SavedChatSummary Chat, IReadOnlyList<DreamingEp
 internal sealed record MemoryTimelineRow(Guid ChatId, string ChatTitle, IReadOnlyList<AppChatMessage> Messages,
     DreamingEpisode? Memory = null, DreamingFragment? Fragment = null)
 {
-    internal IEnumerable<string> RoutingDetails => Messages.Select(m => DotMessagePresentation.Parse(m.Role, m.AgentId, m.Content)?.RawText).OfType<string>();
+    internal IEnumerable<string> RoutingDetails => Messages.Select(m => DotMessagePresentation.Project(m)?.RawText).OfType<string>();
     internal Guid FirstMessageId => Messages[0].Id;
     internal DateTime Timestamp => Messages[0].MsgDateTime;
     internal string Excerpt => string.Join("\n", Messages.Take(2).Select(m =>
     {
-        var text = (DotMessagePresentation.Parse(m.Role, m.AgentId, m.Content)?.VisibleText ?? DreamingEpisodes.VisibleText(m)).Trim();
+        var text = (DotMessagePresentation.Project(m)?.VisibleText ?? DreamingEpisodes.VisibleText(m)).Trim();
         return $"{m.Role}: {text[..Math.Min(text.Length, 280)]}{(text.Length > 280 ? "…" : "")}";
     }));
 }

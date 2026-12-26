@@ -1,4 +1,5 @@
 using ChatClient.Domain.Models;
+using ChatClient.Api.Services.Dot;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
@@ -229,14 +230,22 @@ public sealed partial class ChatManager
         return StartManagedMessage(callerChatId, caller.Title, targetChatId, message, recallMemory);
     }
 
-    internal Guid? TryStartDotResult(Guid dotId, Guid topicId, string topicTitle, string message)
+    internal Guid? TryStartDotResult(Guid dotId, Guid topicId, string topicTitle, DotDeliveryMessage message)
     {
         if (GetSession(dotId)?.Runtime.IsDotRoot != true)
             return null;
-        return StartManagedMessage(topicId, topicTitle, dotId, message).RunId;
+        return StartManagedMessage(topicId, topicTitle, dotId, message.Content, dotDelivery: message.Metadata).RunId;
     }
 
-    private ChatRunStartResult StartManagedMessage(Guid callerChatId, string callerTitle, Guid targetChatId, string message, bool recallMemory = false)
+    internal ChatRunStartResult StartDotRequest(Guid dotId, Guid topicId, DotDeliveryMessage message, bool recallMemory)
+    {
+        if (GetSession(dotId) is not { } caller || !caller.Runtime.IsDotRoot)
+            return new ChatRunStartResult(ChatRunStartStatus.NotFound);
+        return StartManagedMessage(dotId, caller.Title, topicId, message.Content, recallMemory, message.Metadata);
+    }
+
+    private ChatRunStartResult StartManagedMessage(Guid callerChatId, string callerTitle, Guid targetChatId, string message, bool recallMemory = false,
+        DotDeliveryMetadata? dotDelivery = null)
     {
         var target = GetSession(targetChatId);
         if (target is null)
@@ -263,10 +272,10 @@ public sealed partial class ChatManager
                 operation = StartOperationLocked(
                     target,
                     token => target.Runtime.SendFromChatAsync(
-                        message.Trim(),
+                        dotDelivery is null ? message.Trim() : message,
                         callerChatId,
                         callerTitle,
-                        token, recallMemory),
+                        token, recallMemory, dotDelivery),
                     default,
                     allowManagedRun: true);
             }

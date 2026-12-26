@@ -1,3 +1,4 @@
+using ChatClient.Api.Services.Dot;
 using ChatClient.Domain.Models;
 using Microsoft.Extensions.AI;
 using DimonSmart.AiUtils;
@@ -59,7 +60,7 @@ internal static class DreamingEpisodes
                 turn.Messages.All(m => m.Role != AppChatRole.System && !m.IsCanceled &&
                     m.Steering is null && m.Files.Count == 0 && !archived.Contains(m.Id) &&
                     m.ToolInvocations.All(t => t.Status is not ToolInvocationStatus.Running) &&
-                    !LooksSensitive(m.Content)) &&
+                    !LooksSensitive(DotDeliveryText.ModelText(m.DotDelivery, m.Content))) &&
                 count <= MaximumCandidateCharacters;
             if (!usable || chars + count > MaximumCandidateCharacters) continue;
             candidate.Add(turn);
@@ -75,11 +76,11 @@ internal static class DreamingEpisodes
         @"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-(?:proj-)?[a-z0-9_-]{20,}|\bgh[pousr]_[a-z0-9]{20,}|\b(?:api[_ -]?key|password|client[_ -]?secret|access[_ -]?token)\s*[:=]\s*[^\s]{6,}|\bBearer\s+[a-z0-9_.-]{16,})");
 
     internal static string VisibleText(AppChatMessage message) =>
-        message.Role == AppChatRole.Assistant ? ThinkTagParser.ExtractThinkAnswer(message.Content).Answer : message.Content;
+        message.Role == AppChatRole.Assistant ? ThinkTagParser.ExtractThinkAnswer(message.Content).Answer : DotDeliveryText.ModelText(message.DotDelivery, message.Content);
 
     internal static string Hash(IEnumerable<AppChatMessage> messages) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(
-            messages.Select(m => new { m.Id, m.Role, m.Content, m.IsCanceled }), Json))));
+            messages.Select(m => new { m.Id, m.Role, Content = DotDeliveryText.ModelText(m.DotDelivery, m.Content), m.IsCanceled }), Json))));
 
     // Build the ID lookup once per snapshot, so checking many memories does
     // not rescan or copy the complete transcript for every episode.

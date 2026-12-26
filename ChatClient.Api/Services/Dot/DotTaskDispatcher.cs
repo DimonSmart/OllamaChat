@@ -25,7 +25,7 @@ internal sealed class DotTaskDispatcher(ChatManager chats, IServiceScopeFactory 
                 var root = Path.GetFullPath((await settings.GetSettingsAsync(stoppingToken)).SavedChats.StorageRoot);
                 var roots = chats.GetSessions().Where(c => c.Runtime.IsDotRoot)
                     .Select(c => c.Runtime.SavedStorageRoot).OfType<string>().Append(root)
-                    .Distinct(StringComparer.OrdinalIgnoreCase);
+                    .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
                 foreach (var storage in roots)
                 foreach (var task in await DotTaskStore.ReadAsync(storage, stoppingToken, includeDelivered: false))
                 {
@@ -45,7 +45,8 @@ internal sealed class DotTaskDispatcher(ChatManager chats, IServiceScopeFactory 
 
     private async Task<ManagedChatSession?> OpenAsync(string root, Guid id, ISavedChatService saved, CancellationToken token)
     {
-        if (chats.GetSession(id) is { } current) return current;
+        if (chats.GetSession(id) is { } current)
+            return ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(root, current.Runtime.SavedStorageRoot) ? current : null;
         var document = await saved.GetAsync(root, id, token);
         return document is null ? null : await chats.RestoreAsync(document, token);
     }
@@ -69,7 +70,7 @@ internal sealed class DotTaskDispatcher(ChatManager chats, IServiceScopeFactory 
                 await Save(task with { State = DotTaskState.Running });
                 try
                 {
-                    var started = chats.StartMessageRun(task.DotChatId, task.TopicChatId, RequestMessage(task), task.RecallMemory);
+                    var started = chats.StartDotRequest(task.DotChatId, task.TopicChatId, RequestMessage(task), task.RecallMemory);
                     if (started.Status == ChatRunStartStatus.Busy)
                         await Save(task);
                     else if (started.RunId is Guid id)
@@ -148,25 +149,27 @@ internal sealed class DotTaskDispatcher(ChatManager chats, IServiceScopeFactory 
         }
     }
 
-    internal static string RequestMessage(DotTask task) =>
-        $"[Dot task {task.Id:D}] Topic: {task.Topic}\nDelegated request: {task.Request}" +
-        (string.IsNullOrWhiteSpace(task.OriginalUserMessage) || task.OriginalUserMessage == task.Request
-            ? "" : $"\nOriginal user message (use only the part relevant to this topic):\n{task.OriginalUserMessage}");
+    internal static DotDeliveryMessage RequestMessage(DotTask task) =>
+        new(new DotDeliveryMetadata(task.Id, DotDeliveryKind.Request, task.Topic,
+            OriginalUserMessage: task.OriginalUserMessage), task.Request);
 
-    internal static string? FindRecordedAnswer(SavedChatDocument? document, string input)
+    internal static string? FindRecordedAnswer(SavedChatDocument? document, DotDeliveryMessage input)
     {
         if (document is null) return null;
-        var start = document.Messages.FindIndex(m => m.Role == AppChatRole.User && !m.IsCanceled && m.Content == input);
+        var start = document.Messages.FindIndex(m => m.Role == AppChatRole.User && !m.IsCanceled &&
+            m.AgentId?.StartsWith("chat:", StringComparison.OrdinalIgnoreCase) == true &&
+            (m.DotDelivery is { } delivery
+                ? delivery.TaskId == input.Metadata.TaskId && delivery.Kind == input.Metadata.Kind
+                : m.Content == input.ModelText));
         if (start < 0) return null;
         return document.Messages.Skip(start + 1).TakeWhile(m => m.Role != AppChatRole.User)
             .LastOrDefault(m => m.Role == AppChatRole.Assistant && !m.IsCanceled && !string.IsNullOrWhiteSpace(m.Content) && !m.Content.StartsWith("Agent runtime error:", StringComparison.Ordinal))?.Content;
     }
 
-    internal static string ResultMessage(DotTask task) =>
-        $"[Dot task result {task.Id:D}] Topic: {task.Topic}\nDelegated request: {task.Request}\n" +
-        (string.IsNullOrWhiteSpace(task.OriginalUserMessage) || task.OriginalUserMessage == task.Request
-            ? "" : $"Original user message: {BoundedResult(task.OriginalUserMessage)}\n") +
-        (task.Error is null ? $"Result:\n{BoundedResult(task.Result)}" : $"Failed: {task.Error}");
+    internal static DotDeliveryMessage ResultMessage(DotTask task) =>
+        new(new DotDeliveryMetadata(task.Id, task.Error is null ? DotDeliveryKind.Result : DotDeliveryKind.Failed,
+            task.Topic, task.Request, string.IsNullOrWhiteSpace(task.OriginalUserMessage) ? null : BoundedResult(task.OriginalUserMessage)),
+            task.Error ?? BoundedResult(task.Result));
 
     private static string BoundedResult(string? result) => result is { Length: > 12000 }
         ? result[..12000] + "\n[Result truncated for Dot context; the full answer is in the topic chat.]"
