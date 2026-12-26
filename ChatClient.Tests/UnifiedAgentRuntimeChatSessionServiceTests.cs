@@ -1715,6 +1715,56 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     }
 
     [Fact]
+    public async Task Dot_OpenChatRenameAndCatalogRemainInOriginalStorageAfterSettingsChange()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("dot-storage-");
+        try
+        {
+            var original = Path.Combine(root.FullName, "original");
+            var alternative = Path.Combine(root.FullName, "alternative");
+            var storage = original;
+            var settings = new Mock<IUserSettingsService>();
+            settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new UserSettings
+            {
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = storage }
+            });
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var saved = new SavedChatService(settings.Object, repository);
+            var identity = new ChatSessionIdentity();
+            var dot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: new FirstMessageChatTitleGenerator(),
+                sessionIdentity: identity, fixedTemplateId: DotAgentDefinitions.DotId);
+            await using var provider = CreateManagerProvider((identity, dot));
+            await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+            var chat = await manager.CreateAsync(dot.Request, token);
+            Assert.Equal(original, identity.SavedAddress!.StorageRoot);
+            SavedChatDocument Topic(string title) => new()
+            {
+                Id = Guid.NewGuid(), ParentChatId = chat.Id, Title = title,
+                Launch = new SavedChatLaunchSnapshot { AgentName = "Topic" },
+                CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow
+            };
+            await repository.SaveAsync(original, Topic("Original topic"), token);
+            await repository.SaveAsync(alternative, Topic("Wrong topic"), token);
+            var sameId = (await repository.GetAsync(original, chat.Id, token))!;
+            sameId.Title = "Unrelated duplicate";
+            await repository.SaveAsync(alternative, sameId, token);
+
+            storage = alternative;
+            await manager.RenameAsync(chat.Id, "Renamed Dot");
+            Assert.Equal("Renamed Dot", (await repository.GetAsync(original, chat.Id, token))!.Title);
+            Assert.Equal("Unrelated duplicate", (await repository.GetAsync(alternative, chat.Id, token))!.Title);
+            var projected = await AgenticRuntimeAgentFactory.ReadDotTopicCatalogAsync(repository, settings.Object, identity, chat.Id, token);
+            Assert.Contains("Original topic", projected);
+            Assert.DoesNotContain("Wrong topic", projected);
+            await manager.SendAsync(chat.Id, "New message", cancellationToken: token);
+            Assert.Equal("Renamed Dot", (await repository.GetAsync(original, chat.Id, token))!.Title);
+            Assert.Equal("Unrelated duplicate", (await repository.GetAsync(alternative, chat.Id, token))!.Title);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task Dot_FailedTurnPreservesVisibleAuditAndRecoversWithoutReplay()
     {
         var token = TestContext.Current.CancellationToken;

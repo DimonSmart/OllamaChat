@@ -57,7 +57,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
     private long _steeringSequence;
     private SteeringDeliveryMonitor? _steeringMonitor;
     private bool _resetting;
-    private SavedChatHandle? _savedChat;
+    private readonly ChatSessionIdentity _identity = sessionIdentity ?? new();
     private bool _savedChatPersistenceSuppressed;
     private bool _persistenceHealthy = true;
 
@@ -264,7 +264,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         }
     }
 
-    public Guid Id => sessionIdentity?.Id ?? _chat.Id;
+    public Guid Id => _identity.Id ?? _chat.Id;
 
     public IReadOnlyCollection<AgentExecutionSpec> Agents => _chat.Agents;
 
@@ -311,7 +311,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 "Preparing runtime..."));
             _parameters = request.Snapshot();
             lock (_messagesGate)
-                _chat.Reset(sessionIdentity?.Id);
+                _chat.Reset(_identity.Id);
             var sessionId = _chat.Id.ToString("N");
             ClearRunLocalState();
             _toolApprovalCoordinator = new SessionToolApprovalCoordinator();
@@ -523,7 +523,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
     public async Task ResetAsync(CancellationToken cancellationToken = default)
     {
-        _savedChat = null;
+        _identity.SavedAddress = null;
         _savedChatPersistenceSuppressed = false;
         harnessTraceSession?.Clear();
         contextCaptureStore?.Reset();
@@ -577,7 +577,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             _toolApprovalPolicy = null;
             PendingToolApproval = null;
             lock (_messagesGate)
-                _chat.Reset(sessionIdentity?.Id);
+                _chat.Reset(_identity.Id);
             ClearRunLocalState();
             _parameters = null;
             _activeSession = null;
@@ -655,7 +655,13 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         CancellationToken cancellationToken = default, bool recallMemory = false) =>
         RunAsync(text, [], includeUserMessage: true, sourceChatId, sourceChatTitle, cancellationToken, recallMemory: recallMemory);
 
-    internal string? SavedStorageRoot => _savedChat?.StorageRoot;
+    internal string? SavedStorageRoot => _identity.SavedAddress?.StorageRoot;
+
+    internal async Task RenameSavedChatAsync(string title)
+    {
+        if (savedChatService is not null && _identity.SavedAddress is { } address)
+            await savedChatService.RenameAsync(address.StorageRoot, address.Id, title);
+    }
     internal bool IsDotRoot => IsDirectSavedAgent && DotAgentDefinitions.IsDot(_parameters?.RuntimeReference?.Id);
     internal bool IsDotTopic => IsDirectSavedAgent && DotAgentDefinitions.IsTopic(_parameters?.RuntimeReference?.Id);
     internal Task SaveDotCheckpointAsync() => CheckpointCurrentAsync();
@@ -688,7 +694,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             _activeRunCompletion is { Task.IsCompleted: false })
             throw new ChatSessionBusyException();
 
-        if (RequiresReset && (IsDotRoot || IsDotTopic) && savedChatService is not null && _savedChat is { } handle)
+        if (RequiresReset && (IsDotRoot || IsDotTopic) && savedChatService is not null && _identity.SavedAddress is { } handle)
         {
             // Recover only the last stable native session. Never replay a failed instruction or tool call.
             var stable = await savedChatService.GetAsync(handle.StorageRoot, handle.Id, cancellationToken);
@@ -940,7 +946,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         IProgress<ChatSessionRestoreProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(chat);
-        if (sessionIdentity?.Id is { } managedId && managedId != chat.Id)
+        if (_identity.Id is { } managedId && managedId != chat.Id)
             throw new InvalidOperationException("The saved chat belongs to a different session.");
         var restoreStartedAt = Stopwatch.GetTimestamp();
         logger.LogInformation("Saved chat restore started. ChatId={ChatId}", chat.Id);
@@ -1147,7 +1153,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         if (_toolApprovalCoordinator is not null)
             _toolApprovalCoordinator.PendingRequestChanged += HandleCoordinatorPendingRequestChanged;
         _sandboxSession = prepared.Sandbox;
-        _savedChat = new SavedChatHandle(prepared.Chat.Id, prepared.Chat.StorageRoot!);
+        _identity.SavedAddress = new SavedChatAddress(prepared.Chat.Id, prepared.Chat.StorageRoot!);
         _savedChatPersistenceSuppressed = false;
         _contextMarks.Restore(prepared.Chat.ContextInputRevision, prepared.Chat.ContextMarks);
         prepared.TransferOwnership();
@@ -1248,7 +1254,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         SessionToolApprovalPolicy approvalPolicy,
         SandboxSessionHandle? sandboxSession) => new()
         {
-            PersistentChatId = sessionIdentity?.Id ?? Id,
+            PersistentChatId = _identity.Id ?? Id,
             WorkspacePath = sandboxSession?.WorkspacePath ?? _parameters?.Overrides.WorkspacePath,
             Sandbox = sandboxSession?.Instance,
             ToolApprovalCoordinator = approvalCoordinator,
@@ -1682,7 +1688,6 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
     private static string CombineMemoryPath(string workingFolder, string name) =>
         string.IsNullOrWhiteSpace(workingFolder) ? name : $"{workingFolder.TrimEnd('/')}/{name}";
 
-    private sealed record SavedChatHandle(Guid Id, string StorageRoot);
 
     private sealed class PreparedSavedChatRestore(
         ChatEngineSessionStartRequest request,
@@ -1904,7 +1909,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             if (RequiresReset)
             {
                 // A failed Dot turn remains visible, but the prior native snapshot is the only resumable state.
-                if ((IsDotRoot || IsDotTopic) && _savedChat is { } stableHandle &&
+                if ((IsDotRoot || IsDotTopic) && _identity.SavedAddress is { } stableHandle &&
                     await savedChatService.GetAsync(stableHandle.StorageRoot, stableHandle.Id) is { } stable)
                 {
                     PreserveInterruptedDotMessages(stable);
@@ -1914,13 +1919,13 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 return;
             }
 
-            var handle = _savedChat;
+            var handle = _identity.SavedAddress;
             var existing = handle is { }
                 ? await savedChatService.GetAsync(handle.StorageRoot, handle.Id)
                 : null;
             if (handle is not null && existing is null)
             {
-                _savedChat = null;
+                _identity.SavedAddress = null;
                 _savedChatPersistenceSuppressed = true;
                 return;
             }
@@ -1962,11 +1967,11 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 : await savedChatService.UpdateCheckpointAsync(document);
             if (!checkpointed)
             {
-                _savedChat = null;
+                _identity.SavedAddress = null;
                 _savedChatPersistenceSuppressed = true;
                 return;
             }
-            _savedChat = new SavedChatHandle(document.Id, document.StorageRoot ?? throw new InvalidOperationException("Saved chat storage root is missing."));
+            _identity.SavedAddress = new SavedChatAddress(document.Id, document.StorageRoot ?? throw new InvalidOperationException("Saved chat storage root is missing."));
             _persistenceHealthy = true;
         }
         catch (Exception ex)

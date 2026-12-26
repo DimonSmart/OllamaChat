@@ -121,9 +121,7 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
             throw new ArgumentException("Enter a chat name.", nameof(title));
 
         var normalized = title.Trim();
-        var savedChats = session.Scope.ServiceProvider.GetRequiredService<ISavedChatService>();
-        if (await savedChats.GetAsync(id) is not null)
-            await savedChats.RenameAsync(id, normalized);
+        await session.Runtime.RenameSavedChatAsync(normalized);
 
         session.Runtime.InitialTitle = normalized;
         UpdateSavedTitle(id, normalized);

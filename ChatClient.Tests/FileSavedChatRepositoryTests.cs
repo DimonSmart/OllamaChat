@@ -196,6 +196,58 @@ public sealed class FileSavedChatRepositoryTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Fact]
+    public async Task CatalogTracksInternalAndExternalChangesAndSkipsCorruptDocuments()
+    {
+        var root = CreateRoot();
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var chat = CreateChat();
+            await repository.SaveAsync(root, chat, token);
+            Assert.Equal("Chat", Assert.Single(await repository.GetAllAsync(root, token)).Title);
+            await repository.UpdateAsync(root, chat.Id, current =>
+            {
+                current.Title = "Next";
+                return current;
+            }, token);
+            Assert.Equal("Next", Assert.Single(await repository.GetAllAsync(root, token)).Title);
+
+            var path = Path.Combine(root, $"{chat.Id:N}.json");
+            var document = JsonNode.Parse(await File.ReadAllTextAsync(path, token))!.AsObject();
+            document["title"] = "Externally edited";
+            await File.WriteAllTextAsync(path, document.ToJsonString(), token);
+            await File.WriteAllTextAsync(Path.Combine(root, "bad-array.json"), "[]", token);
+            await File.WriteAllTextAsync(Path.Combine(root, "bad-date.json"),
+                """{"id":"00000000-0000-0000-0000-000000000001","title":"bad","createdAtUtc":"not a date","updatedAtUtc":"2025-01-01T00:00:00Z","launch":{"agentName":"agent"}}""", token);
+            await File.WriteAllTextAsync(Path.Combine(root, "bad-id.json"),
+                """{"id":123,"title":"bad","updatedAtUtc":"2025-01-01T00:00:00Z","launch":{"agentName":"agent"}}""", token);
+            Assert.Equal("Externally edited", Assert.Single(await repository.GetAllAsync(root, token)).Title);
+            File.Delete(path);
+            Assert.Empty(await repository.GetAllAsync(root, token));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task UpdateCannotOverwriteNewerDocumentFormat()
+    {
+        var root = CreateRoot();
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var chat = CreateChat();
+            chat.FormatVersion = SavedChatDocument.CurrentFormatVersion + 1;
+            await repository.SaveAsync(root, chat, token);
+            await Assert.ThrowsAsync<InvalidDataException>(() => repository.GetAsync(root, chat.Id, token));
+            await Assert.ThrowsAsync<InvalidDataException>(() => repository.UpdateAsync(root, chat.Id, current => current, token));
+            await Assert.ThrowsAsync<InvalidDataException>(() => repository.SaveCheckpointAsync(root, chat, token));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static string CreateRoot()
     {
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

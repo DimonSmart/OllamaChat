@@ -102,8 +102,23 @@ public sealed class AgenticRuntimeAgentFactory(
     ILocalMarkdownPluginService? markdownPlugins = null,
     ISavedChatRepository? savedChatRepository = null,
     IUserSettingsService? dotSettings = null,
-    DreamingService? dreaming = null)
+    DreamingService? dreaming = null,
+    ChatSessionIdentity? sessionIdentity = null)
 {
+    internal static async Task<string> ReadDotTopicCatalogAsync(ISavedChatRepository repository,
+        IUserSettingsService settings, ChatSessionIdentity? identity, Guid dotId, CancellationToken token)
+    {
+        var storage = identity?.SavedAddress?.StorageRoot ??
+            (await settings.GetSettingsAsync(token)).SavedChats.StorageRoot;
+        var topics = (await repository.GetAllAsync(storage, token))
+            .Where(t => t.ParentChatId == dotId).ToArray();
+        return System.Text.Json.JsonSerializer.Serialize(new
+        {
+            topics = topics.Take(32).Select(t => new { title = t.Title, description = t.TopicDescription }),
+            hasMore = topics.Length > 32
+        });
+    }
+
     internal async Task<HarnessAgentRuntimeDefinition> CreateAsync(
         AgentRunRequest request,
         bool requireFunctionCalling = false,
@@ -415,14 +430,7 @@ public sealed class AgenticRuntimeAgentFactory(
                         request.RuntimeResources.PersistentChatId is not Guid dotId) return null;
                     try
                     {
-                        var storage = (await dotSettings.GetSettingsAsync(token)).SavedChats.StorageRoot;
-                        var topics = (await savedChatRepository.GetAllAsync(storage, token))
-                            .Where(t => t.ParentChatId == dotId).ToArray();
-                        return System.Text.Json.JsonSerializer.Serialize(new
-                        {
-                            topics = topics.Take(32).Select(t => new { title = t.Title, description = t.TopicDescription }),
-                            hasMore = topics.Length > 32
-                        });
+                        return await ReadDotTopicCatalogAsync(savedChatRepository, dotSettings, sessionIdentity, dotId, token);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {

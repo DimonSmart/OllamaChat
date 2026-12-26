@@ -4,4 +4,7 @@ namespace ChatClient.Api.Client.Services.Agentic;
 public sealed class ChatSessionIdentity
 {
     public Guid? Id { get; internal set; }
+    internal SavedChatAddress? SavedAddress { get; set; }
 }
+
+internal sealed record SavedChatAddress(Guid Id, string StorageRoot);
