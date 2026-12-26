@@ -36,7 +36,8 @@ public class AppChatMessageViewModel
     public AppChatMessageViewModel UpdateFromDomainModel(IAppChatMessage message)
     {
         Id = message.Id;
-        RawContent = message.Content;
+        dotPresentation = DotMessagePresentation.Project(message);
+        RawContent = dotPresentation?.RawText ?? message.Content;
         MsgDateTime = message.MsgDateTime;
         Role = message.Role;
         AgentId = message.AgentId;
@@ -59,7 +60,6 @@ public class AppChatMessageViewModel
             .AsReadOnly();
         Content = result.Answer;
         HtmlContent = AppMarkdown.ToHtmlModelOutput(result.Answer);
-        dotPresentation = DotMessagePresentation.Parse(message.Role, message.AgentId, message.Content);
 
         return this;
     }

@@ -24,9 +24,8 @@ public sealed class SandboxProfileSeeder(
         readOnlyRoot: true
         """;
 
-    public async Task SeedAsync()
+    public Task SeedAsync() => repository.MutateAsync(profiles =>
     {
-        var profiles = (await repository.GetAllAsync()).ToList();
         var provider = sandboxProviderRegistry.GetRequired(DockerSandboxProvider.ProviderType);
         var existingProfile = profiles.FirstOrDefault(profile =>
             profile.Id == DefaultDockerProfileId ||
@@ -38,10 +37,10 @@ public sealed class SandboxProfileSeeder(
             {
                 existingProfile.Configuration = provider.DefaultConfiguration;
                 existingProfile.UpdatedAt = DateTime.UtcNow;
-                await repository.SaveAllAsync(profiles);
+                return Task.FromResult(true);
             }
 
-            return;
+            return Task.FromResult(false);
         }
 
         var now = DateTime.UtcNow;
@@ -55,8 +54,8 @@ public sealed class SandboxProfileSeeder(
             UpdatedAt = now
         });
 
-        await repository.SaveAllAsync(profiles);
-    }
+        return Task.FromResult(true);
+    });
 
     private static bool IsLegacyDefaultProfile(SandboxProfile profile, ISandboxProvider provider)
     {

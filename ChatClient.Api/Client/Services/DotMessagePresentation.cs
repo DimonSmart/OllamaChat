@@ -1,10 +1,18 @@
 using ChatClient.Domain.Models;
+using ChatClient.Api.Services.Dot;
 
 namespace ChatClient.Api.Client.Services;
 
 /// <summary>Project a host-generated Dot delivery for display only. Never change the saved or model-facing message.</summary>
 internal sealed record DotMessagePresentation(string VisibleText, string RawText)
 {
+    internal static DotMessagePresentation? Project(IAppChatMessage message) =>
+        message.DotDelivery is { } delivery
+            ? new(delivery.Kind == DotDeliveryKind.Failed ? "Failed: " + message.Content : message.Content,
+                DotDeliveryText.ModelText(delivery, message.Content))
+            : Parse(message.Role, message.AgentId, message.Content);
+
+    // Saved chats from before typed deliveries retain their original presentation.
     internal static DotMessagePresentation? Parse(AppChatRole role, string? agentId, string text)
     {
         if (role != AppChatRole.User || agentId?.StartsWith("chat:", StringComparison.OrdinalIgnoreCase) != true ||

@@ -62,6 +62,12 @@ public sealed class RagProviderProfileServiceTests
         public List<RagProviderProfile> Items { get; private set; } = [];
         public Task<IReadOnlyCollection<RagProviderProfile>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyCollection<RagProviderProfile>>(Items);
         public Task SaveAllAsync(List<RagProviderProfile> profiles, CancellationToken cancellationToken = default) { Items = profiles; return Task.CompletedTask; }
+        public async Task MutateAsync(Func<List<RagProviderProfile>, Task<bool>> mutation, CancellationToken cancellationToken = default)
+        {
+            var profiles = Items.ToList();
+            if (await mutation(profiles))
+                Items = profiles;
+        }
     }
 
     private sealed class InMemoryAgentRepository : IAgentTemplateRepository

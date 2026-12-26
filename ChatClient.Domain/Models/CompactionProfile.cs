@@ -29,7 +29,7 @@ public static class CompactionLimitKinds
     public const string Groups = "groups";
 }
 
-public sealed class CompactionProfile
+public sealed class CompactionProfile : IProfile
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;

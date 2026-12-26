@@ -371,35 +371,9 @@
     private async Task StartEditingAgent(AgentTemplateDefinition agent)
     {
         harnessExpanded = false;
-        editingAgent = new AgentTemplateDefinition
-        {
-            Id = agent.Id,
-            AgentName = agent.AgentName,
-            Summary = agent.Summary,
-            Content = agent.Content,
-            ShortName = agent.ShortName,
-            ModelName = agent.ModelName,
-            LlmId = agent.LlmId,
-            Temperature = agent.Temperature,
-            RepeatPenalty = agent.RepeatPenalty,
-            TodoProviderProfileId = agent.TodoProviderProfileId,
-            AgentModeProviderProfileId = agent.AgentModeProviderProfileId,
-            FileAccessProviderProfileId = agent.FileAccessProviderProfileId,
-            SkillsProviderProfileId = agent.SkillsProviderProfileId,
-            CompactionProfileId = agent.CompactionProfileId,
-            RagProviderProfileId = agent.RagProviderProfileId,
-            BackgroundAgentIds = agent.BackgroundAgentIds.Distinct().ToList(),
-            EnableShell = agent.EnableShell,
-            EnableFileMemory = agent.EnableFileMemory,
-            ContinueUntilTodosComplete = agent.ContinueUntilTodosComplete,
-            MaxTodoCompletionIterations = agent.MaxTodoCompletionIterations,
-            CreatedAt = agent.CreatedAt,
-            UpdatedAt = agent.UpdatedAt,
-            KnowledgeStoreIds = agent.KnowledgeStoreIds.Distinct().ToList(),
-            McpServerBindings = agent.McpServerBindings
-                .Select(static binding => binding.Clone())
-                .ToList()
-        };
+        editingAgent = agent.Clone();
+        editingAgent.BackgroundAgentIds = editingAgent.BackgroundAgentIds.Distinct().ToList();
+        editingAgent.KnowledgeStoreIds = editingAgent.KnowledgeStoreIds.Distinct().ToList();
 
         editingServerModel = new ServerModelSelection(agent.LlmId, agent.ModelName);
         showEditAgentDialog = true;

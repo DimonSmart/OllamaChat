@@ -1,6 +1,6 @@
 namespace ChatClient.Domain.Models;
 
-public sealed class SandboxProfile
+public sealed class SandboxProfile : IProfile
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;

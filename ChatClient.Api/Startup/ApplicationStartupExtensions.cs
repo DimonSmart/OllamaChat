@@ -80,95 +80,97 @@ internal static class ApplicationStartupExtensions
     private static async Task SeedTodoProviderProfilesAsync(IServiceProvider services)
     {
         var repository = services.GetRequiredService<ITodoProviderProfileRepository>();
-        var profiles = (await repository.GetAllAsync()).ToList();
-
-        if (profiles.Any(profile =>
-                profile.Id == DemoTodoProviderProfileId ||
-                string.Equals(profile.Name, DemoTodoProviderProfileName, StringComparison.OrdinalIgnoreCase)))
+        await repository.MutateAsync(profiles =>
         {
-            return;
-        }
+            if (profiles.Any(profile =>
+                    profile.Id == DemoTodoProviderProfileId ||
+                    string.Equals(profile.Name, DemoTodoProviderProfileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Task.FromResult(false);
+            }
 
-        var now = DateTime.UtcNow;
-        profiles.Add(new TodoProviderProfile
-        {
-            Id = DemoTodoProviderProfileId,
-            Name = DemoTodoProviderProfileName,
-            Instructions = "You are a helpful planning assistant. Use your todo list to plan and track multi-step work.",
-            SuppressTodoListMessage = false,
-            TodoListMessageTemplate = null,
-            CreatedAt = now,
-            UpdatedAt = now
+            var now = DateTime.UtcNow;
+            profiles.Add(new TodoProviderProfile
+            {
+                Id = DemoTodoProviderProfileId,
+                Name = DemoTodoProviderProfileName,
+                Instructions = "You are a helpful planning assistant. Use your todo list to plan and track multi-step work.",
+                SuppressTodoListMessage = false,
+                TodoListMessageTemplate = null,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+
+            return Task.FromResult(true);
         });
-
-        await repository.SaveAllAsync(profiles);
     }
 
     private static async Task SeedAgentModeProviderProfilesAsync(IServiceProvider services)
     {
         var repository = services.GetRequiredService<IAgentModeProviderProfileRepository>();
-        var profiles = (await repository.GetAllAsync()).ToList();
-
-        if (profiles.Any(profile =>
-                profile.Id == DemoAgentModeProviderProfileId ||
-                string.Equals(profile.Name, DemoAgentModeProviderProfileName, StringComparison.OrdinalIgnoreCase)))
+        await repository.MutateAsync(profiles =>
         {
-            return;
-        }
+            if (profiles.Any(profile =>
+                    profile.Id == DemoAgentModeProviderProfileId ||
+                    string.Equals(profile.Name, DemoAgentModeProviderProfileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Task.FromResult(false);
+            }
 
-        var now = DateTime.UtcNow;
-        profiles.Add(new AgentModeProviderProfile
-        {
-            Id = DemoAgentModeProviderProfileId,
-            Name = DemoAgentModeProviderProfileName,
-            Instructions = null,
-            DefaultMode = "plan",
-            Modes =
-            [
-                new AgentModeProfile
-                {
-                    Name = "plan",
-                    Instructions =
-                        """
-                        Use this mode when analyzing requirements, breaking down tasks, and creating plans. This is the interactive mode — ask clarifying questions, discuss options, and get user approval before proceeding.
+            var now = DateTime.UtcNow;
+            profiles.Add(new AgentModeProviderProfile
+            {
+                Id = DemoAgentModeProviderProfileId,
+                Name = DemoAgentModeProviderProfileName,
+                Instructions = null,
+                DefaultMode = "plan",
+                Modes =
+                [
+                    new AgentModeProfile
+                    {
+                        Name = "plan",
+                        Instructions =
+                            """
+                            Use this mode when analyzing requirements, breaking down tasks, and creating plans. This is the interactive mode — ask clarifying questions, discuss options, and get user approval before proceeding.
 
-                        Process to follow when in plan mode:
-                        1. Analyze the request with the purpose of building a research plan.
-                        2. Create a list of todo items.
-                        3. If needed, use the provided tools to do some exploratory checks to help build a plan and determine what clarifying questions you may need from the user.
-                        4. Ask for clarifications from the user where needed.
-                          1. Ask each clarification one by one.
-                          2. When asking for clarification and you have specific options in mind, present them to the user, so they can choose the option instead of having to retype the entire response.
-                          3. Do not proceed until you have received all the needed clarifications.
-                          4. Do short exploratory research if it helps with being able to ask sensible clarifications from the user.
-                        5. Write the plan to a memory file, so that it is retained even if compaction happens. Make sure to update the plan file if the user requests changes.
-                        6. Present the plan to the user and ask for approval to switch to execute mode and process the plan.
-                        7. When approval is granted, always switch to execute mode (using the `mode_set` tool), and follow the steps for *Execute mode*.
-                        """
-                },
-                new AgentModeProfile
-                {
-                    Name = "execute",
-                    Instructions =
-                        """
-                        Determine the type of ask:
-                        1. Simple question that doesn't require any further work to answer.
-                        2. Any other work, including complex user request that requires a multi-step process to satisfy.
+                            Process to follow when in plan mode:
+                            1. Analyze the request with the purpose of building a research plan.
+                            2. Create a list of todo items.
+                            3. If needed, use the provided tools to do some exploratory checks to help build a plan and determine what clarifying questions you may need from the user.
+                            4. Ask for clarifications from the user where needed.
+                              1. Ask each clarification one by one.
+                              2. When asking for clarification and you have specific options in mind, present them to the user, so they can choose the option instead of having to retype the entire response.
+                              3. Do not proceed until you have received all the needed clarifications.
+                              4. Do short exploratory research if it helps with being able to ask sensible clarifications from the user.
+                            5. Write the plan to a memory file, so that it is retained even if compaction happens. Make sure to update the plan file if the user requests changes.
+                            6. Present the plan to the user and ask for approval to switch to execute mode and process the plan.
+                            7. When approval is granted, always switch to execute mode (using the `mode_set` tool), and follow the steps for *Execute mode*.
+                            """
+                    },
+                    new AgentModeProfile
+                    {
+                        Name = "execute",
+                        Instructions =
+                            """
+                            Determine the type of ask:
+                            1. Simple question that doesn't require any further work to answer.
+                            2. Any other work, including complex user request that requires a multi-step process to satisfy.
 
-                        If 1. just answer the question directly.
-                        If 2. Work autonomously using your best judgment — do not ask the user questions or wait for feedback and follow the following process:
-                        1. If you don't have a plan or tasks yet, analyze the user request and create tasks and a plan. (**Skip this step if you came from plan mode**)
-                        2. Work autonomously — use your best judgment to make decisions and keep progressing without asking the user questions. The goal is to have a complete, useful result ready when the user returns.
-                        3. If you encounter ambiguity or an unexpected situation during execution, choose the most reasonable option, note your choice, and keep going.
-                        4. Mark tasks as completed as you finish them.
-                        5. Continue working, thinking and calling tools until you have the research result for the user.
-                        """
-                }
-            ],
-            CreatedAt = now,
-            UpdatedAt = now
+                            If 1. just answer the question directly.
+                            If 2. Work autonomously using your best judgment — do not ask the user questions or wait for feedback and follow the following process:
+                            1. If you don't have a plan or tasks yet, analyze the user request and create tasks and a plan. (**Skip this step if you came from plan mode**)
+                            2. Work autonomously — use your best judgment to make decisions and keep progressing without asking the user questions. The goal is to have a complete, useful result ready when the user returns.
+                            3. If you encounter ambiguity or an unexpected situation during execution, choose the most reasonable option, note your choice, and keep going.
+                            4. Mark tasks as completed as you finish them.
+                            5. Continue working, thinking and calling tools until you have the research result for the user.
+                            """
+                    }
+                ],
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+
+            return Task.FromResult(true);
         });
-
-        await repository.SaveAllAsync(profiles);
     }
 }

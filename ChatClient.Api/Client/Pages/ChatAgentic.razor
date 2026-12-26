@@ -302,7 +302,6 @@
                             RequiresReset="ChatService.RequiresReset"
                             UserName="@userSettings.UserName"
                             OnAgentModeChanged="@(mode => SetAgentModeAsync(session, mode))"
-                            OnFileAccessWorkspaceChanged="@(workspace => SetFileAccessWorkspaceAsync(session, workspace))"
                             OnViewFileMemory="@(name => ViewFileMemoryAsync(session, name))"
                             OnClearFileMemory="@(() => ClearFileMemoryAsync(session))"
                             OnToolApprovalDecision="@(decision => RespondToToolApprovalAsync(session, decision))"

@@ -19,7 +19,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
         lock (_lifecycleLock)
         {
             if (_parameters?.RuntimeReference?.Kind != AgentDefinitionKind.SavedAgent ||
-                _directAgent is null || _directSession is null || _activeSteeringRunId is null ||
+                _directConversation?.Session is null || _activeSteeringRunId is null ||
                 !IsAnswering || _resetting || RequiresReset || PendingToolApproval is not null || _pendingSteering.Count != 0)
                 throw new InvalidOperationException("A running direct chat with no pending approval is required.");
             return _contextMarks.Request(kind, name);
@@ -38,8 +38,9 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
         var anchorId = finalMessageId ?? messages.LastOrDefault(m => (m.Role is AppChatRole.Assistant or AppChatRole.User) && !m.IsStreaming)?.Id;
         try
         {
-            var agent = _directAgent ?? throw new InvalidOperationException("No direct agent.");
-            var session = _directSession ?? throw new InvalidOperationException("No stable session.");
+            var conversation = _directConversation ?? throw new InvalidOperationException("No direct agent.");
+            var agent = conversation.Runtime.Agent;
+            var session = conversation.Session ?? throw new InvalidOperationException("No stable session.");
             var token = _cancellationTokenSource?.Token ?? CancellationToken.None;
             token.ThrowIfCancellationRequested();
             lock (_lifecycleLock)
@@ -77,8 +78,10 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
                     if (_resetting || generation != _generation || token.IsCancellationRequested ||
                         !_contextMarks.CanCommit(operation))
                         throw new InvalidOperationException("A newer instruction or cancellation protected the context.");
+                    if (!ReferenceEquals(_directConversation, conversation))
+                        throw new InvalidOperationException("The direct session was replaced.");
                     var updated = _contextMarks.CommitRewind(operation);
-                    _directSession = restored;
+                    _directConversation = conversation with { Session = restored };
                     markEvent = new(updated.Name, updated.CreatedAtUtc, updated.GotoCount, IsRewind: true, TranscriptMessageId: anchorId);
                 }
                 message = $"Context rewound to {markEvent.Name}. The transcript and external actions are preserved. GOTO count: {markEvent.GotoCount}.";

@@ -1,6 +1,6 @@
 namespace ChatClient.Domain.Models;
 
-public sealed class AgentModeProviderProfile
+public sealed class AgentModeProviderProfile : IProfile
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;

@@ -45,5 +45,38 @@ public abstract class AgentModelBase
     [JsonIgnore]
     public string AgentId => RuntimeAgentId ?? StableAgentId;
 
+    protected AgentModelBase() { }
+
+    protected AgentModelBase(AgentModelBase source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Id = source.Id;
+        AgentName = source.AgentName;
+        Summary = source.Summary;
+        Content = source.Content;
+        ShortName = source.ShortName;
+        AvatarText = source.AvatarText;
+        ModelName = source.ModelName;
+        LlmId = source.LlmId;
+        Temperature = source.Temperature;
+        RepeatPenalty = source.RepeatPenalty;
+        TodoProviderProfileId = source.TodoProviderProfileId;
+        AgentModeProviderProfileId = source.AgentModeProviderProfileId;
+        FileAccessProviderProfileId = source.FileAccessProviderProfileId;
+        SkillsProviderProfileId = source.SkillsProviderProfileId;
+        CompactionProfileId = source.CompactionProfileId;
+        RagProviderProfileId = source.RagProviderProfileId;
+        BackgroundAgentIds = source.BackgroundAgentIds.ToList();
+        EnableShell = source.EnableShell;
+        EnableFileMemory = source.EnableFileMemory;
+        ContinueUntilTodosComplete = source.ContinueUntilTodosComplete;
+        MaxTodoCompletionIterations = source.MaxTodoCompletionIterations;
+        RuntimeAgentId = source.RuntimeAgentId;
+        McpServerBindings = source.McpServerBindings.Select(static binding => binding.Clone()).ToList();
+        KnowledgeStoreIds = source.KnowledgeStoreIds.ToList();
+        CreatedAt = source.CreatedAt;
+        UpdatedAt = source.UpdatedAt;
+    }
+
     public override string ToString() => AgentName;
 }

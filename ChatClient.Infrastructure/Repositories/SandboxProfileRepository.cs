@@ -17,7 +17,7 @@ public sealed class SandboxProfileRepository : ISandboxProfileRepository
             configuration,
             configuration["SandboxProfiles:FilePath"],
             FilePathConstants.DefaultSandboxProfilesFile);
-        _repository = new JsonFileRepository<List<SandboxProfile>>(path, logger);
+        _repository = new JsonFileRepository<List<SandboxProfile>>(path, logger, atomicWrites: true);
     }
 
     public async Task<IReadOnlyCollection<SandboxProfile>> GetAllAsync(CancellationToken cancellationToken = default) =>
@@ -25,4 +25,7 @@ public sealed class SandboxProfileRepository : ISandboxProfileRepository
 
     public Task SaveAllAsync(List<SandboxProfile> profiles, CancellationToken cancellationToken = default) =>
         _repository.WriteAsync(profiles, cancellationToken);
+
+    public Task MutateAsync(Func<List<SandboxProfile>, Task<bool>> mutation, CancellationToken cancellationToken = default) =>
+        _repository.MutateAsync(mutation, [], cancellationToken);
 }

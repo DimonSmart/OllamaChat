@@ -54,14 +54,17 @@ public sealed class SavedChatService(IUserSettingsService settingsService, ISave
     public async Task RenameAsync(Guid id, string title, CancellationToken cancellationToken = default)
     {
         var settings = await settingsService.GetSettingsAsync(cancellationToken);
-        await repository.UpdateAsync(settings.SavedChats.StorageRoot, id, chat =>
+        await RenameAsync(settings.SavedChats.StorageRoot, id, title, cancellationToken);
+    }
+
+    public Task RenameAsync(string storageRoot, Guid id, string title, CancellationToken cancellationToken = default) =>
+        repository.UpdateAsync(storageRoot, id, chat =>
         {
             chat.Title = string.IsNullOrWhiteSpace(title) ? "New chat" : title.Trim();
             chat.IsTitleManual = true;
             chat.UpdatedAtUtc = DateTime.UtcNow;
             return chat;
         }, cancellationToken);
-    }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {

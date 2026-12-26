@@ -17,7 +17,7 @@ public enum RagRetrievalStrategy
     Hybrid
 }
 
-public sealed class RagProviderProfile
+public sealed class RagProviderProfile : IProfile
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;

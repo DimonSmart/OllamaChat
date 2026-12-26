@@ -4,7 +4,7 @@ using ChatClient.Domain.Models;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
-public sealed class AgenticChatViewModelService : IAgenticChatViewModelService, IAsyncDisposable
+public sealed class AgenticChatViewModelService : IAsyncDisposable
 {
     private readonly IChatEngineSessionService _chatService;
     private readonly List<AppChatMessageViewModel> _messages = [];

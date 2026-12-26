@@ -1,15 +1,7 @@
 using ChatClient.Api.Search;
-using ChatClient.Infrastructure.Constants;
-using ChatClient.Infrastructure.Helpers;
-using HtmlAgilityPack;
-using Microsoft.Extensions.Configuration;
 using System.Net;
 using System.Runtime.ExceptionServices;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace ChatClient.Api.Services.BuiltIn;
 
@@ -21,35 +13,13 @@ internal static class BuiltInWebToolLogic
     private const int BraveSearchMaxAttempts = 3;
     private const int SearchFallbackMaxAttempts = 3;
     private const int DownloadMaxAttempts = 3;
-    private const string SearchCachePathConfigKey = "BuiltInWeb:SearchCachePath";
-    private const string SearchCacheVersion = "v6";
-    private const string BraveProviderName = "brave";
-    private const string DuckDuckGoProviderName = "duckduckgo";
-    private static readonly TimeSpan SearchCacheTtl = TimeSpan.FromDays(1);
     private static readonly TimeSpan BraveSearchMinInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DefaultMaxRetryDelay = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan RateLimitMaxRetryDelay = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan DownloadRequestTimeout = TimeSpan.FromSeconds(4);
     private static readonly SemaphoreSlim BraveSearchGate = new(1, 1);
     private static readonly object BraveSearchStateLock = new();
-    private static readonly JsonSerializerOptions CacheJsonOptions = new() { WriteIndented = true };
-    private static readonly Lazy<string> SearchCacheDirectory = new(ResolveSearchCacheDirectory);
     private static DateTimeOffset _nextBraveSearchAllowedAt = DateTimeOffset.MinValue;
-    private static string? _searchCacheDirectoryOverrideForTests;
-
-    private static readonly string[] IgnoredHosts =
-    [
-        "search.brave.com",
-        "cdn.search.brave.com",
-        "imgs.search.brave.com",
-        "tiles.search.brave.com"
-    ];
-
-    private sealed record SearchCacheEntry(
-        string Version,
-        string Query,
-        DateTimeOffset CachedAtUtc,
-        List<WebSearchResult> Results);
 
     private enum SearchProviderOutcomeKind
     {
@@ -57,10 +27,6 @@ internal static class BuiltInWebToolLogic
         SuccessNoResults,
         ProviderFailed
     }
-
-    private sealed record SearchExtractionResult(
-        IReadOnlyList<WebSearchResult> Results,
-        bool HasStructuredMarkup);
 
     private sealed record SearchProviderExecutionResult(
         string Provider,
@@ -102,7 +68,7 @@ internal static class BuiltInWebToolLogic
 
     private sealed class BraveSearchProvider : IWebSearchProvider
     {
-        public string Name => BraveProviderName;
+        public string Name => WebHtmlParser.BraveProviderName;
         public bool RequiresExclusiveGate => true;
 
         public Task<SearchProviderExecutionResult> SearchAsync(
@@ -115,7 +81,7 @@ internal static class BuiltInWebToolLogic
 
     private sealed class DuckDuckGoSearchProvider : IWebSearchProvider
     {
-        public string Name => DuckDuckGoProviderName;
+        public string Name => WebHtmlParser.DuckDuckGoProviderName;
         public bool RequiresExclusiveGate => false;
 
         public Task<SearchProviderExecutionResult> SearchAsync(
@@ -145,9 +111,8 @@ internal static class BuiltInWebToolLogic
         var limit = input.Limit.HasValue
             ? Math.Clamp(input.Limit.Value, 1, MaxLimit)
             : DefaultLimit;
-        var cacheKey = BuildSearchCacheKey(query);
 
-        if (await TryGetCachedSearchResultAsync(cacheKey, query, limit, cancellationToken) is { } cached)
+        if (await WebSearchCache.TryReadAsync(query, limit, logger, cancellationToken) is { } cached)
             return cached;
 
         try
@@ -163,7 +128,7 @@ internal static class BuiltInWebToolLogic
                     await BraveSearchGate.WaitAsync(cancellationToken);
                     try
                     {
-                        if (await TryGetCachedSearchResultAsync(cacheKey, query, limit, cancellationToken) is { } cachedWhileHoldingGate)
+                        if (await WebSearchCache.TryReadAsync(query, limit, logger, cancellationToken) is { } cachedWhileHoldingGate)
                             return cachedWhileHoldingGate;
 
                         outcome = await provider.SearchAsync(client, logger, query, cancellationToken);
@@ -182,7 +147,7 @@ internal static class BuiltInWebToolLogic
                 switch (outcome.Kind)
                 {
                     case SearchProviderOutcomeKind.SuccessWithResults:
-                        await StoreCachedSearchResultAsync(cacheKey, query, outcome.Results!, cancellationToken);
+                        await WebSearchCache.StoreAsync(query, outcome.Results!, logger, cancellationToken);
                         return new WebSearchData(query, outcome.Results!.Take(limit).ToList());
                     case SearchProviderOutcomeKind.SuccessNoResults:
                         logger.LogInformation(
@@ -226,7 +191,7 @@ internal static class BuiltInWebToolLogic
 
     internal static void ResetSearchStateForTests(string? searchCacheDirectoryOverride = null)
     {
-        _searchCacheDirectoryOverrideForTests = searchCacheDirectoryOverride;
+        WebSearchCache.ResetDirectoryForTests(searchCacheDirectoryOverride);
         lock (BraveSearchStateLock)
             _nextBraveSearchAllowedAt = DateTimeOffset.MinValue;
     }
@@ -254,15 +219,7 @@ internal static class BuiltInWebToolLogic
             using var response = retryResult.Response;
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
 
-            var document = new HtmlDocument();
-            document.LoadHtml(html);
-
-            RemoveNodes(document, "//script|//style|//noscript|//svg");
-            var downloadedTitle = NormalizeText(document.DocumentNode.SelectSingleNode("//title")?.InnerText);
-            var content = HtmlEntity.DeEntitize(document.DocumentNode.InnerText ?? string.Empty);
-            content = Regex.Replace(content, @"\s+", " ").Trim();
-            if (content.Length > MaxContentLength)
-                content = content[..MaxContentLength];
+            var (downloadedTitle, content) = WebHtmlParser.ExtractPage(html, MaxContentLength);
 
             var title = string.IsNullOrWhiteSpace(page?.Title)
                 ? (string.IsNullOrWhiteSpace(downloadedTitle) ? targetUri.Host : downloadedTitle)
@@ -501,65 +458,8 @@ internal static class BuiltInWebToolLogic
 
     private static string? NormalizeDiagnosticText(string? value)
     {
-        var normalized = NormalizeText(value);
+        var normalized = WebHtmlParser.NormalizeText(value);
         return string.IsNullOrWhiteSpace(normalized) ? null : normalized;
-    }
-
-    private static SearchExtractionResult ExtractBraveResults(string html, int limit)
-    {
-        var document = new HtmlDocument();
-        document.LoadHtml(html);
-
-        var resultNodes = document.DocumentNode.SelectNodes("//div[@id='results']//div[@data-type='web' and @data-pos]");
-        if (resultNodes is null)
-            return new SearchExtractionResult([], HasStructuredBraveMarkup(document));
-
-        var results = new List<WebSearchResult>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var node in resultNodes)
-        {
-            var anchor = node.SelectSingleNode(".//a[contains(@class,'l1')][@href]");
-            var link = anchor?.GetAttributeValue("href", string.Empty)?.Trim();
-            if (!TryNormalizeSearchResultUrl(link, out var normalizedUrl))
-                continue;
-            if (!seen.Add(normalizedUrl))
-                continue;
-
-            var titleNode = node.SelectSingleNode(".//*[contains(@class,'title')]");
-            var title = NormalizeText(titleNode?.GetAttributeValue("title", string.Empty));
-            if (string.IsNullOrWhiteSpace(title))
-                title = NormalizeText(titleNode?.InnerText);
-            if (string.IsNullOrWhiteSpace(title))
-                title = normalizedUrl;
-
-            var snippetNode = node.SelectSingleNode(".//div[contains(@class,'generic-snippet')]//div[contains(@class,'content')]");
-            var age = NormalizeAge(snippetNode?.SelectSingleNode(".//span[contains(@class,'t-secondary')]")?.InnerText);
-            var snippet = NormalizeText(snippetNode?.InnerText);
-            if (!string.IsNullOrWhiteSpace(age))
-                snippet = StripAgePrefix(snippet, age);
-
-            var siteName = NormalizeText(node.SelectSingleNode(".//div[contains(@class,'site-name-content')]//div[contains(@class,'desktop-small-semibold')]")?.InnerText);
-            var displayUrl = NormalizeText(node.SelectSingleNode(".//cite[contains(@class,'snippet-url')]")?.InnerText);
-            var thumbnailUrl = NormalizeThumbnailUrl(node.SelectSingleNode(".//a[contains(@class,'thumbnail')]//img[@src]")?.GetAttributeValue("src", string.Empty));
-            var position = TryParsePosition(node.GetAttributeValue("data-pos", string.Empty));
-
-            results.Add(new WebSearchResult(
-                Url: normalizedUrl,
-                Title: title,
-                Provider: BraveProviderName,
-                Snippet: NullIfWhiteSpace(snippet),
-                SiteName: NullIfWhiteSpace(siteName),
-                DisplayUrl: NullIfWhiteSpace(displayUrl),
-                Age: NullIfWhiteSpace(age),
-                ThumbnailUrl: thumbnailUrl,
-                Position: position));
-
-            if (results.Count >= limit)
-                break;
-        }
-
-        return new SearchExtractionResult(results, true);
     }
 
     private static IReadOnlyList<IWebSearchProvider> CreateSearchProviders() =>
@@ -611,13 +511,6 @@ internal static class BuiltInWebToolLogic
         return detail;
     }
 
-    private static bool HasStructuredBraveMarkup(HtmlDocument document) =>
-        document.DocumentNode.SelectSingleNode("//div[@id='results']") is not null;
-
-    private static bool HasStructuredDuckDuckGoMarkup(HtmlDocument document) =>
-        document.DocumentNode.SelectSingleNode("//div[contains(@class,'results')]") is not null
-        || document.DocumentNode.SelectSingleNode("//div[contains(@class,'result')]") is not null;
-
     private static bool TryResolveSource(
         WebDownloadInput input,
         out Uri targetUri,
@@ -652,7 +545,7 @@ internal static class BuiltInWebToolLogic
                 return false;
             }
 
-            if (!TryCreateHttpUri(page.Url, out targetUri))
+            if (!SearchResultUrlNormalizer.TryCreateHttpUri(page.Url, out targetUri))
             {
                 errorMessage = "Download URL must be an absolute HTTP or HTTPS URL.";
                 return false;
@@ -661,193 +554,13 @@ internal static class BuiltInWebToolLogic
             return true;
         }
 
-        if (!TryCreateHttpUri(input.Url, out targetUri))
+        if (!SearchResultUrlNormalizer.TryCreateHttpUri(input.Url, out targetUri))
         {
             errorMessage = "Download URL must be an absolute HTTP or HTTPS URL.";
             return false;
         }
 
         return true;
-    }
-
-    private static void RemoveNodes(HtmlDocument document, string xpath)
-    {
-        var nodes = document.DocumentNode.SelectNodes(xpath);
-        if (nodes is null)
-            return;
-
-        foreach (var node in nodes)
-            node.Remove();
-    }
-
-    private static bool TryNormalizeSearchResultUrl(string? link, out string normalizedUrl)
-    {
-        normalizedUrl = string.Empty;
-        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)
-            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-            || IgnoredHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        normalizedUrl = uri.ToString();
-        return true;
-    }
-
-    private static bool TryCreateHttpUri(string? value, out Uri targetUri)
-    {
-        targetUri = default!;
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var parsedUri))
-            return false;
-
-        if (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps)
-            return false;
-
-        targetUri = parsedUri;
-        return true;
-    }
-
-    private static string? NormalizeThumbnailUrl(string? value)
-    {
-        var normalized = NullIfWhiteSpace(NormalizeText(value));
-        if (normalized is null)
-            return null;
-
-        return SearchResultUrlNormalizer.NormalizeImageUrl(normalized);
-    }
-
-    private static int? TryParsePosition(string? value) =>
-        int.TryParse(value, out var parsed) ? parsed + 1 : null;
-
-    private static string NormalizeAge(string? value)
-    {
-        var normalized = NormalizeText(value);
-        if (string.IsNullOrWhiteSpace(normalized))
-            return string.Empty;
-
-        return normalized.Trim().TrimEnd('-').Trim();
-    }
-
-    private static string StripAgePrefix(string snippet, string age)
-    {
-        if (string.IsNullOrWhiteSpace(snippet) || string.IsNullOrWhiteSpace(age))
-            return snippet;
-
-        var withDash = $"{age} - ";
-        if (snippet.StartsWith(withDash, StringComparison.OrdinalIgnoreCase))
-            return snippet[withDash.Length..].Trim();
-
-        if (string.Equals(snippet, age, StringComparison.OrdinalIgnoreCase))
-            return string.Empty;
-
-        return snippet;
-    }
-
-    private static string NormalizeText(string? value) =>
-        string.IsNullOrWhiteSpace(value)
-            ? string.Empty
-            : Regex.Replace(HtmlEntity.DeEntitize(value), @"\s+", " ").Trim();
-
-    private static string BuildSearchCacheKey(string query)
-    {
-        var normalized = query.Trim().ToLowerInvariant();
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{SearchCacheVersion}\n{normalized}"));
-        return Convert.ToHexString(hash).ToLowerInvariant();
-    }
-
-    private static async Task<WebSearchData?> TryGetCachedSearchResultAsync(
-        string cacheKey,
-        string query,
-        int limit,
-        CancellationToken cancellationToken)
-    {
-        var cachePath = GetSearchCachePath(cacheKey);
-        if (!File.Exists(cachePath))
-            return null;
-
-        try
-        {
-            await using var stream = new FileStream(cachePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (stream.Length == 0)
-            {
-                TryDeleteCacheFileQuietly(cachePath);
-                return null;
-            }
-
-            var cached = await JsonSerializer.DeserializeAsync<SearchCacheEntry>(stream, CacheJsonOptions, cancellationToken);
-            if (cached is null
-                || !string.Equals(cached.Version, SearchCacheVersion, StringComparison.Ordinal)
-                || !string.Equals(cached.Query.Trim(), query.Trim(), StringComparison.OrdinalIgnoreCase)
-                || cached.CachedAtUtc + SearchCacheTtl <= DateTimeOffset.UtcNow
-                || cached.Results.Count == 0)
-            {
-                TryDeleteCacheFileQuietly(cachePath);
-                return null;
-            }
-
-            return new WebSearchData(query, cached.Results.Take(limit).ToList());
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            TryDeleteCacheFileQuietly(cachePath);
-            return null;
-        }
-    }
-
-    private static async Task StoreCachedSearchResultAsync(
-        string cacheKey,
-        string query,
-        IReadOnlyList<WebSearchResult> results,
-        CancellationToken cancellationToken)
-    {
-        var directory = GetSearchCacheDirectory();
-        Directory.CreateDirectory(directory);
-
-        var cachePath = GetSearchCachePath(cacheKey);
-        var cacheEntry = new SearchCacheEntry(
-            SearchCacheVersion,
-            query,
-            DateTimeOffset.UtcNow,
-            results.ToList());
-
-        await File.WriteAllTextAsync(
-            cachePath,
-            JsonSerializer.Serialize(cacheEntry, CacheJsonOptions),
-            cancellationToken);
-    }
-
-    private static string GetSearchCachePath(string cacheKey) =>
-        Path.Combine(GetSearchCacheDirectory(), $"{cacheKey}.json");
-
-    private static string GetSearchCacheDirectory() =>
-        string.IsNullOrWhiteSpace(_searchCacheDirectoryOverrideForTests)
-            ? SearchCacheDirectory.Value
-            : Path.GetFullPath(_searchCacheDirectoryOverrideForTests);
-
-    private static string ResolveSearchCacheDirectory()
-    {
-        var configuration = new ConfigurationBuilder()
-            .SetBasePath(AppContext.BaseDirectory)
-            .AddJsonFile("appsettings.json", optional: true)
-            .Build();
-
-        return StoragePathResolver.ResolveUserPath(
-            configuration,
-            configuration[SearchCachePathConfigKey],
-            FilePathConstants.DefaultWebSearchCacheDirectory);
-    }
-
-    private static void TryDeleteCacheFileQuietly(string cachePath)
-    {
-        try
-        {
-            if (File.Exists(cachePath))
-                File.Delete(cachePath);
-        }
-        catch
-        {
-            // Ignore broken cache cleanup failures and refetch on the next attempt.
-        }
     }
 
     private static async Task WaitForBraveSearchCooldownAsync(ILogger logger, CancellationToken cancellationToken)
@@ -884,9 +597,6 @@ internal static class BuiltInWebToolLogic
         }
     }
 
-    private static string? NullIfWhiteSpace(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value;
-
     private static async Task<SearchProviderExecutionResult> SearchWithBraveAsync(
         HttpClient client,
         ILogger logger,
@@ -899,33 +609,33 @@ internal static class BuiltInWebToolLogic
         var url = $"https://search.brave.com/search?q={UrlEncoder.Default.Encode(query)}";
         try
         {
-            var retryResult = await GetWithRetriesAsync(client, logger, url, BraveSearchMaxAttempts, cancellationToken, BraveProviderName);
+            var retryResult = await GetWithRetriesAsync(client, logger, url, BraveSearchMaxAttempts, cancellationToken, WebHtmlParser.BraveProviderName);
             using var response = retryResult.Response;
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
-            var extraction = ExtractBraveResults(html, MaxLimit);
+            var extraction = WebHtmlParser.ExtractBraveResults(html, MaxLimit);
 
             if (extraction.Results.Count > 0)
-                return SearchProviderExecutionResult.SuccessWithResults(BraveProviderName, extraction.Results, retryResult.AttemptCount);
+                return SearchProviderExecutionResult.SuccessWithResults(WebHtmlParser.BraveProviderName, extraction.Results, retryResult.AttemptCount);
 
             if (extraction.HasStructuredMarkup)
             {
                 return SearchProviderExecutionResult.SuccessNoResults(
-                    BraveProviderName,
+                    WebHtmlParser.BraveProviderName,
                     retryResult.AttemptCount);
             }
 
             return SearchProviderExecutionResult.ProviderFailed(
-                BraveProviderName,
+                WebHtmlParser.BraveProviderName,
                 CreateSearchFailure(
                     code: "search_provider_invalid_markup",
                     message: "Brave search returned markup that could not be normalized into structured results.",
                     query: query,
-                    provider: BraveProviderName,
+                    provider: WebHtmlParser.BraveProviderName,
                     fallbackTried: false,
                     retryable: false,
                     extraDetails:
                     [
-                        $"providerFailed={BraveProviderName}"
+                        $"providerFailed={WebHtmlParser.BraveProviderName}"
                     ]),
                 retryResult.AttemptCount);
         }
@@ -933,12 +643,12 @@ internal static class BuiltInWebToolLogic
         {
             logger.LogWarning(ex, "Brave web search timed out for query {Query}", query);
             return SearchProviderExecutionResult.ProviderFailed(
-                BraveProviderName,
+                WebHtmlParser.BraveProviderName,
                 CreateSearchFailure(
                     code: "search_timeout",
                     message: "Timed out while searching the web.",
                     query: query,
-                    provider: BraveProviderName,
+                    provider: WebHtmlParser.BraveProviderName,
                     fallbackTried: false,
                     retryable: true,
                     exception: ex),
@@ -948,14 +658,14 @@ internal static class BuiltInWebToolLogic
         {
             logger.LogWarning(ex, "Brave web search failed for query {Query}", query);
             return SearchProviderExecutionResult.ProviderFailed(
-                BraveProviderName,
+                WebHtmlParser.BraveProviderName,
                 CreateSearchFailure(
                     code: ex.StatusCode is HttpStatusCode.TooManyRequests
                         ? "search_rate_limited"
                         : "search_http_error",
                     message: BuildSearchHttpErrorMessage(ex),
                     query: query,
-                    provider: BraveProviderName,
+                    provider: WebHtmlParser.BraveProviderName,
                     fallbackTried: false,
                     retryable: IsRetryableHttpFailure(ex.StatusCode),
                     exception: ex,
@@ -966,14 +676,14 @@ internal static class BuiltInWebToolLogic
         {
             logger.LogWarning(ex, "Brave web search failed for query {Query}", query);
             return SearchProviderExecutionResult.ProviderFailed(
-                BraveProviderName,
+                WebHtmlParser.BraveProviderName,
                 CreateSearchFailure(
                     code: "search_failed",
                     message: string.IsNullOrWhiteSpace(ex.Message)
                         ? "Search failed for an unknown reason."
                         : ex.Message,
                     query: query,
-                    provider: BraveProviderName,
+                    provider: WebHtmlParser.BraveProviderName,
                     fallbackTried: false,
                     retryable: false,
                     exception: ex),
@@ -990,33 +700,33 @@ internal static class BuiltInWebToolLogic
         var url = $"https://html.duckduckgo.com/html/?q={UrlEncoder.Default.Encode(query)}";
         try
         {
-            var retryResult = await GetWithRetriesAsync(client, logger, url, SearchFallbackMaxAttempts, cancellationToken, DuckDuckGoProviderName);
+            var retryResult = await GetWithRetriesAsync(client, logger, url, SearchFallbackMaxAttempts, cancellationToken, WebHtmlParser.DuckDuckGoProviderName);
             using var response = retryResult.Response;
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
-            var extraction = ExtractDuckDuckGoResults(html, MaxLimit);
+            var extraction = WebHtmlParser.ExtractDuckDuckGoResults(html, MaxLimit);
 
             if (extraction.Results.Count > 0)
-                return SearchProviderExecutionResult.SuccessWithResults(DuckDuckGoProviderName, extraction.Results, retryResult.AttemptCount);
+                return SearchProviderExecutionResult.SuccessWithResults(WebHtmlParser.DuckDuckGoProviderName, extraction.Results, retryResult.AttemptCount);
 
             if (extraction.HasStructuredMarkup)
             {
                 return SearchProviderExecutionResult.SuccessNoResults(
-                    DuckDuckGoProviderName,
+                    WebHtmlParser.DuckDuckGoProviderName,
                     retryResult.AttemptCount);
             }
 
             return SearchProviderExecutionResult.ProviderFailed(
-                DuckDuckGoProviderName,
+                WebHtmlParser.DuckDuckGoProviderName,
                 CreateSearchFailure(
                     code: "search_provider_invalid_markup",
                     message: "DuckDuckGo HTML search returned markup that could not be normalized into structured results.",
                     query: query,
-                    provider: DuckDuckGoProviderName,
+                    provider: WebHtmlParser.DuckDuckGoProviderName,
                     fallbackTried: true,
                     retryable: false,
                     extraDetails:
                     [
-                        $"providerFailed={DuckDuckGoProviderName}"
+                        $"providerFailed={WebHtmlParser.DuckDuckGoProviderName}"
                     ]),
                 retryResult.AttemptCount);
         }
@@ -1024,12 +734,12 @@ internal static class BuiltInWebToolLogic
         {
             logger.LogWarning(ex, "DuckDuckGo web search timed out for query {Query}", query);
             return SearchProviderExecutionResult.ProviderFailed(
-                DuckDuckGoProviderName,
+                WebHtmlParser.DuckDuckGoProviderName,
                 CreateSearchFailure(
                     code: "search_timeout",
                     message: "Timed out while searching the web.",
                     query: query,
-                    provider: DuckDuckGoProviderName,
+                    provider: WebHtmlParser.DuckDuckGoProviderName,
                     fallbackTried: true,
                     retryable: true,
                     exception: ex),
@@ -1039,14 +749,14 @@ internal static class BuiltInWebToolLogic
         {
             logger.LogWarning(ex, "DuckDuckGo web search failed for query {Query}", query);
             return SearchProviderExecutionResult.ProviderFailed(
-                DuckDuckGoProviderName,
+                WebHtmlParser.DuckDuckGoProviderName,
                 CreateSearchFailure(
                     code: ex.StatusCode is HttpStatusCode.TooManyRequests
                         ? "search_rate_limited"
                         : "search_http_error",
                     message: BuildSearchHttpErrorMessage(ex),
                     query: query,
-                    provider: DuckDuckGoProviderName,
+                    provider: WebHtmlParser.DuckDuckGoProviderName,
                     fallbackTried: true,
                     retryable: IsRetryableHttpFailure(ex.StatusCode),
                     exception: ex,
@@ -1057,66 +767,19 @@ internal static class BuiltInWebToolLogic
         {
             logger.LogWarning(ex, "DuckDuckGo web search failed for query {Query}", query);
             return SearchProviderExecutionResult.ProviderFailed(
-                DuckDuckGoProviderName,
+                WebHtmlParser.DuckDuckGoProviderName,
                 CreateSearchFailure(
                     code: "search_failed",
                     message: string.IsNullOrWhiteSpace(ex.Message)
                         ? "Search failed for an unknown reason."
                         : ex.Message,
                     query: query,
-                    provider: DuckDuckGoProviderName,
+                    provider: WebHtmlParser.DuckDuckGoProviderName,
                     fallbackTried: true,
                     retryable: false,
                     exception: ex),
                 SearchFallbackMaxAttempts);
         }
-    }
-
-    private static SearchExtractionResult ExtractDuckDuckGoResults(string html, int limit)
-    {
-        var document = new HtmlDocument();
-        document.LoadHtml(html);
-
-        var resultNodes = document.DocumentNode.SelectNodes("//div[contains(@class,'result') and contains(@class,'results_links')]");
-        if (resultNodes is null)
-            return new SearchExtractionResult([], HasStructuredDuckDuckGoMarkup(document));
-
-        var results = new List<WebSearchResult>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var node in resultNodes)
-        {
-            var anchor = node.SelectSingleNode(".//a[contains(@class,'result__a')][@href]");
-            var link = anchor?.GetAttributeValue("href", string.Empty)?.Trim();
-            if (!TryNormalizeDuckDuckGoResultUrl(link, out var normalizedUrl))
-                continue;
-            if (!seen.Add(normalizedUrl))
-                continue;
-
-            var title = NormalizeText(anchor?.InnerText);
-            if (string.IsNullOrWhiteSpace(title))
-                title = normalizedUrl;
-
-            var snippet = NormalizeText(node.SelectSingleNode(".//a[contains(@class,'result__snippet')]")?.InnerText);
-            var displayUrl = NormalizeText(node.SelectSingleNode(".//a[contains(@class,'result__url')]")?.InnerText);
-            var siteName = TryGetHostLabel(normalizedUrl);
-
-            results.Add(new WebSearchResult(
-                Url: normalizedUrl,
-                Title: title,
-                Provider: DuckDuckGoProviderName,
-                Snippet: NullIfWhiteSpace(snippet),
-                SiteName: NullIfWhiteSpace(siteName),
-                DisplayUrl: NullIfWhiteSpace(displayUrl),
-                Age: null,
-                ThumbnailUrl: null,
-                Position: results.Count + 1));
-
-            if (results.Count >= limit)
-                break;
-        }
-
-        return new SearchExtractionResult(results, true);
     }
 
     private static async Task<RetriedHttpResponse> GetWithRetriesAsync(
@@ -1266,56 +929,4 @@ internal static class BuiltInWebToolLogic
     private static TimeSpan CapDelay(TimeSpan delay, TimeSpan maxDelay) =>
         delay > maxDelay ? maxDelay : delay;
 
-    private static bool TryNormalizeDuckDuckGoResultUrl(string? link, out string normalizedUrl)
-    {
-        normalizedUrl = string.Empty;
-        if (string.IsNullOrWhiteSpace(link))
-            return false;
-
-        var candidate = link.StartsWith("//", StringComparison.Ordinal)
-            ? $"https:{link}"
-            : link;
-
-        if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri))
-            return false;
-
-        if (string.Equals(uri.Host, "duckduckgo.com", StringComparison.OrdinalIgnoreCase)
-            && TryGetQueryParameter(uri, "uddg", out var targetUrl))
-        {
-            candidate = Uri.UnescapeDataString(targetUrl);
-        }
-
-        return TryNormalizeSearchResultUrl(candidate, out normalizedUrl);
-    }
-
-    private static bool TryGetQueryParameter(Uri uri, string key, out string value)
-    {
-        value = string.Empty;
-        var query = uri.Query;
-        if (string.IsNullOrWhiteSpace(query))
-            return false;
-
-        foreach (var part in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var pair = part.Split('=', 2);
-            if (pair.Length == 0 || !string.Equals(pair[0], key, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            value = pair.Length == 2 ? pair[1] : string.Empty;
-            return true;
-        }
-
-        return false;
-    }
-
-    private static string? TryGetHostLabel(string absoluteUrl)
-    {
-        if (!Uri.TryCreate(absoluteUrl, UriKind.Absolute, out var uri))
-            return null;
-
-        var host = uri.Host;
-        return host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
-            ? host["www.".Length..]
-            : host;
-    }
 }

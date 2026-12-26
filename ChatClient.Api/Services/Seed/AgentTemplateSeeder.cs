@@ -329,67 +329,66 @@ public sealed class AgentTemplateSeeder(
             return;
         }
 
-        var profiles = (await _fileAccessProfileRepository.GetAllAsync()).ToList();
-        var hasChanges = false;
-
-        if (!profiles.Any(profile => profile.Id == CodeWorkspaceProfileId))
+        await _fileAccessProfileRepository.MutateAsync(profiles =>
         {
-            profiles.Add(new FileAccessProviderProfile
+            var hasChanges = false;
+
+            if (!profiles.Any(profile => profile.Id == CodeWorkspaceProfileId))
             {
-                Id = CodeWorkspaceProfileId,
-                Name = "C# Workspace",
-                Instructions = "Inspect and edit only the selected C# project workspace. Follow project instructions, keep changes focused, and verify with the actual solution and tests. Do not edit files outside the workspace.",
-                AccessMode = FileAccessMode.ReadWrite,
-                RequireReadApproval = false,
-                RequireWriteApproval = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            });
-            hasChanges = true;
-        }
+                profiles.Add(new FileAccessProviderProfile
+                {
+                    Id = CodeWorkspaceProfileId,
+                    Name = "C# Workspace",
+                    Instructions = "Inspect and edit only the selected C# project workspace. Follow project instructions, keep changes focused, and verify with the actual solution and tests. Do not edit files outside the workspace.",
+                    AccessMode = FileAccessMode.ReadWrite,
+                    RequireReadApproval = false,
+                    RequireWriteApproval = true,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                });
+                hasChanges = true;
+            }
 
-        if (!profiles.Any(profile => profile.Id == ReadmeWriterFileAccessProfileId))
-        {
-            profiles.Add(new FileAccessProviderProfile
+            if (!profiles.Any(profile => profile.Id == ReadmeWriterFileAccessProfileId))
             {
-                Id = ReadmeWriterFileAccessProfileId,
-                Name = ReadmeWriterFileAccessProfileName,
-                Instructions =
-                    "Inspect the workspace as needed. Modify only README.md and Markdown documentation files under docs/. " +
-                    "Never modify source code, project files, build scripts, or application configuration.",
-                AccessMode = FileAccessMode.ReadWrite,
-                RequireReadApproval = false,
-                RequireWriteApproval = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            });
-            hasChanges = true;
-        }
+                profiles.Add(new FileAccessProviderProfile
+                {
+                    Id = ReadmeWriterFileAccessProfileId,
+                    Name = ReadmeWriterFileAccessProfileName,
+                    Instructions =
+                        "Inspect the workspace as needed. Modify only README.md and Markdown documentation files under docs/. " +
+                        "Never modify source code, project files, build scripts, or application configuration.",
+                    AccessMode = FileAccessMode.ReadWrite,
+                    RequireReadApproval = false,
+                    RequireWriteApproval = false,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                });
+                hasChanges = true;
+            }
 
-        if (!profiles.Any(profile => profile.Id == FactoryDemoFileAccessProfileId))
-        {
-            profiles.Add(new FileAccessProviderProfile
+            if (!profiles.Any(profile => profile.Id == FactoryDemoFileAccessProfileId))
             {
-                Id = FactoryDemoFileAccessProfileId,
-                Name = FactoryDemoFileAccessProfileName,
-                Instructions =
-                    "This profile is reserved for the built-in Factory Demo agents. Work only inside the selected workspace. " +
-                    "Factory orchestration artifacts belong under .factory-demo/. Follow the active agent's role instructions exactly; " +
-                    "production source may be modified only by the Factory Worker role. File Access writes replace a file; when appending " +
-                    "to an existing log, first read it and rewrite the original content byte-for-byte followed by the new line.",
-                AccessMode = FileAccessMode.ReadWrite,
-                RequireReadApproval = false,
-                RequireWriteApproval = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            });
-            hasChanges = true;
-        }
+                profiles.Add(new FileAccessProviderProfile
+                {
+                    Id = FactoryDemoFileAccessProfileId,
+                    Name = FactoryDemoFileAccessProfileName,
+                    Instructions =
+                        "This profile is reserved for the built-in Factory Demo agents. Work only inside the selected workspace. " +
+                        "Factory orchestration artifacts belong under .factory-demo/. Follow the active agent's role instructions exactly; " +
+                        "production source may be modified only by the Factory Worker role. File Access writes replace a file; when appending " +
+                        "to an existing log, first read it and rewrite the original content byte-for-byte followed by the new line.",
+                    AccessMode = FileAccessMode.ReadWrite,
+                    RequireReadApproval = false,
+                    RequireWriteApproval = false,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                });
+                hasChanges = true;
+            }
 
-        if (hasChanges)
-        {
-            await _fileAccessProfileRepository.SaveAllAsync(profiles);
-        }
+            return Task.FromResult(hasChanges);
+        });
     }
 
     private static void EnsureBuiltInTemplates(List<AgentTemplateDefinition> templates)

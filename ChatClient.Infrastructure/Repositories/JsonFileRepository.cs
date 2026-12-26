@@ -58,12 +58,20 @@ public class JsonFileRepository<T>
             cancellationToken);
 
     public Task UpdateAsync(Func<T, Task> update, T defaultValue, CancellationToken cancellationToken = default) =>
+        MutateAsync(async data =>
+        {
+            await update(data);
+            return true;
+        }, defaultValue, cancellationToken);
+
+    public Task<T> MutateAsync(Func<T, Task<bool>> mutation, T defaultValue, CancellationToken cancellationToken = default) =>
         ExecuteWithFileLockAsync(
             async () =>
             {
                 var data = await ReadInternalAsync(cancellationToken) ?? defaultValue;
-                await update(data);
-                await WriteInternalAsync(data, cancellationToken);
+                if (await mutation(data))
+                    await WriteInternalAsync(data, cancellationToken);
+                return data;
             },
             $"Error updating {_filePath}",
             cancellationToken);

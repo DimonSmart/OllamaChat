@@ -24,6 +24,25 @@ public sealed class MemoryBrowserProjectionTests
     }
 
     [Fact]
+    public void MalformedCyclesAndSelfParentsAreAccessibleExactlyOnce()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var child = Guid.NewGuid();
+        var self = Guid.NewGuid();
+        SavedChatSummary Item(Guid id, string title, Guid? parent) =>
+            new(id, title, "Agent", DateTime.UtcNow, DateTime.UtcNow, null, parent);
+        var chats = new[] { Item(a, "A", b), Item(b, "B", a), Item(child, "Child", b), Item(self, "Self", self) };
+        var roots = MemoryBrowserProjection.Roots(chats);
+        Assert.Equal(2, roots.Count);
+        Assert.Contains(roots, item => item.Id == a);
+        Assert.Contains(roots, item => item.Id == self);
+        var family = roots.SelectMany(root => MemoryBrowserProjection.Family(chats, root.Id)).Select(item => item.Id).ToArray();
+        Assert.Equal(4, family.Length);
+        Assert.Equal(4, family.Distinct().Count());
+    }
+
+    [Fact]
     public void TimelineProjectsTwoNonconsecutiveFragmentsWithoutChangingOriginalChronology()
     {
         var chat = DreamingTests.Discussion();

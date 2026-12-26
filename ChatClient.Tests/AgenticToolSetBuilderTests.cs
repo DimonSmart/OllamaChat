@@ -90,7 +90,7 @@ public class AgenticToolSetBuilderTests
     [Fact]
     public void ResolveTemperature_OmitsConfiguredValueForGpt5Models()
     {
-        var temperature = AgenticRuntimeAgentFactory.ResolveTemperature(
+        var temperature = AgentChatOptions.ResolveTemperature(
             new ServerModel(Guid.NewGuid(), "gpt-5-mini"),
             0.8);
 
@@ -100,7 +100,7 @@ public class AgenticToolSetBuilderTests
     [Fact]
     public void ResolveTemperature_PreservesConfiguredValueForOtherModels()
     {
-        var temperature = AgenticRuntimeAgentFactory.ResolveTemperature(
+        var temperature = AgentChatOptions.ResolveTemperature(
             new ServerModel(Guid.NewGuid(), "qwen3:latest"),
             0.8);
 

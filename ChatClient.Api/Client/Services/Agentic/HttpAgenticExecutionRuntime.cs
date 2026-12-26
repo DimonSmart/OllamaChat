@@ -202,13 +202,7 @@ public sealed class HttpAgenticExecutionRuntime(
         LlmServerConfig server,
         AgenticToolSet toolSet)
     {
-        var chatOptions = new ChatOptions
-        {
-            ModelId = request.ResolvedModel.ModelName,
-            Temperature = AgenticRuntimeAgentFactory.ResolveTemperature(
-                request.ResolvedModel,
-                request.Agent.Temperature)
-        };
+        var chatOptions = AgentChatOptions.Create(request.ResolvedModel, request.Agent, server.ServerType);
 
         if (toolSet.HasTools)
         {
@@ -216,11 +210,6 @@ public sealed class HttpAgenticExecutionRuntime(
             chatOptions.ToolMode = ChatToolMode.Auto;
         }
 
-        if (server.ServerType == ServerType.Ollama && request.Agent.RepeatPenalty.HasValue)
-        {
-            chatOptions.AdditionalProperties ??= [];
-            chatOptions.AdditionalProperties["repeat_penalty"] = request.Agent.RepeatPenalty.Value;
-        }
 
         return new ChatClientAgentRunOptions(chatOptions);
     }

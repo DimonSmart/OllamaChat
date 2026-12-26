@@ -1,4 +1,5 @@
 using ChatClient.Api.Services.Dreaming;
+using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Domain.Models;
 
 namespace ChatClient.Api.Client.Services;
@@ -8,12 +9,12 @@ public sealed record MemoryTopic(SavedChatSummary Chat, IReadOnlyList<DreamingEp
 internal sealed record MemoryTimelineRow(Guid ChatId, string ChatTitle, IReadOnlyList<AppChatMessage> Messages,
     DreamingEpisode? Memory = null, DreamingFragment? Fragment = null)
 {
-    internal IEnumerable<string> RoutingDetails => Messages.Select(m => DotMessagePresentation.Parse(m.Role, m.AgentId, m.Content)?.RawText).OfType<string>();
+    internal IEnumerable<string> RoutingDetails => Messages.Select(m => DotMessagePresentation.Project(m)?.RawText).OfType<string>();
     internal Guid FirstMessageId => Messages[0].Id;
     internal DateTime Timestamp => Messages[0].MsgDateTime;
     internal string Excerpt => string.Join("\n", Messages.Take(2).Select(m =>
     {
-        var text = (DotMessagePresentation.Parse(m.Role, m.AgentId, m.Content)?.VisibleText ?? DreamingEpisodes.VisibleText(m)).Trim();
+        var text = (DotMessagePresentation.Project(m)?.VisibleText ?? DreamingEpisodes.VisibleText(m)).Trim();
         return $"{m.Role}: {text[..Math.Min(text.Length, 280)]}{(text.Length > 280 ? "…" : "")}";
     }));
 }
@@ -21,27 +22,27 @@ internal sealed record MemoryTimelineRow(Guid ChatId, string ChatTitle, IReadOnl
 /// <summary>Read-only projection of saved originals and validated published memories. No second history store.</summary>
 internal static class MemoryBrowserProjection
 {
-    internal static IReadOnlyList<SavedChatSummary> Roots(IReadOnlyList<SavedChatSummary> chats)
-    {
-        var ids = chats.Select(c => c.Id).ToHashSet();
-        var parents = chats.Where(c => c.ParentChatId.HasValue).Select(c => c.ParentChatId!.Value).ToHashSet();
-        return chats.Where(c => c.ParentChatId is not Guid parent || !ids.Contains(parent))
-            .OrderByDescending(c => parents.Contains(c.Id))
-            .ThenByDescending(c => c.UpdatedAtUtc).ToArray();
-    }
+    internal static IReadOnlyList<SavedChatSummary> Roots(IReadOnlyList<SavedChatSummary> chats) =>
+        BuildTree(chats).Where(row => row.Depth == 0)
+            .OrderByDescending(row => row.HasChildren)
+            .ThenByDescending(row => row.Item.UpdatedAtUtc)
+            .Select(row => row.Item).ToArray();
 
     internal static IReadOnlyList<SavedChatSummary> Family(IReadOnlyList<SavedChatSummary> chats, Guid rootId)
     {
-        var root = chats.FirstOrDefault(c => c.Id == rootId);
-        if (root is null) return [];
-        List<SavedChatSummary> family = [root];
-        var seen = new HashSet<Guid> { root.Id };
-        var children = chats.ToLookup(c => c.ParentChatId);
-        for (var i = 0; i < family.Count; i++)
-            foreach (var child in children[family[i].Id].OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase))
-                if (seen.Add(child.Id)) family.Add(child);
-        return family;
+        var tree = BuildTree(chats);
+        var start = tree.ToList().FindIndex(row => row.Item.Id == rootId);
+        if (start < 0) return [];
+        var root = tree[start];
+        // The shared tree keeps descendants contiguous. Order by depth for the map,
+        // preserving sibling title order within each level.
+        return tree.Skip(start + 1).TakeWhile(row => row.Depth > root.Depth)
+            .Prepend(root).OrderBy(row => row.Depth).Select(row => row.Item).ToArray();
     }
+
+    private static IReadOnlyList<OpenChatTree.Row<SavedChatSummary>> BuildTree(IReadOnlyList<SavedChatSummary> chats) =>
+        OpenChatTree.Build(chats.OrderBy(chat => chat.Title, StringComparer.OrdinalIgnoreCase).ThenBy(chat => chat.Id).ToArray(),
+            chat => chat.Id, chat => chat.ParentChatId, new HashSet<Guid>());
 
     internal static IReadOnlyList<MemoryTimelineRow> Timeline(SavedChatDocument chat, IReadOnlyList<DreamingEpisode> memories)
     {
