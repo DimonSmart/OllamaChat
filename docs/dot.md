@@ -26,3 +26,5 @@ dotnet ChatClient.Tests/bin/Debug/net10.0/ChatClient.Tests.dll -class "*DotLiveT
 ```
 
 The test creates isolated temporary application storage, delegates two distinct facts, closes/reopens a topic and the root, checks that the original topic is reused, and verifies a native memory file contains the remembered fact. It requires a local OpenAI-compatible endpoint and runs independently of the user's normal settings. Standard deterministic tests cover concurrent tasks and durable folder identity.
+
+For a worked request journey and the distinction between the original transcript, UI and model context, see [Dot and Dreaming: developer notes (Russian)](dot-and-dreaming-article.md).

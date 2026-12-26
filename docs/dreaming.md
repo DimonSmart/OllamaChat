@@ -17,3 +17,5 @@ dotnet ChatClient.Tests/bin/Debug/net10.0/ChatClient.Tests.dll -class "*Dreaming
 ```
 
 It creates a separate test application and thirty visible messages, runs consolidation, closes and restores the saved agent, and verifies that the first model request lacks the randomly generated answer. The model must call the actual search tool, receive the fact in a tool result, and return it. It also checks chat isolation, persisted index and deletion.
+
+For the detailed episode lifecycle, projection example, and proposed lazy transcript loading, see [Dot and Dreaming: developer notes (Russian)](dot-and-dreaming-article.md).
