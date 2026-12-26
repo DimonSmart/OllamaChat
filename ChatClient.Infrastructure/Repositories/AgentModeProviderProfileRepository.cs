@@ -17,7 +17,7 @@ public sealed class AgentModeProviderProfileRepository : IAgentModeProviderProfi
             configuration,
             configuration["AgentModeProviderProfiles:FilePath"],
             FilePathConstants.DefaultAgentModeProviderProfilesFile);
-        _repository = new JsonFileRepository<List<AgentModeProviderProfile>>(filePath, logger);
+        _repository = new JsonFileRepository<List<AgentModeProviderProfile>>(filePath, logger, atomicWrites: true);
     }
 
     public async Task<IReadOnlyCollection<AgentModeProviderProfile>> GetAllAsync(CancellationToken cancellationToken = default) =>
@@ -25,4 +25,7 @@ public sealed class AgentModeProviderProfileRepository : IAgentModeProviderProfi
 
     public Task SaveAllAsync(List<AgentModeProviderProfile> profiles, CancellationToken cancellationToken = default) =>
         _repository.WriteAsync(profiles, cancellationToken);
+
+    public Task MutateAsync(Func<List<AgentModeProviderProfile>, Task<bool>> mutation, CancellationToken cancellationToken = default) =>
+        _repository.MutateAsync(mutation, [], cancellationToken);
 }

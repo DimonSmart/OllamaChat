@@ -272,6 +272,13 @@ public sealed class DemoAgentCatalogTests
             fileRepo.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => Profiles.ToArray());
             fileRepo.Setup(x => x.SaveAllAsync(It.IsAny<List<FileAccessProviderProfile>>(), It.IsAny<CancellationToken>()))
                 .Callback<List<FileAccessProviderProfile>, CancellationToken>((values, _) => Profiles = values.ToList()).Returns(Task.CompletedTask);
+            fileRepo.Setup(x => x.MutateAsync(It.IsAny<Func<List<FileAccessProviderProfile>, Task<bool>>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Func<List<FileAccessProviderProfile>, Task<bool>> mutation, CancellationToken _) =>
+                {
+                    var profiles = Profiles.ToList();
+                    if (await mutation(profiles))
+                        Profiles = profiles;
+                });
             var workflowRepo = new Mock<IWorkflowDefinitionRepository>();
             workflowRepo.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => WorkflowReferences);
             Seeder = new AgentTemplateSeeder(agentRepo.Object, new ConfigurationBuilder().Build(), Environment,

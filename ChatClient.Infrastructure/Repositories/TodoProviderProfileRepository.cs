@@ -17,7 +17,7 @@ public sealed class TodoProviderProfileRepository : ITodoProviderProfileReposito
             configuration,
             configuration["TodoProviderProfiles:FilePath"],
             FilePathConstants.DefaultTodoProviderProfilesFile);
-        _repository = new JsonFileRepository<List<TodoProviderProfile>>(filePath, logger);
+        _repository = new JsonFileRepository<List<TodoProviderProfile>>(filePath, logger, atomicWrites: true);
     }
 
     public async Task<IReadOnlyCollection<TodoProviderProfile>> GetAllAsync(CancellationToken cancellationToken = default) =>
@@ -25,4 +25,7 @@ public sealed class TodoProviderProfileRepository : ITodoProviderProfileReposito
 
     public Task SaveAllAsync(List<TodoProviderProfile> profiles, CancellationToken cancellationToken = default) =>
         _repository.WriteAsync(profiles, cancellationToken);
+
+    public Task MutateAsync(Func<List<TodoProviderProfile>, Task<bool>> mutation, CancellationToken cancellationToken = default) =>
+        _repository.MutateAsync(mutation, [], cancellationToken);
 }

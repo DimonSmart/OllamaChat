@@ -15,7 +15,7 @@ public sealed class FileAccessProviderProfileRepository : IFileAccessProviderPro
     {
         var path = StoragePathResolver.ResolveUserPath(configuration,
             configuration["FileAccessProviderProfiles:FilePath"], FilePathConstants.DefaultFileAccessProviderProfilesFile);
-        _repository = new JsonFileRepository<List<FileAccessProviderProfile>>(path, logger);
+        _repository = new JsonFileRepository<List<FileAccessProviderProfile>>(path, logger, atomicWrites: true);
     }
 
     public async Task<IReadOnlyCollection<FileAccessProviderProfile>> GetAllAsync(CancellationToken cancellationToken = default) =>
@@ -23,4 +23,7 @@ public sealed class FileAccessProviderProfileRepository : IFileAccessProviderPro
 
     public Task SaveAllAsync(List<FileAccessProviderProfile> profiles, CancellationToken cancellationToken = default) =>
         _repository.WriteAsync(profiles, cancellationToken);
+
+    public Task MutateAsync(Func<List<FileAccessProviderProfile>, Task<bool>> mutation, CancellationToken cancellationToken = default) =>
+        _repository.MutateAsync(mutation, [], cancellationToken);
 }

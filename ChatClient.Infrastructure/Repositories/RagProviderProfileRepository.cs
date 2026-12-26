@@ -15,7 +15,7 @@ public sealed class RagProviderProfileRepository : IRagProviderProfileRepository
     {
         var path = StoragePathResolver.ResolveUserPath(configuration,
             configuration["RagProviderProfiles:FilePath"], FilePathConstants.DefaultRagProviderProfilesFile);
-        _repository = new JsonFileRepository<List<RagProviderProfile>>(path, logger);
+        _repository = new JsonFileRepository<List<RagProviderProfile>>(path, logger, atomicWrites: true);
     }
 
     public async Task<IReadOnlyCollection<RagProviderProfile>> GetAllAsync(CancellationToken cancellationToken = default) =>
@@ -23,4 +23,7 @@ public sealed class RagProviderProfileRepository : IRagProviderProfileRepository
 
     public Task SaveAllAsync(List<RagProviderProfile> profiles, CancellationToken cancellationToken = default) =>
         _repository.WriteAsync(profiles, cancellationToken);
+
+    public Task MutateAsync(Func<List<RagProviderProfile>, Task<bool>> mutation, CancellationToken cancellationToken = default) =>
+        _repository.MutateAsync(mutation, [], cancellationToken);
 }

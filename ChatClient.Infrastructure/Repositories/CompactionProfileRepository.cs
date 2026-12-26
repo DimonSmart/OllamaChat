@@ -24,22 +24,30 @@ public sealed class CompactionProfileRepository : ICompactionProfileRepository
         var options = new JsonSerializerOptions { WriteIndented = true };
         options.Converters.Add(_stageConverter);
         options.Converters.Add(_profileConverter);
-        _repository = new JsonFileRepository<List<CompactionProfile>>(path, logger, options);
+        _repository = new JsonFileRepository<List<CompactionProfile>>(path, logger, options, atomicWrites: true);
     }
 
-    public async Task<IReadOnlyCollection<CompactionProfile>> GetAllAsync(CancellationToken cancellationToken = default)
-    {
-        var profiles = await _repository.ReadAsync(cancellationToken) ?? [];
-        if (_stageConverter.ReadAndResetLegacyMigrationFlag() || _profileConverter.ReadAndResetLegacyMigrationFlag() || NormalizeStageIds(profiles))
-            await _repository.WriteAsync(profiles, cancellationToken);
-        return profiles;
-    }
+    public async Task<IReadOnlyCollection<CompactionProfile>> GetAllAsync(CancellationToken cancellationToken = default) =>
+        await _repository.MutateAsync(profiles => Task.FromResult(NormalizeMigratedProfiles(profiles)), [], cancellationToken);
 
     public Task SaveAllAsync(List<CompactionProfile> profiles, CancellationToken cancellationToken = default)
     {
         NormalizeStageIds(profiles);
         return _repository.WriteAsync(profiles, cancellationToken);
     }
+
+    public Task MutateAsync(Func<List<CompactionProfile>, Task<bool>> mutation, CancellationToken cancellationToken = default) =>
+        _repository.MutateAsync(async profiles =>
+        {
+            var migrated = NormalizeMigratedProfiles(profiles);
+            var changed = await mutation(profiles);
+            return NormalizeStageIds(profiles) | migrated | changed;
+        }, [], cancellationToken);
+
+    private bool NormalizeMigratedProfiles(List<CompactionProfile> profiles) =>
+        _stageConverter.ReadAndResetLegacyMigrationFlag() |
+        _profileConverter.ReadAndResetLegacyMigrationFlag() |
+        NormalizeStageIds(profiles);
 
     private static bool NormalizeStageIds(IEnumerable<CompactionProfile> profiles)
     {
