@@ -51,6 +51,7 @@ public sealed class BuiltInChatContextMcpServerTools
 
     private static CallToolResult Error(string message) => new()
     {
-        IsError = true, Content = [new TextContentBlock { Text = message }]
+        IsError = true,
+        Content = [new TextContentBlock { Text = message }]
     };
 }

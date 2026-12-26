@@ -45,7 +45,8 @@ public sealed class AgentRuntimeAIAgentAdapterTests
         var adapter = CreateAdapter(CreateParentContext(), invoker);
         var input = new ChatMessage(ChatRole.Assistant, "previous answer")
         {
-            AuthorName = "Reviewer", MessageId = "previous-message",
+            AuthorName = "Reviewer",
+            MessageId = "previous-message",
             AdditionalProperties = new() { ["executorId"] = "reviewer-executor" }
         };
         await CollectAsync(adapter.RunStreamingAsync([input], cancellationToken: TestContext.Current.CancellationToken));

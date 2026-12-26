@@ -35,8 +35,13 @@ public sealed class McpRegistryConnectionTests
     public void CredentialIsNotPersistedInPlainTextAndIsSpecificToEndpoint()
     {
         var factory = new McpRemoteTransportFactory(new EphemeralDataProtectionProvider());
-        var config = new McpServerConfig { Name = "GitHub", RegistryServerId = "io.github.github/github-mcp-server",
-            Sse = "https://api.githubcopilot.com/mcp/", UseStreamableHttp = true };
+        var config = new McpServerConfig
+        {
+            Name = "GitHub",
+            RegistryServerId = "io.github.github/github-mcp-server",
+            Sse = "https://api.githubcopilot.com/mcp/",
+            UseStreamableHttp = true
+        };
         factory.SetHeader(config, "Authorization", "Bearer test-secret");
         Assert.DoesNotContain("test-secret", JsonSerializer.Serialize(config));
         Assert.NotEmpty(config.ProtectedHttpHeaders);
@@ -50,8 +55,13 @@ public sealed class McpRegistryConnectionTests
     {
         var handler = new RemoteHandler();
         var factory = new McpRemoteTransportFactory(new EphemeralDataProtectionProvider(), () => new HttpClient(handler));
-        var config = new McpServerConfig { Name = "Example", RegistryServerId = "com.example/mcp",
-            Sse = "https://example.com/mcp", UseStreamableHttp = true };
+        var config = new McpServerConfig
+        {
+            Name = "Example",
+            RegistryServerId = "com.example/mcp",
+            Sse = "https://example.com/mcp",
+            UseStreamableHttp = true
+        };
         factory.SetHeader(config, "Authorization", "Bearer test-secret");
         var tools = await factory.ProbeAsync(config, TestContext.Current.CancellationToken);
         Assert.Equal(new[] { "lookup" }, tools);

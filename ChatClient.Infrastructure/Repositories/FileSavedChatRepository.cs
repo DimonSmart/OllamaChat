@@ -219,7 +219,8 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
         {
             try
             {
-                if (File.Exists(temporary)) File.Delete(temporary);
+                if (File.Exists(temporary))
+                    File.Delete(temporary);
             }
             catch { }
         }

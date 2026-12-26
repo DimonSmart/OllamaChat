@@ -35,12 +35,14 @@ internal static class DreamingEpisodes
         {
             if (m.Role == AppChatRole.User)
             {
-                if (current is not null) turns.Add(new(turns.Count + 1, current.ToArray()));
+                if (current is not null)
+                    turns.Add(new(turns.Count + 1, current.ToArray()));
                 current = [];
             }
             current?.Add(m);
         }
-        if (current is not null) turns.Add(new(turns.Count + 1, current.ToArray()));
+        if (current is not null)
+            turns.Add(new(turns.Count + 1, current.ToArray()));
         return turns;
     }
 
@@ -61,10 +63,12 @@ internal static class DreamingEpisodes
                     m.Steering is null && m.Files.Count == 0 && !archived.Contains(m.Id) &&
                     m.ToolInvocations.All(t => t.Status is not ToolInvocationStatus.Running)) &&
                 count <= MaximumCandidateCharacters;
-            if (!usable || chars + count > MaximumCandidateCharacters) continue;
+            if (!usable || chars + count > MaximumCandidateCharacters)
+                continue;
             candidate.Add(turn);
             chars += (int)count;
-            if (candidate.Count == 12) break;
+            if (candidate.Count == 12)
+                break;
         }
         return candidate.Count >= 2 ? candidate.ToArray() : [];
     }
@@ -84,7 +88,8 @@ internal static class DreamingEpisodes
     internal static AppChatMessage[]? Source(SavedChatDocument chat, DreamingEpisode episode,
         IReadOnlyDictionary<Guid, int>? positions = null)
     {
-        if (episode.MessageIds.Length == 0) return null;
+        if (episode.MessageIds.Length == 0)
+            return null;
         positions ??= SourcePositions(chat);
         var messages = new AppChatMessage[episode.MessageIds.Length];
         var previous = -1;
@@ -100,7 +105,8 @@ internal static class DreamingEpisodes
             {
                 if (message.Role != AppChatRole.User || i > 0 &&
                     (messages[i - 1].Role != AppChatRole.Assistant ||
-                     chat.Messages[previous + 1].Role != AppChatRole.User)) return null;
+                     chat.Messages[previous + 1].Role != AppChatRole.User))
+                    return null;
             }
             else if (message.Role == AppChatRole.User && messages[i - 1].Role != AppChatRole.Assistant)
                 return null;
@@ -113,7 +119,8 @@ internal static class DreamingEpisodes
         if (messages[^1].Role != AppChatRole.Assistant ||
             previous + 1 < chat.Messages.Count && chat.Messages[previous + 1].Role != AppChatRole.User ||
             !messages.Where(m => m.Role == AppChatRole.User).Select(m => m.Id).SequenceEqual(episode.UserMessageIds) ||
-            Hash(messages) != episode.SourceHash) return null;
+            Hash(messages) != episode.SourceHash)
+            return null;
         return messages;
     }
 
@@ -122,12 +129,14 @@ internal static class DreamingEpisodes
         // Accept a single JSON object (possibly fenced), never arbitrary tool commands.
         var start = response.IndexOf('{');
         var end = response.LastIndexOf('}');
-        if (start < 0 || end <= start) return [];
+        if (start < 0 || end <= start)
+            return [];
         try
         {
             using var document = JsonDocument.Parse(response[start..(end + 1)]);
             if (document.RootElement.ValueKind != JsonValueKind.Object ||
-                !document.RootElement.TryGetProperty("episodes", out var value)) return [];
+                !document.RootElement.TryGetProperty("episodes", out var value))
+                return [];
             var proposals = value.Deserialize<DreamingProposal[]>(Json) ?? [];
             var available = turns.ToDictionary(t => t.Ordinal);
             var assigned = new HashSet<int>();
@@ -178,7 +187,8 @@ internal static class DreamingEpisodes
             var current = owners.TryGetValue(id, out var episode) ? episode.Id : (Guid?)null;
             if (current is Guid owner)
             {
-                if (owner != previous) fragments.Add((id, owner, 1));
+                if (owner != previous)
+                    fragments.Add((id, owner, 1));
                 else
                 {
                     var last = fragments[^1];
@@ -208,7 +218,8 @@ internal static class DreamingEpisodes
     // No serialized Harness session, mark, or transcript is modified.
     internal static IReadOnlyList<ChatMessage> Project(IReadOnlyList<ChatMessage> input, IReadOnlyList<DreamingEpisode> episodes)
     {
-        if (episodes.Count == 0) return input;
+        if (episodes.Count == 0)
+            return input;
         var lookup = episodes.SelectMany(e => e.UserMessageIds).ToHashSet();
         List<ChatMessage> output = [];
         for (var i = 0; i < input.Count;)
@@ -221,7 +232,8 @@ internal static class DreamingEpisodes
                 continue;
             }
             var end = i + 1;
-            while (end < input.Count && input[end].Role != ChatRole.User && input[end].Role != ChatRole.System) end++;
+            while (end < input.Count && input[end].Role != ChatRole.User && input[end].Role != ChatRole.System)
+                end++;
             if (end == input.Count || input[end].Role != ChatRole.User ||
                 !input.Skip(i).Take(end - i).Any(x => x.Role == ChatRole.Assistant) ||
                 !CompleteCalls(input.Skip(i).Take(end - i)))
@@ -237,7 +249,8 @@ internal static class DreamingEpisodes
             JsonSerializer.Serialize(episodes.TakeLast(20).Select(e => new { episodeId = e.Id, title = e.Title }), Json) +
             ". If the user asks about an earlier decision or discussion and the answer is not present, call the search_memories function now, not a text promise to search. If necessary use read_memory with the returned episodeId. Answer only after you get evidence. Do not guess or claim you cannot remember before searching.";
         var system = output.FindIndex(m => m.Role == ChatRole.System);
-        if (system < 0) output.Insert(0, new ChatMessage(ChatRole.System, marker));
+        if (system < 0)
+            output.Insert(0, new ChatMessage(ChatRole.System, marker));
         else
         {
             var copy = output[system].Clone();

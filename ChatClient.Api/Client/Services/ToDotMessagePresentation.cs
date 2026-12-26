@@ -22,18 +22,22 @@ internal sealed record ToDotMessagePresentation(string VisibleText, string RawTe
         var normalized = text.ReplaceLineEndings("\n");
         var brand = normalized.StartsWith("[ToDot task ", StringComparison.Ordinal) ? "ToDot" :
             normalized.StartsWith("[Dot task ", StringComparison.Ordinal) ? "Dot" : null;
-        if (brand is null) return null;
+        if (brand is null)
+            return null;
         var requestPrefix = $"[{brand} task ";
         var resultPrefix = $"[{brand} task result ";
         const string topicSeparator = "] Topic: ";
         const string requestSeparator = "\nDelegated request: ";
         var result = normalized.StartsWith(resultPrefix, StringComparison.Ordinal);
         var prefix = result ? resultPrefix : requestPrefix;
-        if (!normalized.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        if (!normalized.StartsWith(prefix, StringComparison.Ordinal))
+            return null;
         var topic = normalized.IndexOf(topicSeparator, prefix.Length, StringComparison.Ordinal);
-        if (topic < 0 || !Guid.TryParseExact(normalized[prefix.Length..topic], "D", out _)) return null;
+        if (topic < 0 || !Guid.TryParseExact(normalized[prefix.Length..topic], "D", out _))
+            return null;
         var request = normalized.IndexOf(requestSeparator, topic + topicSeparator.Length, StringComparison.Ordinal);
-        if (request < 0) return null;
+        if (request < 0)
+            return null;
         var start = request + requestSeparator.Length;
         string visible;
         var kind = ToDotDeliveryKind.Request;
@@ -53,7 +57,8 @@ internal sealed record ToDotMessagePresentation(string VisibleText, string RawTe
                 visible = "Failed: " + normalized[(failureIndex + failed.Length)..];
                 kind = ToDotDeliveryKind.Failed;
             }
-            else return null;
+            else
+                return null;
         }
         else
         {

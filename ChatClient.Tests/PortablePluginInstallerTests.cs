@@ -176,8 +176,11 @@ public sealed class PortablePluginInstallerTests
     }
 
     private static IConfiguration Configuration(string root) => new ConfigurationBuilder().AddInMemoryCollection(
-        new Dictionary<string, string?> { ["LocalMarkdownPlugins:FilePath"] = Path.Combine(root, "registry.json"),
-            ["LocalMarkdownPlugins:PackagesDirectory"] = Path.Combine(root, "packages") }).Build();
+        new Dictionary<string, string?>
+        {
+            ["LocalMarkdownPlugins:FilePath"] = Path.Combine(root, "registry.json"),
+            ["LocalMarkdownPlugins:PackagesDirectory"] = Path.Combine(root, "packages")
+        }).Build();
 
     private static byte[] Archive(string version, string reference, string? extraPath = null, bool link = false,
         string schema = PortablePluginManifest.Schema)
@@ -188,14 +191,18 @@ public sealed class PortablePluginInstallerTests
             void Add(string path, string body, bool symbolicLink = false)
             {
                 var entry = zip.CreateEntry(path);
-                if (symbolicLink) entry.ExternalAttributes = 0xA000 << 16;
+                if (symbolicLink)
+                    entry.ExternalAttributes = 0xA000 << 16;
                 using var output = new StreamWriter(entry.Open(), new UTF8Encoding(false));
                 output.Write(body);
             }
             var json = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
             {
-                ["$schema"] = schema, ["name"] = "example", ["displayName"] = "Example Plugin",
-                ["version"] = version, ["future"] = true
+                ["$schema"] = schema,
+                ["name"] = "example",
+                ["displayName"] = "Example Plugin",
+                ["version"] = version,
+                ["future"] = true
             });
             const string prefix = "repo/portable/example/";
             Add(prefix + "plugin.json", json);
@@ -205,7 +212,8 @@ public sealed class PortablePluginInstallerTests
             Add(prefix + "skills/review/assets/template.txt", "template");
             Add(prefix + "skills/review/assets/bootstrap/.hidden/templates/deep.md", "nested template");
             Add(prefix + "skills/review/nested/deep/SKILL.md", "---\nname: deep\ndescription: Nested skill\n---\nIgnored.");
-            if (extraPath is not null) Add(extraPath, "data", link);
+            if (extraPath is not null)
+                Add(extraPath, "data", link);
         }
         return buffer.ToArray();
     }

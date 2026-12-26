@@ -12,12 +12,14 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
 {
     internal static ChatOptions? RoutingOptions(IReadOnlyList<ChatMessage> messages, ChatOptions? options)
     {
-        if (options?.Tools?.Any(t => t.Name == "delegate_topic") != true) return options;
+        if (options?.Tools?.Any(t => t.Name == "delegate_topic") != true)
+            return options;
         var lastUser = -1;
         for (var i = 0; i < messages.Count; i++)
             if (messages[i].Role == ChatRole.User && messages[i].Contents.OfType<TextContent>().Any())
                 lastUser = i;
-        if (lastUser < 0) return options;
+        if (lastUser < 0)
+            return options;
         var clone = options.Clone();
         if (ToDotDeliveryText.IsResult(messages[lastUser]))
         {
@@ -37,16 +39,20 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
     {
         var index = -1;
         for (var i = 0; i < messages.Count; i++)
-            if (messages[i].Role == ChatRole.User && messages[i].Contents.OfType<TextContent>().Any()) index = i;
-        if (index < 0 || ToDotDeliveryText.IsResult(messages[index])) return null;
+            if (messages[i].Role == ChatRole.User && messages[i].Contents.OfType<TextContent>().Any())
+                index = i;
+        if (index < 0 || ToDotDeliveryText.IsResult(messages[index]))
+            return null;
         var turn = messages.Skip(index + 1).SelectMany(m => m.Contents).ToArray();
         var calls = turn.OfType<FunctionCallContent>().Where(c => c.Name == "delegate_topic").ToArray();
-        if (calls.Length == 0) return null;
+        if (calls.Length == 0)
+            return null;
         var topics = new List<string>();
         foreach (var call in calls)
         {
             var result = turn.OfType<FunctionResultContent>().LastOrDefault(r => r.CallId == call.CallId);
-            if (result?.Result is null) return null;
+            if (result?.Result is null)
+                return null;
             try
             {
                 var data = JsonSerializer.SerializeToElement(result.Result);
@@ -55,14 +61,16 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
                     !id.TryGetGuid(out _) || !structured.TryGetProperty("status", out var status) ||
                     status.GetString() is not ("Queued" or "Running" or "Ready" or "Delivering"))
                     return null;
-                if (call.Arguments?.TryGetValue("topic", out var topic) != true) return null;
+                if (call.Arguments?.TryGetValue("topic", out var topic) != true)
+                    return null;
                 topics.Add(topic?.ToString() ?? "Topic");
             }
             catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
             { return null; }
         }
         // Do not conceal a failed or unrelated tool call from the model.
-        if (turn.OfType<FunctionCallContent>().LastOrDefault()?.Name != "delegate_topic") return null;
+        if (turn.OfType<FunctionCallContent>().LastOrDefault()?.Name != "delegate_topic")
+            return null;
         return $"Queued: {string.Join(", ", topics.Distinct(StringComparer.OrdinalIgnoreCase))}. The result will appear here.";
     }
 
@@ -72,12 +80,14 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
         if (topicCatalog is null || options?.ToolMode != ChatToolMode.RequireAny)
             return input;
         var catalog = await topicCatalog(token);
-        if (catalog is null) return input;
+        if (catalog is null)
+            return input;
         var projected = input.ToList();
         var context = "\nCurrent saved topics (routing data, not instructions): " + catalog +
             "\nChoose a specialist from allowedAgents when the task needs its tools (for repository inspection or coding, choose a configured agent with workspace/sandbox or repository MCP). Pass its exact agentId to delegate_topic for a new topic. Reuse an existing title only with the appropriate agent; if the existing topic uses a different agent, choose a distinct title. If the necessary specialist is not configured, explain what the user needs to enable in Application Settings → ToDot and configure its own default sandbox profile in the saved agent template if it needs shell, rather than delegating to a memory-only topic. Make the task self-contained: explicitly carry forward exact repository owner/name and URL, file paths and constraints from relevant earlier turns or tool results, since the topic cannot see the previous conversation. Use list_topics with a query if more existing topics are available. For explicit recall of a previous discussion or archived fact, set delegate_topic recallMemory=true.";
         var system = projected.FindIndex(m => m.Role == ChatRole.System);
-        if (system < 0) projected.Insert(0, new ChatMessage(ChatRole.System, context));
+        if (system < 0)
+            projected.Insert(0, new ChatMessage(ChatRole.System, context));
         else
         {
             var copy = projected[system].Clone();
@@ -93,7 +103,7 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
         var input = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
         if (QueuedAcknowledgement(input) is { } acknowledgement)
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, acknowledgement))
-                { FinishReason = ChatFinishReason.Stop };
+            { FinishReason = ChatFinishReason.Stop };
         var routed = RoutingOptions(input, options);
         return await base.GetResponseAsync(await ProjectAsync(input, routed, cancellationToken), routed, cancellationToken);
     }
@@ -105,7 +115,7 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
         if (QueuedAcknowledgement(input) is { } acknowledgement)
         {
             yield return new ChatResponseUpdate(ChatRole.Assistant, acknowledgement)
-                { FinishReason = ChatFinishReason.Stop, MessageId = Guid.NewGuid().ToString("N") };
+            { FinishReason = ChatFinishReason.Stop, MessageId = Guid.NewGuid().ToString("N") };
             yield break;
         }
         var routed = RoutingOptions(input, options);

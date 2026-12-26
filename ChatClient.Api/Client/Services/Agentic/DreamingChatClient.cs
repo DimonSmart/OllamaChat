@@ -28,12 +28,15 @@ internal sealed class DreamingChatContext(DreamingService dreaming, Guid chatId,
 
     internal ChatOptions? Options(ChatOptions? options, IReadOnlyList<ChatMessage>? input = null)
     {
-        if (Available) return RequireRecall(options, input, recallInputId);
+        if (Available)
+            return RequireRecall(options, input, recallInputId);
         if (options?.Tools is null ||
-            !options.Tools.Any(t => t.Name is "search_memories" or "read_memory")) return options;
+            !options.Tools.Any(t => t.Name is "search_memories" or "read_memory"))
+            return options;
         var copy = options.Clone();
         copy.Tools = options.Tools.Where(t => t.Name is not ("search_memories" or "read_memory")).ToList();
-        if (copy.Tools.Count == 0) copy.ToolMode = null;
+        if (copy.Tools.Count == 0)
+            copy.ToolMode = null;
         return copy;
     }
 
@@ -44,13 +47,16 @@ internal sealed class DreamingChatContext(DreamingService dreaming, Guid chatId,
     internal static ChatOptions? RequireRecall(ChatOptions? options, IReadOnlyList<ChatMessage>? input, string? requestedInputId)
     {
         if (requestedInputId is null || input is null || options?.Tools?.Any(t => t.Name == "search_memories") != true ||
-            options.ToolMode == ChatToolMode.None) return options;
+            options.ToolMode == ChatToolMode.None)
+            return options;
         var index = -1;
         for (var i = 0; i < input.Count; i++)
-            if (input[i].Role == ChatRole.User && input[i].MessageId == requestedInputId) index = i;
+            if (input[i].Role == ChatRole.User && input[i].MessageId == requestedInputId)
+                index = i;
         if (index < 0 || input.Skip(index + 1).Any(m => m.Role == ChatRole.User) ||
             input.Skip(index + 1).SelectMany(m => m.Contents).OfType<FunctionCallContent>()
-                .Any(c => c.Name == "search_memories")) return options;
+                .Any(c => c.Name == "search_memories"))
+            return options;
         var copy = options.Clone();
         copy.ToolMode = ChatToolMode.RequireSpecific("search_memories");
         return copy;

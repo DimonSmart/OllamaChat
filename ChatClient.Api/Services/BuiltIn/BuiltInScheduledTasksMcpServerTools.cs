@@ -67,12 +67,20 @@ public sealed class BuiltInScheduledTasksMcpServerTools
     {
         var chat = Caller(manager, identity);
         var tasks = await services.GetRequiredService<IScheduledTaskService>().GetAllAsync(cancellationToken);
-        return new { tasks = tasks.Where(t => t.Definition.ChatDelivery?.ChatId == chat.Id).Select(t => new
+        return new
         {
-            taskId = t.Definition.Id, t.Definition.Name, t.Definition.Enabled, status = t.Status.ToString(),
-            t.NextFireUtc, t.LastFiredUtc, prompt = t.Definition.ChatDelivery!.Prompt,
-            lastResult = t.Definition.ChatRunHistory?.LastOrDefault()
-        }).ToArray() };
+            tasks = tasks.Where(t => t.Definition.ChatDelivery?.ChatId == chat.Id).Select(t => new
+            {
+                taskId = t.Definition.Id,
+                t.Definition.Name,
+                t.Definition.Enabled,
+                status = t.Status.ToString(),
+                t.NextFireUtc,
+                t.LastFiredUtc,
+                prompt = t.Definition.ChatDelivery!.Prompt,
+                lastResult = t.Definition.ChatRunHistory?.LastOrDefault()
+            }).ToArray()
+        };
     });
 
     [McpServerTool(Name = "cancel_schedule", UseStructuredContent = true)]
@@ -81,7 +89,8 @@ public sealed class BuiltInScheduledTasksMcpServerTools
         IServiceProvider services, string taskId, CancellationToken cancellationToken = default) => SafeAsync(async () =>
     {
         var chat = Caller(manager, identity);
-        if (!Guid.TryParse(taskId, out var id)) throw new ArgumentException("Use a task ID from list_schedules.");
+        if (!Guid.TryParse(taskId, out var id))
+            throw new ArgumentException("Use a task ID from list_schedules.");
         var tasks = services.GetRequiredService<IScheduledTaskService>();
         await mutations.WaitAsync(cancellationToken);
         try
@@ -89,7 +98,8 @@ public sealed class BuiltInScheduledTasksMcpServerTools
             var current = (await tasks.GetAllAsync(cancellationToken)).Select(x => x.Definition)
                 .FirstOrDefault(d => d.Id == id && d.ChatDelivery?.ChatId == chat.Id)
                 ?? throw new InvalidOperationException("Schedule not found in this chat.");
-            if (current.Enabled) await tasks.SetEnabledAsync(id, current.Revision, false, cancellationToken);
+            if (current.Enabled)
+                await tasks.SetEnabledAsync(id, current.Revision, false, cancellationToken);
             return new { taskId = id, enabled = false };
         }
         finally { mutations.Release(); }
@@ -105,8 +115,11 @@ public sealed class BuiltInScheduledTasksMcpServerTools
         try
         {
             var result = await action();
-            return new() { Content = [new TextContentBlock { Text = JsonSerializer.Serialize(result) }],
-                StructuredContent = JsonSerializer.SerializeToElement(result) };
+            return new()
+            {
+                Content = [new TextContentBlock { Text = JsonSerializer.Serialize(result) }],
+                StructuredContent = JsonSerializer.SerializeToElement(result)
+            };
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)
         {

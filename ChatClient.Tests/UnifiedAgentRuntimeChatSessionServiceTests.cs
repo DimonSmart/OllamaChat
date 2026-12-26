@@ -159,7 +159,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var chatId = fixture.Service.Id;
         fixture.ChatClient.OnRequest = n =>
         {
-            if (n == 1) Assert.True(fixture.Service.QueueMcpConnection(external, ["lookup"]));
+            if (n == 1)
+                Assert.True(fixture.Service.QueueMcpConnection(external, ["lookup"]));
         };
         await fixture.Service.SendAsync("connect docs", cancellationToken: token);
         Assert.Equal(chatId, fixture.Service.Id);
@@ -222,7 +223,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await fixture.Service.SendAsync("monitor A", cancellationToken: token);
         fixture.ChatClient.OnRequest = count =>
         {
-            if (count == 2) fixture.Service.RequestContextOperation(ChatContextOperationKind.Rewind, "watch");
+            if (count == 2)
+                fixture.Service.RequestContextOperation(ChatContextOperationKind.Rewind, "watch");
         };
         fixture.ChatClient.BlockSecondCall = true;
         var turn = fixture.Service.SendFromTimerAsync(Guid.NewGuid(), "poll A", token);
@@ -1736,7 +1738,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.Equal(childB.Id, tasks[1].TopicChatId);
             Assert.All(tasks, task => Assert.Equal("first user request", task.OriginalUserMessage));
             Assert.All(tasks, task => Assert.NotNull(task.OriginalMessageId));
-            foreach (var task in tasks) await dispatcher.AdvanceAsync(root, task, saved, token);
+            foreach (var task in tasks)
+                await dispatcher.AdvanceAsync(root, task, saved, token);
             await Task.WhenAll(a.ChatClient.FirstCallStarted.Task, b.ChatClient.FirstCallStarted.Task).WaitAsync(token);
             Assert.True(childA.IsBusy);
             Assert.True(childB.IsBusy);
@@ -1774,7 +1777,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 while (true)
                 {
                     var current = (await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(root, timeout.Token)).Single(x => x.Id == id);
-                    if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered) return;
+                    if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered)
+                        return;
                     Assert.NotEqual(ChatClient.Api.Services.ToDot.ToDotTaskState.DeliveryFailed, current.State);
                     await dispatcher.AdvanceAsync(root, current, saved, timeout.Token);
                     await Task.Delay(20, timeout.Token);
@@ -1810,9 +1814,12 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.Equal(original, identity.SavedAddress!.StorageRoot);
             SavedChatDocument Topic(string title) => new()
             {
-                Id = Guid.NewGuid(), ParentChatId = chat.Id, Title = title,
+                Id = Guid.NewGuid(),
+                ParentChatId = chat.Id,
+                Title = title,
                 Launch = new SavedChatLaunchSnapshot { AgentName = "Topic" },
-                CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow
+                CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow
             };
             await repository.SaveAsync(original, Topic("Original topic"), token);
             await repository.SaveAsync(alternative, Topic("Wrong topic"), token);
@@ -1883,7 +1890,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var workspaceId = Guid.NewGuid();
             var serverId = Guid.NewGuid();
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-                { ["AgentFileMemory:RootPath"] = Path.Combine(root.FullName, "Memory") }).Build();
+            { ["AgentFileMemory:RootPath"] = Path.Combine(root.FullName, "Memory") }).Build();
             var userSettings = new UserSettings
             {
                 SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = chatRoot },
@@ -1911,7 +1918,9 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var parent = await manager.CreateAsync(parentFixture.Request, token);
             var descriptor = new AgentDefinitionDescriptor
             {
-                Reference = childFixture.Request.RuntimeReference!, Name = "Coding", RuntimeKind = AgentRuntimeKind.LlmAgent,
+                Reference = childFixture.Request.RuntimeReference!,
+                Name = "Coding",
+                RuntimeKind = AgentRuntimeKind.LlmAgent,
                 LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true },
                 ConfiguredModel = new ServerModelSelection(serverId, "test-model")
             };
@@ -1938,7 +1947,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             while (true)
             {
                 var current = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, timeout.Token));
-                if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered) break;
+                if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered)
+                    break;
                 Assert.NotEqual(ChatClient.Api.Services.ToDot.ToDotTaskState.DeliveryFailed, current.State);
                 await dispatcher.AdvanceAsync(chatRoot, current, saved, timeout.Token);
                 await Task.Delay(20, timeout.Token);
@@ -2477,7 +2487,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         worker.Elicitation.Changed += OnQuestion;
         var question = userInteraction.CallToolAsync("ask_user",
             new Dictionary<string, object?> { ["question"] = "Name?" }, cancellationToken: token).AsTask();
-        try { await pendingQuestion.Task.WaitAsync(TimeSpan.FromSeconds(5), token); }
+        try
+        { await pendingQuestion.Task.WaitAsync(TimeSpan.FromSeconds(5), token); }
         finally { worker.Elicitation.Changed -= OnQuestion; }
         var inner = manager.WaitForManagedRunAsync(middleId, workerRun.RunId!.Value, 1, token, waitForCompletion: true);
         var outer = client.CallToolAsync("wait_for_response", new Dictionary<string, object?>

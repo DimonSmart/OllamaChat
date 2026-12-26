@@ -27,13 +27,15 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
                     .Select(c => c.Runtime.SavedStorageRoot).OfType<string>().Append(root)
                     .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
                 foreach (var storage in roots)
-                foreach (var task in await ToDotTaskStore.ReadAsync(storage, stoppingToken, includeDelivered: false))
-                {
-                    if (task.State is ToDotTaskState.Delivered or ToDotTaskState.DeliveryFailed) continue;
-                    try { await AdvanceAsync(storage, task, saved, stoppingToken); }
-                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
-                    catch (Exception ex) { logger.LogWarning(ex, "ToDot task {TaskId} could not advance.", task.Id); }
-                }
+                    foreach (var task in await ToDotTaskStore.ReadAsync(storage, stoppingToken, includeDelivered: false))
+                    {
+                        if (task.State is ToDotTaskState.Delivered or ToDotTaskState.DeliveryFailed)
+                            continue;
+                        try
+                        { await AdvanceAsync(storage, task, saved, stoppingToken); }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
+                        catch (Exception ex) { logger.LogWarning(ex, "ToDot task {TaskId} could not advance.", task.Id); }
+                    }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { logger.LogWarning(ex, "Could not read ToDot tasks."); }
@@ -57,95 +59,105 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
         switch (task.State)
         {
             case ToDotTaskState.Queued:
-            {
-                var parent = await OpenAsync(root, task.ToDotChatId, saved, token);
-                var topic = await OpenAsync(root, task.TopicChatId, saved, token);
-                if (parent is null || !parent.Runtime.IsToDotRoot || topic is null || topic.ParentChatId != task.ToDotChatId || !topic.Runtime.IsToDotTopic)
                 {
-                    await Save(task with { State = ToDotTaskState.Ready, Error = "Topic or ToDot was removed." });
-                    return;
-                }
-                if (topic.IsBusy || topic.Elicitation.Pending.Count != 0) return;
-                // Write intent before starting side effects. An uncertain launch after a crash is not retried.
-                await Save(task with { State = ToDotTaskState.Running });
-                try
-                {
-                    var started = chats.StartToDotRequest(task.ToDotChatId, task.TopicChatId, RequestMessage(task), task.RecallMemory);
-                    if (started.Status == ChatRunStartStatus.Busy)
-                        await Save(task);
-                    else if (started.RunId is Guid id)
+                    var parent = await OpenAsync(root, task.ToDotChatId, saved, token);
+                    var topic = await OpenAsync(root, task.TopicChatId, saved, token);
+                    if (parent is null || !parent.Runtime.IsToDotRoot || topic is null || topic.ParentChatId != task.ToDotChatId || !topic.Runtime.IsToDotTopic)
                     {
-                        liveRuns.Add(task.Id);
-                        await Save(task with { State = ToDotTaskState.Running, RunId = id });
+                        await Save(task with { State = ToDotTaskState.Ready, Error = "Topic or ToDot was removed." });
+                        return;
                     }
-                    else await Save(task with { State = ToDotTaskState.Ready, Error = "Topic is unavailable." });
+                    if (topic.IsBusy || topic.Elicitation.Pending.Count != 0)
+                        return;
+                    // Write intent before starting side effects. An uncertain launch after a crash is not retried.
+                    await Save(task with { State = ToDotTaskState.Running });
+                    try
+                    {
+                        var started = chats.StartToDotRequest(task.ToDotChatId, task.TopicChatId, RequestMessage(task), task.RecallMemory);
+                        if (started.Status == ChatRunStartStatus.Busy)
+                            await Save(task);
+                        else if (started.RunId is Guid id)
+                        {
+                            liveRuns.Add(task.Id);
+                            await Save(task with { State = ToDotTaskState.Running, RunId = id });
+                        }
+                        else
+                            await Save(task with { State = ToDotTaskState.Ready, Error = "Topic is unavailable." });
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogWarning(ex, "ToDot task {TaskId} could not start.", task.Id);
+                        await Save(task with { State = ToDotTaskState.Ready, Error = "Task could not start; inspect its topic." });
+                    }
+                    break;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    logger.LogWarning(ex, "ToDot task {TaskId} could not start.", task.Id);
-                    await Save(task with { State = ToDotTaskState.Ready, Error = "Task could not start; inspect its topic." });
-                }
-                break;
-            }
             case ToDotTaskState.Running:
-            {
-                if (task.RunId is not Guid id || !liveRuns.Contains(task.Id) || chats.GetManagedRunSnapshot(id) is not { } run)
                 {
+                    if (task.RunId is not Guid id || !liveRuns.Contains(task.Id) || chats.GetManagedRunSnapshot(id) is not { } run)
+                    {
+                        liveRuns.Remove(task.Id);
+                        // A stable saved child turn can recover a completed result after a process restart.
+                        var doc = await saved.GetAsync(root, task.TopicChatId, token);
+                        var answer = FindRecordedAnswer(doc, RequestMessage(task));
+                        await Save(task with
+                        {
+                            State = ToDotTaskState.Ready,
+                            Result = answer,
+                            Error = answer is null ? "Task was interrupted; its external effects were not replayed. Inspect the topic." : null
+                        });
+                        return;
+                    }
+                    if (!ManagedChatRun.IsTerminal(run.Status))
+                        return;
+                    await Save(task with
+                    {
+                        State = ToDotTaskState.Ready,
+                        Result = run.Status == ManagedChatRunStatus.Completed ? run.Result : null,
+                        Error = run.Status == ManagedChatRunStatus.Completed && !string.IsNullOrWhiteSpace(run.Result)
+                            ? null : run.Error ?? $"Task ended with {run.Status} and no answer."
+                    });
                     liveRuns.Remove(task.Id);
-                    // A stable saved child turn can recover a completed result after a process restart.
-                    var doc = await saved.GetAsync(root, task.TopicChatId, token);
-                    var answer = FindRecordedAnswer(doc, RequestMessage(task));
-                    await Save(task with { State = ToDotTaskState.Ready, Result = answer,
-                        Error = answer is null ? "Task was interrupted; its external effects were not replayed. Inspect the topic." : null });
-                    return;
+                    break;
                 }
-                if (!ManagedChatRun.IsTerminal(run.Status)) return;
-                await Save(task with
-                {
-                    State = ToDotTaskState.Ready,
-                    Result = run.Status == ManagedChatRunStatus.Completed ? run.Result : null,
-                    Error = run.Status == ManagedChatRunStatus.Completed && !string.IsNullOrWhiteSpace(run.Result)
-                        ? null : run.Error ?? $"Task ended with {run.Status} and no answer."
-                });
-                liveRuns.Remove(task.Id);
-                break;
-            }
             case ToDotTaskState.Ready:
-            {
-                var parent = await OpenAsync(root, task.ToDotChatId, saved, token);
-                if (parent is null || !parent.Runtime.IsToDotRoot)
                 {
-                    await Save(task with { State = ToDotTaskState.DeliveryFailed });
-                    return;
+                    var parent = await OpenAsync(root, task.ToDotChatId, saved, token);
+                    if (parent is null || !parent.Runtime.IsToDotRoot)
+                    {
+                        await Save(task with { State = ToDotTaskState.DeliveryFailed });
+                        return;
+                    }
+                    if (parent.IsBusy || parent.Elicitation.Pending.Count != 0)
+                        return;
+                    // The result turn is admitted through the same gate as ordinary input.
+                    var message = ResultMessage(task);
+                    await Save(task with { State = ToDotTaskState.Delivering });
+                    var started = chats.TryStartToDotResult(task.ToDotChatId, task.TopicChatId, task.Topic, message);
+                    if (started is null)
+                    { await Save(task); return; }
+                    liveDeliveries.Add(task.Id);
+                    await Save(task with { State = ToDotTaskState.Delivering, DeliveryRunId = started.Value });
+                    break;
                 }
-                if (parent.IsBusy || parent.Elicitation.Pending.Count != 0) return;
-                // The result turn is admitted through the same gate as ordinary input.
-                var message = ResultMessage(task);
-                await Save(task with { State = ToDotTaskState.Delivering });
-                var started = chats.TryStartToDotResult(task.ToDotChatId, task.TopicChatId, task.Topic, message);
-                if (started is null) { await Save(task); return; }
-                liveDeliveries.Add(task.Id);
-                await Save(task with { State = ToDotTaskState.Delivering, DeliveryRunId = started.Value });
-                break;
-            }
             case ToDotTaskState.Delivering:
-            {
-                if (!liveDeliveries.Contains(task.Id) || task.DeliveryRunId is not Guid id || chats.GetManagedRunSnapshot(id) is not { } delivery)
                 {
+                    if (!liveDeliveries.Contains(task.Id) || task.DeliveryRunId is not Guid id || chats.GetManagedRunSnapshot(id) is not { } delivery)
+                    {
+                        liveDeliveries.Remove(task.Id);
+                        // A completed stable checkpoint proves the event was consumed. Otherwise retain the result for manual inspection.
+                        var doc = await saved.GetAsync(root, task.ToDotChatId, token);
+                        var consumed = FindRecordedAnswer(doc, ResultMessage(task)) is not null;
+                        await Save(task with { State = consumed ? ToDotTaskState.Delivered : ToDotTaskState.DeliveryFailed });
+                        return;
+                    }
+                    if (!ManagedChatRun.IsTerminal(delivery.Status))
+                        return;
+                    var completed = delivery.Status == ManagedChatRunStatus.Completed &&
+                        FindRecordedAnswer(await saved.GetAsync(root, task.ToDotChatId, token), ResultMessage(task)) is not null;
+                    await Save(task with { State = completed ? ToDotTaskState.Delivered : ToDotTaskState.DeliveryFailed });
                     liveDeliveries.Remove(task.Id);
-                    // A completed stable checkpoint proves the event was consumed. Otherwise retain the result for manual inspection.
-                    var doc = await saved.GetAsync(root, task.ToDotChatId, token);
-                    var consumed = FindRecordedAnswer(doc, ResultMessage(task)) is not null;
-                    await Save(task with { State = consumed ? ToDotTaskState.Delivered : ToDotTaskState.DeliveryFailed });
-                    return;
+                    break;
                 }
-                if (!ManagedChatRun.IsTerminal(delivery.Status)) return;
-                var completed = delivery.Status == ManagedChatRunStatus.Completed &&
-                    FindRecordedAnswer(await saved.GetAsync(root, task.ToDotChatId, token), ResultMessage(task)) is not null;
-                await Save(task with { State = completed ? ToDotTaskState.Delivered : ToDotTaskState.DeliveryFailed });
-                liveDeliveries.Remove(task.Id);
-                break;
-            }
         }
     }
 
@@ -155,13 +167,15 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
 
     internal static string? FindRecordedAnswer(SavedChatDocument? document, ToDotDeliveryMessage input)
     {
-        if (document is null) return null;
+        if (document is null)
+            return null;
         var start = document.Messages.FindIndex(m => m.Role == AppChatRole.User && !m.IsCanceled &&
             m.AgentId?.StartsWith("chat:", StringComparison.OrdinalIgnoreCase) == true &&
             (m.ToDotDelivery is { } delivery
                 ? delivery.TaskId == input.Metadata.TaskId && delivery.Kind == input.Metadata.Kind
                 : m.Content == input.ModelText || m.Content == input.LegacyModelText));
-        if (start < 0) return null;
+        if (start < 0)
+            return null;
         return document.Messages.Skip(start + 1).TakeWhile(m => m.Role != AppChatRole.User)
             .LastOrDefault(m => m.Role == AppChatRole.Assistant && !m.IsCanceled && !string.IsNullOrWhiteSpace(m.Content) && !m.Content.StartsWith("Agent runtime error:", StringComparison.Ordinal))?.Content;
     }

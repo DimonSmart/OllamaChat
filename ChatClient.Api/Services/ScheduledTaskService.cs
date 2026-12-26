@@ -80,7 +80,8 @@ public sealed class ScheduledTaskService(
                     }
                     var actual = await scheduler.GetTrigger(ScheduledTaskTriggerFactory.TriggerKey(task.Id), cancellationToken);
                     var next = actual?.NextFireTimeUtc;
-                    if (state is not null) state.NextFireUtc = next;
+                    if (state is not null)
+                        state.NextFireUtc = next;
                     if (actual is not null && next.HasValue)
                         result.Add(new(task, ScheduledTaskStatus.Active, state?.LastFiredUtc, next, null));
                     else if (nextPossible is null)

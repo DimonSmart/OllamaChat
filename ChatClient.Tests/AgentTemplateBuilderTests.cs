@@ -118,7 +118,8 @@ public class AgentTemplateBuilderTests
     {
         var original = new ChatMessage(ChatRole.Assistant, "  review  ")
         {
-            AuthorName = "Reviewer A", MessageId = "review-1",
+            AuthorName = "Reviewer A",
+            MessageId = "review-1",
             AdditionalProperties = new() { ["executorId"] = "reviewer-a" }
         };
         var request = AgentTemplateBuilder.New("Writer", "writer").Build().ForRun()

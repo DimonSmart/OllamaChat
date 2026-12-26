@@ -256,13 +256,15 @@ public sealed class AgentTemplateSeeder(
     {
         var changed = false;
         foreach (var template in templates)
-        foreach (var binding in template.McpServerBindings.Where(b => b.Matches(BuiltInChatContextMcpServerTools.Descriptor)))
-        {
-            if (!binding.SelectedTools.Any(t => string.Equals(t, "list_marks", StringComparison.Ordinal))) continue;
-            binding.SelectedTools = binding.SelectedTools.Where(t => t != "list_marks").ToList();
-            if (!binding.SelectAllTools && binding.SelectedTools.Count == 0) binding.Enabled = false;
-            changed = true;
-        }
+            foreach (var binding in template.McpServerBindings.Where(b => b.Matches(BuiltInChatContextMcpServerTools.Descriptor)))
+            {
+                if (!binding.SelectedTools.Any(t => string.Equals(t, "list_marks", StringComparison.Ordinal)))
+                    continue;
+                binding.SelectedTools = binding.SelectedTools.Where(t => t != "list_marks").ToList();
+                if (!binding.SelectAllTools && binding.SelectedTools.Count == 0)
+                    binding.Enabled = false;
+                changed = true;
+            }
         return changed;
     }
 
@@ -428,7 +430,8 @@ public sealed class AgentTemplateSeeder(
             for (var i = 0; i < template.McpServerBindings.Count; i++)
             {
                 var binding = template.McpServerBindings[i];
-                if (!binding.IsToDotServer) continue;
+                if (!binding.IsToDotServer)
+                    continue;
                 usesToDot = true;
                 var normalized = binding.Clone();
                 if (binding.ServerId != normalized.ServerId || binding.ServerName != normalized.ServerName ||
@@ -439,7 +442,8 @@ public sealed class AgentTemplateSeeder(
                     changed = true;
                 }
             }
-            if (!usesToDot || template.Content is null) continue;
+            if (!usesToDot || template.Content is null)
+                continue;
             var instructions = template.Content
                 .Replace("list_dot_tasks", ToDotAgentDefinitions.OutstandingTasksTool, StringComparison.Ordinal)
                 .Replace("report_to_dot", ToDotAgentDefinitions.ReportTool, StringComparison.Ordinal)

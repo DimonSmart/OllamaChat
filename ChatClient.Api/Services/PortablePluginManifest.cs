@@ -43,35 +43,36 @@ internal static partial class PortablePluginManifest
                 if (property.Value.ValueKind != JsonValueKind.String)
                     throw new InvalidDataException($"Manifest '{property.Name}' must be a string.");
             }
-            else switch (property.Name)
-            {
-                case "$schema":
-                case "name":
-                    break;
-                case "author":
-                    RequireObject(property.Value, "author");
-                    foreach (var field in property.Value.EnumerateObject())
-                        if (field.Name is not ("name" or "email" or "url") || field.Value.ValueKind != JsonValueKind.String)
-                            throw new InvalidDataException("Manifest author contains an invalid field.");
-                    break;
-                case "keywords":
-                    if (property.Value.ValueKind != JsonValueKind.Array ||
-                        property.Value.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String))
-                        throw new InvalidDataException("Manifest keywords must be an array of strings.");
-                    break;
-                case "extensions":
-                    RequireObject(property.Value, "extensions");
-                    foreach (var extension in property.Value.EnumerateObject())
-                    {
-                        if (!NamespacePattern().IsMatch(extension.Name) || extension.Value.ValueKind != JsonValueKind.Object)
-                            throw new InvalidDataException("Invalid Agent Plugins extension namespace or value.");
-                        warnings.Add($"Extension '{extension.Name}' is not interpreted.");
-                    }
-                    break;
-                default:
-                    warnings.Add($"Unknown manifest field '{property.Name}' ignored.");
-                    break;
-            }
+            else
+                switch (property.Name)
+                {
+                    case "$schema":
+                    case "name":
+                        break;
+                    case "author":
+                        RequireObject(property.Value, "author");
+                        foreach (var field in property.Value.EnumerateObject())
+                            if (field.Name is not ("name" or "email" or "url") || field.Value.ValueKind != JsonValueKind.String)
+                                throw new InvalidDataException("Manifest author contains an invalid field.");
+                        break;
+                    case "keywords":
+                        if (property.Value.ValueKind != JsonValueKind.Array ||
+                            property.Value.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String))
+                            throw new InvalidDataException("Manifest keywords must be an array of strings.");
+                        break;
+                    case "extensions":
+                        RequireObject(property.Value, "extensions");
+                        foreach (var extension in property.Value.EnumerateObject())
+                        {
+                            if (!NamespacePattern().IsMatch(extension.Name) || extension.Value.ValueKind != JsonValueKind.Object)
+                                throw new InvalidDataException("Invalid Agent Plugins extension namespace or value.");
+                            warnings.Add($"Extension '{extension.Name}' is not interpreted.");
+                        }
+                        break;
+                    default:
+                        warnings.Add($"Unknown manifest field '{property.Name}' ignored.");
+                        break;
+                }
         }
 
         string Optional(string field) => root.TryGetProperty(field, out var value) ? value.GetString()! : "";

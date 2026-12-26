@@ -63,16 +63,16 @@ public sealed class DreamingTests
         Assert.Equal(oauth.MessageIds, DreamingEpisodes.Source(chat, oauth)!.Select(m => m.Id));
         Assert.DoesNotContain(DreamingEpisodes.Candidate(chat, episodes).SelectMany(t => t.Messages), m =>
             episodes.Any(e => e.MessageIds.Contains(m.Id)));
-        var owners = episodes.SelectMany(e => e.MessageIds.Select(id => (id,e))).ToDictionary(x => x.id,x => x.e);
+        var owners = episodes.SelectMany(e => e.MessageIds.Select(id => (id, e))).ToDictionary(x => x.id, x => x.e);
         var fragments = DreamingEpisodes.Fragments(chat.Messages.Select(m => m.Id), owners);
-        Assert.Equal(new DreamingFragment(1,3,2), fragments[chat.Messages[0].Id]);
-        Assert.Equal(new DreamingFragment(2,3,2), fragments[chat.Messages[4].Id]);
-        Assert.Equal(new DreamingFragment(3,3,2), fragments[chat.Messages[8].Id]);
-        Assert.Equal(new DreamingFragment(2,2,2), fragments[chat.Messages[10].Id]);
+        Assert.Equal(new DreamingFragment(1, 3, 2), fragments[chat.Messages[0].Id]);
+        Assert.Equal(new DreamingFragment(2, 3, 2), fragments[chat.Messages[4].Id]);
+        Assert.Equal(new DreamingFragment(3, 3, 2), fragments[chat.Messages[8].Id]);
+        Assert.Equal(new DreamingFragment(2, 2, 2), fragments[chat.Messages[10].Id]);
         Assert.Equal(5, fragments.Count);
 
         var input = chat.Messages.Select(m => new ChatMessage(m.Role == AppChatRole.User ? ChatRole.User : ChatRole.Assistant, m.Content)
-            { MessageId = m.Id.ToString("N") }).ToArray();
+        { MessageId = m.Id.ToString("N") }).ToArray();
         var projected = DreamingEpisodes.Project(input, episodes);
         Assert.Equal(21, projected.Count);
         Assert.DoesNotContain(projected, m => m.Text is "Decision 0" or "Decision 1" or "Decision 2" or "Decision 4" or "Decision 5");
@@ -96,7 +96,7 @@ public sealed class DreamingTests
         var chat = Discussion();
         chat.Messages[2].IsCanceled = true;
         var candidate = DreamingEpisodes.Candidate(chat, []);
-        Assert.Equal(new[] { 1,3,4,5,6,7,8,9,10,11,12 }, candidate.Select(t => t.Ordinal));
+        Assert.Equal(new[] { 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, candidate.Select(t => t.Ordinal));
         Assert.Empty(DreamingEpisodes.Validate(candidate, """
             {"episodes":[{"turns":[1,2],"title":"Invalid","summary":"Skipped turn"}]}
             """));
@@ -110,8 +110,8 @@ public sealed class DreamingTests
             {"episodes":[{"turns":[1,3],"title":"A","summary":"A"}]}
             """));
         var conflicting = memory with { Id = Guid.NewGuid() };
-        Assert.Empty(DreamingEpisodes.Unambiguous([memory,conflicting]));
-        Assert.Empty(DreamingEpisodes.Unambiguous([memory,memory]));
+        Assert.Empty(DreamingEpisodes.Unambiguous([memory, conflicting]));
+        Assert.Empty(DreamingEpisodes.Unambiguous([memory, memory]));
         Assert.Same(memory, Assert.Single(DreamingEpisodes.Unambiguous([memory])));
         // The same first source ID gives the same memory ID on a retry.
         var retried = Assert.Single(DreamingEpisodes.Validate(candidate, """
@@ -128,7 +128,7 @@ public sealed class DreamingTests
         var episode = Assert.Single(DreamingEpisodes.Validate(DreamingEpisodes.Candidate(chat, []),
             """{"episodes":[{"turns":[1,2,3,4,5],"title":"OAuth","summary":"Decision 0"}]}"""));
         var input = chat.Messages.Select(m => new ChatMessage(m.Role == AppChatRole.User ? ChatRole.User : ChatRole.Assistant, m.Content)
-            { MessageId = m.Id.ToString("N") }).ToArray();
+        { MessageId = m.Id.ToString("N") }).ToArray();
         var result = DreamingEpisodes.Project(input, [episode]);
         Assert.Equal(21, result.Count);
         Assert.Equal(ChatRole.System, result[0].Role);
@@ -195,10 +195,10 @@ public sealed class DreamingTests
         var forced = DreamingChatContext.RequireRecall(options, [user], "current");
         Assert.Equal("search_memories", Assert.IsType<RequiredChatToolMode>(forced!.ToolMode).RequiredFunctionName);
         Assert.Same(ChatToolMode.Auto, options.ToolMode);
-        var call = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call","search_memories")]);
-        var result = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call","fact")]);
-        Assert.Same(options, DreamingChatContext.RequireRecall(options, [user,call,result], "current"));
-        Assert.Same(options, DreamingChatContext.RequireRecall(options, [user,new ChatMessage(ChatRole.User,"new")], "current"));
+        var call = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call", "search_memories")]);
+        var result = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call", "fact")]);
+        Assert.Same(options, DreamingChatContext.RequireRecall(options, [user, call, result], "current"));
+        Assert.Same(options, DreamingChatContext.RequireRecall(options, [user, new ChatMessage(ChatRole.User, "new")], "current"));
         var disabled = options.Clone();
         disabled.ToolMode = ChatToolMode.None;
         Assert.Same(disabled, DreamingChatContext.RequireRecall(disabled, [user], "current"));
@@ -271,7 +271,7 @@ public sealed class DreamingTests
             var indexPath = Path.Combine(archive, "index.sqlite");
             // Minimal published-index fixture: this test exercises file ownership, not embedding quality.
             using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-                   { DataSource = indexPath, Pooling = false }.ToString()))
+            { DataSource = indexPath, Pooling = false }.ToString()))
             {
                 await connection.OpenAsync(token);
                 using var command = connection.CreateCommand();
@@ -301,7 +301,8 @@ public sealed class DreamingTests
             Assert.Equal(episode.MessageIds, page.Messages.Concat(rest.Messages).Select(m => m.MessageId));
             Assert.Null(rest.NextOffset);
             // Windows refuses exclusive access if SQLite has retained a pooled file handle.
-            using (File.Open(indexPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            using (File.Open(indexPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            { }
             await dreaming.DeleteChatAsync(root, chat.Id, token);
             Assert.False(Directory.Exists(archive));
             Assert.Null(await repository.GetAsync(root, chat.Id, token));

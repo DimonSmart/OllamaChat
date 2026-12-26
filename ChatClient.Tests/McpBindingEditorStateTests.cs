@@ -30,7 +30,8 @@ public sealed class McpBindingEditorStateTests
 
     private static McpServerConfig Server(string name = "Test server") => new()
     {
-        Id = Guid.NewGuid(), Name = name
+        Id = Guid.NewGuid(),
+        Name = name
     };
 
     private static (McpBindingEditorState State, Catalog Catalog, List<McpServerSessionBinding> Bindings,
@@ -220,7 +221,10 @@ public sealed class McpBindingEditorStateTests
         var server = Server();
         var binding = new McpServerSessionBinding
         {
-            ServerName = server.Name, Enabled = false, SelectAllTools = false, SelectedTools = ["old"]
+            ServerName = server.Name,
+            Enabled = false,
+            SelectAllTools = false,
+            SelectedTools = ["old"]
         };
         var original = JsonSerializer.Serialize(binding);
         var catalog = new Catalog();

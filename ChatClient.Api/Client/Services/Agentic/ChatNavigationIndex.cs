@@ -15,8 +15,12 @@ public static class ChatNavigationIndex
         foreach (var item in live)
         {
             if (entries.TryGetValue(item.Id, out var previous))
-                entries[item.Id] = item with { Saved = true, UpdatedAtUtc = item.UpdatedAtUtc > previous.UpdatedAtUtc
-                    ? item.UpdatedAtUtc : previous.UpdatedAtUtc };
+                entries[item.Id] = item with
+                {
+                    Saved = true,
+                    UpdatedAtUtc = item.UpdatedAtUtc > previous.UpdatedAtUtc
+                    ? item.UpdatedAtUtc : previous.UpdatedAtUtc
+                };
             else
                 entries[item.Id] = item;
         }
@@ -63,7 +67,8 @@ public static class ChatNavigationIndex
             if (row.Depth == 0)
             {
                 var next = DateGroup(branchDates[row.Item.Id].ToLocalTime().Date, todayLocal.Date);
-                if (next != previousGroup) group = next;
+                if (next != previousGroup)
+                    group = next;
                 previousGroup = next;
             }
             result.Add(new Row(row.Item, row.Depth, row.HasChildren, group,

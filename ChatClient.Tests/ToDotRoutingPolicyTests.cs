@@ -54,7 +54,9 @@ public sealed class ToDotRoutingPolicyTests
                 .ReturnsAsync(new ResolvedWorkspace(workspace, root.FullName));
             var descriptor = new AgentDefinitionDescriptor
             {
-                Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()), Name = "Coding", RuntimeKind = AgentRuntimeKind.LlmAgent,
+                Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()),
+                Name = "Coding",
+                RuntimeKind = AgentRuntimeKind.LlmAgent,
                 LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true }
             };
             var token = TestContext.Current.CancellationToken;
@@ -97,7 +99,8 @@ public sealed class ToDotRoutingPolicyTests
         {
             var link = Path.Combine(root.FullName, "todot-" + Guid.NewGuid().ToString("N"));
             Assert.Throws<ChatManagementException>(() => ToDotRoutingPolicy.ValidateExistingWorkspace(root.FullName, outside.FullName));
-            try { Directory.CreateSymbolicLink(link, outside.FullName); }
+            try
+            { Directory.CreateSymbolicLink(link, outside.FullName); }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return; }
             Assert.Equal("TopicWorkspaceUnavailable", Assert.Throws<ChatManagementException>(() =>
                 ToDotRoutingPolicy.ValidateExistingWorkspace(root.FullName, link)).Code);
@@ -109,8 +112,15 @@ public sealed class ToDotRoutingPolicyTests
     [Fact]
     public void TopicOverlayPreservesConfiguredAgentAndEnablesOnlyTopicTools()
     {
-        var source = new AgentTemplateDefinition { AgentName = "Coding", Content = "Inspect files.", EnableShell = true, DefaultSandboxProfileId = Guid.NewGuid(),
-            McpServerBindings = [new McpServerSessionBinding { ServerName = "GitHub" }], KnowledgeStoreIds = [Guid.NewGuid()] };
+        var source = new AgentTemplateDefinition
+        {
+            AgentName = "Coding",
+            Content = "Inspect files.",
+            EnableShell = true,
+            DefaultSandboxProfileId = Guid.NewGuid(),
+            McpServerBindings = [new McpServerSessionBinding { ServerName = "GitHub" }],
+            KnowledgeStoreIds = [Guid.NewGuid()]
+        };
         var topic = ToDotRoutingPolicy.WithTopicTools(source);
         Assert.Equal(source.Id, topic.Id);
         Assert.True(topic.EnableShell);

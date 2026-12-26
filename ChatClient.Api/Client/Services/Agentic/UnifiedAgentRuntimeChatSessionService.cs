@@ -756,7 +756,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             if (includeUserMessage)
             {
                 if (timerId is null)
-                    lock (_lifecycleLock) _contextMarks.ProtectInput();
+                    lock (_lifecycleLock)
+                        _contextMarks.ProtectInput();
                 var userMessage = new AppChatMessage(
                     text!,
                     DateTime.Now,
@@ -1278,7 +1279,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 UpdateAnsweringState(false);
             }
 
-            if (markProjection is not null) markProjection.GetMarks = null;
+            if (markProjection is not null)
+                markProjection.GetMarks = null;
             _activeRunCompletion?.TrySetResult();
         }
     }

@@ -47,7 +47,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
             pending = _pendingMcpConnections.ToArray();
             _pendingMcpConnections.Clear();
         }
-        if (pending.Length == 0) return;
+        if (pending.Length == 0)
+            return;
         HarnessAgentRuntimeDefinition? next = null;
         string message;
         try
@@ -96,7 +97,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
             lock (_lifecycleLock)
             {
                 token.ThrowIfCancellationRequested();
-                if (_resetting || generation != _generation || !ReferenceEquals(_directConversation, conversation)) throw new InvalidOperationException();
+                if (_resetting || generation != _generation || !ReferenceEquals(_directConversation, conversation))
+                    throw new InvalidOperationException();
                 _parameters = new ChatEngineSessionStartRequest
                 {
                     Configuration = configuration,

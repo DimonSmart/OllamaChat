@@ -1,5 +1,6 @@
 using ChatClient.Api.Services;
 namespace ChatClient.Tests;
+
 public sealed class ChatTitleUxTests
 {
     [Fact]
