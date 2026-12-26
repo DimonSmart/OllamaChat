@@ -64,6 +64,47 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Equal(expected, UnifiedAgentRuntimeChatSessionService.HaveSameWorkspace(fileAccessWorkspace, sandboxWorkspace));
     }
 
+    [Theory]
+    [InlineData(ServerType.Ollama, "qwen3:latest", true, true)]
+    [InlineData(ServerType.ChatGpt, "gpt-4.1-mini", true, false)]
+    [InlineData(ServerType.ChatGpt, "gpt-5-mini", false, false)]
+    [InlineData(ServerType.Azure, "gpt-5", false, false)]
+    public async Task DirectAndStatelessHarness_SamplingUsesProviderRules(
+        ServerType provider, string model, bool hasTemperature, bool hasRepeatPenalty)
+    {
+        var fixture = CreateDirectFixture(serverType: provider, modelName: model);
+        await fixture.Service.StartAsync(fixture.Request, cancellationToken: TestContext.Current.CancellationToken);
+        await fixture.Service.SendAsync("hello", cancellationToken: TestContext.Current.CancellationToken);
+
+        var agent = Assert.Single(fixture.Request.Agents);
+        var stateless = new HttpAgenticExecutionRuntime(
+            fixture.RuntimeFactory,
+            new HarnessResponseEventProjector(NullLogger<HarnessResponseEventProjector>.Instance),
+            NullLogger<HttpAgenticExecutionRuntime>.Instance);
+        var request = new AgentRunRequest
+        {
+            Agent = agent.Agent,
+            ResolvedModel = agent.Model,
+            Configuration = fixture.Request.Configuration,
+            Conversation = [],
+            UserMessage = "hello"
+        };
+        await foreach (var _ in stateless.StreamAsync(request, TestContext.Current.CancellationToken))
+        {
+        }
+
+        Assert.Equal(2, fixture.ChatClient.Requests.Count);
+        foreach (var invocation in fixture.ChatClient.Requests)
+        {
+            var options = invocation.Options!;
+            Assert.Equal(model, options.ModelId);
+            Assert.Equal<float?>(hasTemperature ? 0.35f : null, options.Temperature);
+            Assert.Equal(hasRepeatPenalty, options.AdditionalProperties?.ContainsKey("repeat_penalty") == true);
+            if (hasRepeatPenalty)
+                Assert.Equal(1.15, options.AdditionalProperties!["repeat_penalty"]);
+        }
+    }
+
     [Fact]
     public async Task DirectHarness_ReusesSessionForTwoTurnsAndResetStartsFreshConversation()
     {
@@ -2415,7 +2456,9 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         HarnessTraceSession? harnessTraceSession = null,
         ChatSessionIdentity? sessionIdentity = null,
         Guid? fixedTemplateId = null,
-        Guid? fixedServerId = null)
+        Guid? fixedServerId = null,
+        ServerType serverType = ServerType.Ollama,
+        string modelName = "test-model")
     {
         var templateId = fixedTemplateId ?? Guid.NewGuid();
         var serverId = fixedServerId ?? Guid.NewGuid();
@@ -2434,7 +2477,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             template.TodoProviderProfileId = Guid.NewGuid();
             template.AgentModeProviderProfileId = Guid.NewGuid();
         }
-        var model = new ServerModel(serverId, "test-model");
+        var model = new ServerModel(serverId, modelName);
         var chatClient = new RecordingChatClient();
 
         var templateService = new Mock<IAgentTemplateService>(MockBehavior.Strict);
@@ -2443,7 +2486,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         serverService.Setup(service => service.GetByIdAsync(serverId)).ReturnsAsync(new LlmServerConfig
         {
             Id = serverId,
-            Name = "Test server"
+            Name = "Test server",
+            ServerType = serverType
         });
         var clientFactory = new Mock<ILlmChatClientFactory>(MockBehavior.Strict);
         clientFactory.Setup(factory => factory.CreateAsync(model, It.IsAny<CancellationToken>()))
@@ -2530,7 +2574,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             sessionIdentity: sessionIdentity);
         var request = new ChatEngineSessionStartRequest
         {
-            Configuration = new AppChatConfiguration("test-model", []),
+            Configuration = new AppChatConfiguration(modelName, []),
             Agents = [new ResolvedChatAgent(AgentExecutionSpecFactory.FromTemplate(template, model), model)],
             RuntimeReference = new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, templateId.ToString()),
             RuntimeDefaultModel = model,
@@ -2542,7 +2586,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             }
         };
 
-        return new DirectFixture(service, request, chatClient, resolver, tools);
+        return new DirectFixture(service, request, chatClient, resolver, tools, runtimeFactory);
     }
 
     private static string CurrentUserText(IReadOnlyList<ChatMessage> messages) =>
@@ -2608,7 +2652,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         ChatEngineSessionStartRequest Request,
         RecordingChatClient ChatClient,
         Mock<IAgentSessionDefinitionResolver> Resolver,
-        Mock<IAppToolCatalog> ToolCatalog);
+        Mock<IAppToolCatalog> ToolCatalog,
+        AgenticRuntimeAgentFactory RuntimeFactory);
 
 #pragma warning disable MAAI001
     private sealed class FileMemoryHarnessFixture : IAsyncDisposable

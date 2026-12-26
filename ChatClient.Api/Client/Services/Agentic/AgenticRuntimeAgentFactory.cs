@@ -624,7 +624,8 @@ public sealed class AgenticRuntimeAgentFactory(
             compaction,
             ragTraceSink,
             skillsSource,
-            backgroundAgents);
+            backgroundAgents,
+            server.ServerType);
         var chatOptions = agentOptions.ChatOptions
             ?? throw new InvalidOperationException("Harness chat options were not initialized.");
         var registeredTools = chatOptions.Tools
@@ -682,13 +683,6 @@ public sealed class AgenticRuntimeAgentFactory(
 
         ConfigureTodoCompletionLoop(agentOptions, request.Agent);
 
-        if (server.ServerType == ServerType.Ollama &&
-            request.Agent.RepeatPenalty is double repeatPenalty)
-        {
-            chatOptions.AdditionalProperties ??= [];
-            chatOptions.AdditionalProperties["repeat_penalty"] = repeatPenalty;
-        }
-
         ConfigureToolMode(chatOptions, toolSet, hasConfiguredKnowledge, ragConfiguration.SearchBehavior, shellExecutor);
         if (dreaming is not null) chatOptions.ToolMode = ChatToolMode.Auto;
 
@@ -729,7 +723,8 @@ public sealed class AgenticRuntimeAgentFactory(
         ResolvedCompactionStrategy? compaction,
         IRagRetrievalTraceSink? ragTraceSink = null,
         AgentSkillsSource? skillsSource = null,
-        IReadOnlyList<AIAgent>? backgroundAgents = null)
+        IReadOnlyList<AIAgent>? backgroundAgents = null,
+        ServerType? serverType = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(toolSet);
@@ -745,6 +740,10 @@ public sealed class AgenticRuntimeAgentFactory(
         if (persistentMemory is not null)
             providers.Add(persistentMemory);
 
+        var chatOptions = AgentChatOptions.Create(request.ResolvedModel, request.Agent, serverType);
+        chatOptions.Instructions = BuildInstructions(request.Agent);
+        chatOptions.Tools = toolSet.Tools.ToList();
+
         return new HarnessAgentOptions
         {
             DisableOpenTelemetry = false,
@@ -753,13 +752,7 @@ public sealed class AgenticRuntimeAgentFactory(
             Name = string.IsNullOrWhiteSpace(request.Agent.AgentName) ? null : request.Agent.AgentName.Trim(),
             Description = string.IsNullOrWhiteSpace(request.Agent.Summary) ? null : request.Agent.Summary.Trim(),
             BackgroundAgents = backgroundAgents is { Count: > 0 } ? backgroundAgents.ToList() : null,
-            ChatOptions = new ChatOptions
-            {
-                Instructions = BuildInstructions(request.Agent),
-                Tools = toolSet.Tools.ToList(),
-                ModelId = request.ResolvedModel.ModelName,
-                Temperature = ResolveTemperature(request.ResolvedModel, request.Agent.Temperature)
-            },
+            ChatOptions = chatOptions,
             DisableTodoProvider = true,
             DisableAgentModeProvider = agentModeProfile is null,
             AgentModeProviderOptions = agentModeProfile is null
@@ -1259,16 +1252,6 @@ public sealed class AgenticRuntimeAgentFactory(
             MaxRetries = Math.Max(0, policy.MaxRetries),
             RetryDelayMs = Math.Max(0, policy.RetryDelayMs)
         };
-    }
-
-    internal static float? ResolveTemperature(ServerModel model, double? configuredTemperature)
-    {
-        ArgumentNullException.ThrowIfNull(model);
-
-        return configuredTemperature is double temperature &&
-               !model.ModelName.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase)
-            ? (float)temperature
-            : null;
     }
 }
 

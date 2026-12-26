@@ -203,4 +203,43 @@ public class AgentTemplateBuilderTests
         Assert.Equal([first, second], execution.BackgroundAgentIds);
         Assert.NotSame(template.BackgroundAgentIds, clone.BackgroundAgentIds);
     }
+    [Fact]
+    public void CloneAndExecutionMapping_PreserveAvatarAndDeepCopyMutableCollections()
+    {
+        var template = new AgentTemplateDefinition
+        {
+            AgentName = "Factory worker",
+            AvatarText = "WK",
+            RuntimeAgentId = "worker",
+            BackgroundAgentIds = [Guid.NewGuid()],
+            KnowledgeStoreIds = [Guid.NewGuid()],
+            McpServerBindings = [new McpServerSessionBinding
+            {
+                ServerName = "tools",
+                SelectedTools = ["search"],
+                Roots = ["/workspace"],
+                Parameters = new() { ["limit"] = "10" }
+            }]
+        };
+        var clone = template.Clone();
+        var execution = AgentExecutionSpecFactory.FromTemplate(template);
+        var executionCopy = execution.Clone();
+        Assert.Equal("WK", clone.AvatarText);
+        Assert.Equal("WK", execution.AvatarText);
+        Assert.Equal("worker", executionCopy.RuntimeAgentId);
+        var expected = System.Text.Json.JsonSerializer.Serialize<AgentModelBase>(template);
+        Assert.Equal(expected, System.Text.Json.JsonSerializer.Serialize<AgentModelBase>(clone));
+        Assert.Equal(expected, System.Text.Json.JsonSerializer.Serialize<AgentModelBase>(execution));
+        Assert.Equal(expected, System.Text.Json.JsonSerializer.Serialize<AgentModelBase>(executionCopy));
+        clone.BackgroundAgentIds.Clear();
+        execution.KnowledgeStoreIds.Clear();
+        executionCopy.McpServerBindings[0].Parameters["limit"] = "99";
+        executionCopy.McpServerBindings[0].Roots.Clear();
+        Assert.Single(template.BackgroundAgentIds);
+        Assert.Single(template.KnowledgeStoreIds);
+        Assert.Equal("10", template.McpServerBindings[0].Parameters["limit"]);
+        Assert.Single(template.McpServerBindings[0].Roots);
+        Assert.Equal("10", execution.McpServerBindings[0].Parameters["limit"]);
+    }
+
 }

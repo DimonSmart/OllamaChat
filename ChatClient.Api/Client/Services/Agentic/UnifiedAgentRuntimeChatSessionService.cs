@@ -1445,7 +1445,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     stream ??= await GetOrCreateStreamAsync(
                         messageId,
                         _chat.Agents.FirstOrDefault()?.AgentName ?? "Agent");
-                    ApplyHarnessEvent(stream, responseEvent);
+                    HarnessEventViewProjection.Apply(stream, responseEvent);
 
                     if (responseEvent is HarnessToolCallCompleted completed &&
                         ChangesHarnessSessionState(completed))
@@ -1537,20 +1537,11 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             return new ChatClientAgentRunOptions(new ChatOptions());
         }
 
-        var agent = _chat.Agents.FirstOrDefault();
-        var options = new ChatOptions
-        {
-            ModelId = _parameters.RuntimeDefaultModel.ModelName,
-            Temperature = agent?.Temperature is double temperature
-                ? (float)temperature
-                : null
-        };
-
-        if (agent?.RepeatPenalty is double repeatPenalty)
-        {
-            options.AdditionalProperties ??= [];
-            options.AdditionalProperties["repeat_penalty"] = repeatPenalty;
-        }
+        var runtime = _directRuntimeDefinition;
+        var options = AgentChatOptions.Create(
+            _parameters.RuntimeDefaultModel,
+            runtime?.SourceSpec ?? _chat.Agents.FirstOrDefault(),
+            runtime?.Server.ServerType);
 
         return new ChatClientAgentRunOptions(options);
     }
@@ -1671,33 +1662,6 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         var stream = await GetOrCreateStreamAsync(runtimeMessageId, author);
         stream.UpdateToolInvocation(invocation);
         await NotifyAsync(MessageUpdated, stream, true);
-    }
-
-    private static void ApplyHarnessEvent(
-        StreamingAppChatMessage stream,
-        HarnessResponseEvent responseEvent)
-    {
-        switch (responseEvent)
-        {
-            case HarnessTextDelta text:
-                stream.Append(text.Text);
-                break;
-            case HarnessReasoningDelta reasoning:
-                stream.AppendReasoning(reasoning.Text);
-                break;
-
-            case HarnessToolCallStarted started:
-                stream.StartToolInvocation(ToViewState(started));
-                break;
-
-            case HarnessToolCallCompleted completed:
-                stream.UpdateToolInvocation(ToViewState(completed));
-                break;
-
-            case HarnessToolCallFailed failed:
-                stream.UpdateToolInvocation(ToViewState(failed));
-                break;
-        }
     }
 
     internal static bool ChangesHarnessSessionState(HarnessToolCallCompleted completed)
@@ -1833,21 +1797,6 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             return workspacePath.TrimEnd(sep, alt);
         }
     }
-
-    private static ToolInvocationViewState ToViewState(HarnessToolCallStarted value) => new(
-        value.CallId, value.RegisteredName, value.OriginalName, value.Source, value.ServerName,
-        value.BindingName, value.IsInteractive, value.Arguments, null, null,
-        ToolInvocationStatus.Running, value.StartedAt, null);
-
-    private static ToolInvocationViewState ToViewState(HarnessToolCallCompleted value) => new(
-        value.CallId, value.RegisteredName, value.OriginalName, value.Source, value.ServerName,
-        value.BindingName, value.IsInteractive, value.Arguments, value.Result, null,
-        ToolInvocationStatus.Succeeded, value.StartedAt, value.CompletedAt);
-
-    private static ToolInvocationViewState ToViewState(HarnessToolCallFailed value) => new(
-        value.CallId, value.RegisteredName, value.OriginalName, value.Source, value.ServerName,
-        value.BindingName, value.IsInteractive, value.Arguments, null, value.Error,
-        ToolInvocationStatus.Failed, value.StartedAt, value.CompletedAt);
 
     private async Task ApplyFinalResultAsync(AgentRunResult result)
     {

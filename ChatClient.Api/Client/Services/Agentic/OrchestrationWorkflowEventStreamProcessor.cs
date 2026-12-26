@@ -119,7 +119,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
 
                 foreach (var projectedEvent in projectedEvents)
                 {
-                    ApplyProjectedEvent(stream, projectedEvent);
+                    HarnessEventViewProjection.Apply(stream, projectedEvent);
                 }
 
                 await context.NotifyMessageUpdatedAsync(stream, projectedEvents.Any(static item => item is HarnessToolCallEvent));
@@ -164,43 +164,6 @@ public sealed class OrchestrationWorkflowEventStreamProcessor(
                 return false;
         }
     }
-
-    private static void ApplyProjectedEvent(StreamingAppChatMessage stream, HarnessResponseEvent responseEvent)
-    {
-        switch (responseEvent)
-        {
-            case HarnessTextDelta text:
-                stream.Append(text.Text);
-                break;
-            case HarnessReasoningDelta reasoning:
-                stream.AppendReasoning(reasoning.Text);
-                break;
-            case HarnessToolCallStarted started:
-                stream.StartToolInvocation(ToViewState(started));
-                break;
-            case HarnessToolCallCompleted completed:
-                stream.UpdateToolInvocation(ToViewState(completed));
-                break;
-            case HarnessToolCallFailed failed:
-                stream.UpdateToolInvocation(ToViewState(failed));
-                break;
-        }
-    }
-
-    private static ToolInvocationViewState ToViewState(HarnessToolCallStarted value) => new(
-        value.CallId, value.RegisteredName, value.OriginalName, value.Source, value.ServerName,
-        value.BindingName, value.IsInteractive, value.Arguments, null, null,
-        ToolInvocationStatus.Running, value.StartedAt, null);
-
-    private static ToolInvocationViewState ToViewState(HarnessToolCallCompleted value) => new(
-        value.CallId, value.RegisteredName, value.OriginalName, value.Source, value.ServerName,
-        value.BindingName, value.IsInteractive, value.Arguments, value.Result, null,
-        ToolInvocationStatus.Succeeded, value.StartedAt, value.CompletedAt);
-
-    private static ToolInvocationViewState ToViewState(HarnessToolCallFailed value) => new(
-        value.CallId, value.RegisteredName, value.OriginalName, value.Source, value.ServerName,
-        value.BindingName, value.IsInteractive, value.Arguments, null, value.Error,
-        ToolInvocationStatus.Failed, value.StartedAt, value.CompletedAt);
 
     private async Task PublishCompletedOutputMessageAsync(
         OrchestrationWorkflowEventStreamContext context,
