@@ -1,6 +1,6 @@
 @using ChatClient.Api.Services.BuiltIn
 @using ChatClient.Domain.Models
-@inject UserProfileEditorService ProfileEditorService
+@inject UserProfileStore ProfileStore
 @inject ISnackbar Snackbar
 
 <div class="user-profile-editor-scope">
@@ -76,8 +76,8 @@ else
         try
         {
             _loading = true;
-            _storageFilePath = ProfileEditorService.StorageFilePath;
-            var values = await ProfileEditorService.GetAsync();
+            _storageFilePath = ProfileStore.FilePath;
+            var values = await ProfileStore.GetAllAsync();
             _rows.Clear();
             _rows.AddRange(values.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(static pair => new ProfileRow { Key = pair.Key, Value = pair.Value }));
@@ -98,7 +98,7 @@ else
         {
             _saving = true;
             var values = BuildValues();
-            await ProfileEditorService.SaveAsync(values);
+            await ProfileStore.SaveAsync(values);
             Snackbar.Add("User profile saved.", Severity.Success);
             await ReloadAsync();
         }

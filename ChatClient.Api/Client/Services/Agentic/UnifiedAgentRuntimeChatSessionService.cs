@@ -445,16 +445,6 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 .ToArray());
     }
 
-    public async Task SetFileAccessWorkspaceAsync(string workspace, CancellationToken cancellationToken = default)
-    {
-        await _runSetupGate.WaitAsync(cancellationToken);
-        try
-        {
-            throw new InvalidOperationException("Workspace cannot be changed after the conversation has started. Start a new conversation to use another workspace.");
-        }
-        finally { _runSetupGate.Release(); }
-    }
-
     public async Task<string?> ReadFileMemoryAsync(string name, CancellationToken cancellationToken = default)
     {
         var conversation = _directConversation;

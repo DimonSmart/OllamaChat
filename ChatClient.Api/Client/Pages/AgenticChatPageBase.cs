@@ -313,13 +313,6 @@ public abstract class AgenticChatPageBase : ComponentBase, IAsyncDisposable
         }
     }
 
-    protected async Task SetFileAccessWorkspaceAsync(ManagedChatSession session, string workspace)
-    {
-        try
-        { await session.Runtime.SetFileAccessWorkspaceAsync(workspace); }
-        catch (Exception ex) { Snackbar.Add($"Could not change workspace: {ex.Message}", Severity.Error); }
-    }
-
     protected async Task ViewFileMemoryAsync(ManagedChatSession session, string name)
     {
         try

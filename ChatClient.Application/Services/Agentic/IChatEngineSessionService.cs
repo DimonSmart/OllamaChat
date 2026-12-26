@@ -30,8 +30,6 @@ public interface IChatEngineSessionService : IChatSessionService
 
     Task SetAgentModeAsync(string mode, CancellationToken cancellationToken = default);
 
-    Task SetFileAccessWorkspaceAsync(string workspace, CancellationToken cancellationToken = default);
-
     Task<string?> ReadFileMemoryAsync(string name, CancellationToken cancellationToken = default);
 
     Task ClearFileMemoryAsync(CancellationToken cancellationToken = default);

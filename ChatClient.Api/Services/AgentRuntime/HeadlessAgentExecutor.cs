@@ -32,15 +32,13 @@ public sealed record HeadlessAgentRunResult(
         => new(name, runId, null, code, message);
 }
 
+/// <summary>Shared execution API. The request policy selects restricted scheduled
+/// execution or explicitly authorized noninteractive CLI execution.</summary>
 public interface IHeadlessAgentExecutor
 {
     Task<HeadlessAgentRunResult> ExecuteAsync(
         HeadlessAgentRunRequest request, CancellationToken cancellationToken);
 }
-
-/// <summary>Shared execution API. The request policy selects restricted scheduled
-/// execution or explicitly authorized noninteractive CLI execution.</summary>
-public interface IAgentExecutionService : IHeadlessAgentExecutor { }
 
 /// <summary>
 /// Each instance belongs to a new execution DI scope. No chat session, saved-chat
@@ -58,7 +56,7 @@ public sealed class HeadlessAgentExecutor(
     IAgentLaunchCapabilityValidator? modelCapabilities = null,
     ILogger<HeadlessAgentExecutor>? logger = null,
     ISandboxSessionFactory? sandboxSessionFactory = null,
-    ILocalMarkdownPluginService? markdownPlugins = null) : IAgentExecutionService
+    ILocalMarkdownPluginService? markdownPlugins = null) : IHeadlessAgentExecutor
 {
     public async Task<HeadlessAgentRunResult> ExecuteAsync(
         HeadlessAgentRunRequest request, CancellationToken cancellationToken)

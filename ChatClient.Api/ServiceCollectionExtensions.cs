@@ -97,7 +97,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAppToolCatalog, AppToolCatalog>();
         services.AddSingleton<McpSamplingService>();
         services.AddSingleton<IMcpUserInteractionService, McpUserInteractionService>();
-        services.AddScoped<UserProfileEditorService>();
         services.AddScoped<WorkflowStateStore>();
         services.AddSingleton(provider => UserProfileStore.OpenDefault(provider.GetRequiredService<IConfiguration>()));
         services.AddSingleton<WorkflowDocumentIntakeService>();
@@ -252,9 +251,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAgentRunNestingValidator>(sp => new AgentRunNestingValidator(
             sp.GetRequiredService<IOptions<AgentRuntimeOptions>>().Value));
         services.AddScoped<IAgentRunner, AgentRunner>();
-        services.AddScoped<HeadlessAgentExecutor>();
-        services.AddScoped<IAgentExecutionService>(sp => sp.GetRequiredService<HeadlessAgentExecutor>());
-        services.AddScoped<IHeadlessAgentExecutor>(sp => sp.GetRequiredService<HeadlessAgentExecutor>());
+        services.AddScoped<IHeadlessAgentExecutor, HeadlessAgentExecutor>();
         services.AddScoped<Func<IAgentRunner>>(sp =>
             () => sp.GetRequiredService<IAgentRunner>());
         services.AddScoped<IWorkflowParticipantInvoker, WorkflowParticipantInvoker>();

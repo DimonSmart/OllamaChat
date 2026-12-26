@@ -29,10 +29,3 @@ public interface IChatSessionService
     Task SendAsync(string text, IReadOnlyList<AppChatMessageFile>? files = null, CancellationToken cancellationToken = default);
 
 }
-
-public interface IEditableChatSessionService : IChatSessionService
-{
-    event Func<Guid, Task>? MessageDeleted;
-
-    Task DeleteMessageAsync(Guid messageId);
-}

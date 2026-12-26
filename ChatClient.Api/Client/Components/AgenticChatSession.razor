@@ -81,15 +81,6 @@
                                 Size="Size.Small"
                                 Class="chat-message-action"
                                 Disabled="@string.IsNullOrWhiteSpace(message.RawContent)" />
-                    @if (AllowMessageDeletion && !IsLlmAnswering)
-                    {
-                        <MudTooltip Text="Delete">
-                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                           Size="Size.Small"
-                                           Class="chat-message-action"
-                                           OnClick="@(() => OnDeleteMessage.InvokeAsync(message))" />
-                        </MudTooltip>
-                    }
                 </MudXChatHeader>
 
                 @{
@@ -340,9 +331,6 @@
     [Parameter] public ContextCaptureStore CaptureStore { get; set; } = null!;
 
     [Parameter]
-    public bool AllowMessageDeletion { get; set; }
-
-    [Parameter]
     public bool RequiresReset { get; set; }
 
     [Parameter]
@@ -364,16 +352,10 @@
     public EventCallback OnStop { get; set; }
 
     [Parameter]
-    public EventCallback<AppChatMessageViewModel> OnDeleteMessage { get; set; }
-
-    [Parameter]
     public EventCallback<ChatFormat> OnCopyChat { get; set; }
 
     [Parameter]
     public EventCallback<string> OnAgentModeChanged { get; set; }
-
-    [Parameter]
-    public EventCallback<string> OnFileAccessWorkspaceChanged { get; set; }
 
     [Parameter]
     public EventCallback<string> OnViewFileMemory { get; set; }
@@ -449,14 +431,9 @@
     private string? toolApprovalDialogRequestId;
     private string? deferredApprovalId;
     private bool disposed;
-    private bool isChangingWorkspace;
-    private string workspaceInput = string.Empty;
 
     protected override void OnParametersSet()
     {
-        if (SessionState?.FileAccess is { } fileAccess && !isChangingWorkspace)
-            workspaceInput = fileAccess.WorkspacePath;
-
         SynchronizeToolApprovalDialog();
     }
 
@@ -465,14 +442,6 @@
         disposed = true;
         Dreaming.Changed -= OnDreamingChanged;
         CloseToolApprovalDialog();
-    }
-
-    private async Task ChangeWorkspaceAsync()
-    {
-        if (isChangingWorkspace || string.IsNullOrWhiteSpace(workspaceInput)) return;
-        isChangingWorkspace = true;
-        try { await OnFileAccessWorkspaceChanged.InvokeAsync(workspaceInput); }
-        finally { isChangingWorkspace = false; }
     }
 
     private async Task RespondToToolApprovalAsync(string requestId, ToolApprovalDecision decision)
