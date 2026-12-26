@@ -1,4 +1,5 @@
 using ChatClient.Api.Client.Services.Agentic;
+using ChatClient.Api.Services;
 using ChatClient.Api.Services.Dreaming;
 using ChatClient.Api.Services.Rag;
 using ChatClient.Application.Services;

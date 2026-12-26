@@ -67,3 +67,26 @@ test('administrative settings and MCP CRUD remain available without a reachable 
   await page.screenshot({ path: path.join(output, 'settings-no-llm.png') });
   expect(errors).toEqual([]);
 });
+
+test('Dreaming waits 15 minutes by default and saves an edited inactivity interval offline', async ({ page }) => {
+  await page.goto(base + '/app-settings');
+  const save = page.getByRole('button', { name: 'Save application settings' });
+  const dreaming = page.getByText('Dreaming: archive completed discussions in the background', { exact: true });
+  const minutes = page.getByLabel('Dreaming inactivity (minutes)', { exact: true });
+  await expect(save).toBeVisible({ timeout: 30000 });
+  await expect(minutes).toHaveValue('15');
+  await expect(minutes).toBeDisabled();
+  await dreaming.click();
+  await expect(minutes).toBeEnabled();
+  await minutes.fill('2');
+  await save.click();
+  await expect(page.getByText('Application settings saved successfully', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(minutes).toHaveValue('2');
+  await expect(minutes).toBeEnabled();
+  await minutes.fill('15');
+  await dreaming.click();
+  await expect(minutes).toBeDisabled();
+  await save.click();
+  await expect(page.getByText('Application settings saved successfully', { exact: true })).toBeVisible();
+});
