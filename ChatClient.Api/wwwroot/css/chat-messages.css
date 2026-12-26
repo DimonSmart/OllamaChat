@@ -109,8 +109,10 @@
     color: var(--mud-palette-primary);
 }
 
-.chat-user-bubble {
-    text-align: left;
+/* Bubble placement and document direction are independent: Markdown paragraphs,
+   list markers and nested list text share the same reading alignment. */
+.chat-messages-content .chat-message-bubble {
+    text-align: start;
 }
 
 @keyframes blink {

@@ -792,3 +792,114 @@ if (verify) {
     });
   }
 }
+
+
+test('ToDot delivery preserves Markdown reading alignment in both request and result bubbles', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(baseUrl + '/agent-templates');
+  const launch = page.getByRole('button', { name: 'Start chat with ToDot', exact: true });
+  await expect(launch).toBeVisible({ timeout: 30000 });
+  await launch.click();
+  await expect(page.locator('.agent-hierarchy-picker-button').first()).toContainText('ToDot', { timeout: 30000 });
+  await selectFixtureModel(page);
+  const input = page.locator('.chat-composer textarea');
+  await input.fill('Route the nested Markdown fixture.\n\n- Human item\n  - Human nested item');
+  await page.getByRole('button', { name: 'Send message', exact: true }).click();
+
+  const root = page.locator('.chat-messages-content');
+  const result = root.locator('.chat-message').filter({
+    has: page.getByRole('button', { name: 'From Markdown fixture', exact: true })
+  });
+  const human = root.locator('.chat-message').filter({
+    has: page.locator('.chat-markdown-content').getByText('Human nested item', { exact: true })
+  }).first();
+  const markdown = result.locator('.chat-markdown-content');
+  await expect(markdown.getByText('Nested item', { exact: true })).toBeVisible({ timeout: 60000 });
+  await expect(markdown.getByText('Ordered item', { exact: true })).toBeVisible();
+  await expect(markdown.locator('h1')).toHaveText('Design system sample');
+  await expect(markdown.locator('pre code')).toContainText('longIdentifierForVisualVerification');
+  await expect(markdown.locator('table')).toContainText('Success');
+  await expect(markdown.locator('ol')).toHaveAttribute('start', '3');
+  await expect(markdown.locator('ul ul li')).toContainText('Nested item');
+  await expect(result.locator('.todot-routing-details pre')).not.toBeVisible();
+  await expect(human).toHaveClass(/mudx-chat-end/);
+
+  async function checkAlignment(locator) {
+    // The marker and the text belong on the same side of each nested row.
+    const metrics = await locator.locator('.chat-markdown-content').evaluate(el => ({
+      textAlign: getComputedStyle(el).textAlign,
+      rows: [...el.querySelectorAll('li')].map(li => ({
+        align: getComputedStyle(li).textAlign,
+        direction: getComputedStyle(li).direction,
+        marker: getComputedStyle(li).listStyleType,
+        before: getComputedStyle(li, '::before').content,
+        ordered: li.parentElement.tagName === 'OL',
+        task: !!li.querySelector(':scope > input[type="checkbox"], :scope > p > input[type="checkbox"]')
+      })),
+      orderedStart: el.querySelector('ol')?.start,
+      code: [...el.querySelectorAll('pre')].map(pre => ({
+        scroll: getComputedStyle(pre).overflowX,
+        whitespace: getComputedStyle(pre.querySelector('code')).whiteSpace,
+        tabSize: getComputedStyle(pre.querySelector('code')).tabSize
+      })),
+      tables: [...el.querySelectorAll('table')].map(table => getComputedStyle(table).overflowX)
+    }));
+    if (verify) {
+      expect(['start', 'left']).toContain(metrics.textAlign);
+      expect(metrics.rows.length).toBeGreaterThan(0);
+      for (const row of metrics.rows) {
+        expect(['start', 'left']).toContain(row.align);
+        expect(row.direction).toBe('ltr');
+        expect(['none', 'normal']).toContain(row.before);
+        if (row.task) expect(row.marker).toBe('none');
+        else if (row.ordered) expect(row.marker).toBe('decimal');
+        else expect(['disc', 'circle', 'square']).toContain(row.marker);
+      }
+      for (const code of metrics.code) {
+        expect(code.scroll).toBe('auto');
+        expect(code.whitespace).toBe('pre');
+        expect(code.tabSize).toBe('4');
+      }
+      for (const overflow of metrics.tables) expect(overflow).toBe('auto');
+      if (metrics.orderedStart !== undefined) expect(metrics.orderedStart).toBe(3);
+    }
+  }
+
+  if (verify) {
+    await expect(result).toHaveClass(/mudx-chat-start/);
+    await expect(result.locator('.chat-user-bubble')).toHaveCount(0);
+  }
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light') {
+      const current = await surface(page);
+      await themeButton(page).click();
+      await expect.poll(() => surface(page)).not.toBe(current);
+    }
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await dismissMobileChats(page);
+      await result.scrollIntoViewIfNeeded();
+      await checkAlignment(result);
+      await checkAlignment(human);
+      // A resize changes the responsive chat shell asynchronously. Wait for
+      // its actual viewport geometry before collecting the strict screenshot metrics.
+      if (verify) await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBeLessThanOrEqual(width + 2);
+      await capture(page, theme, width, height, 'todot-delivered-markdown');
+    }
+    await page.setViewportSize({ width: 1920, height: 1080 });
+  }
+
+  // Open the related chat through its visible source link, not an internal API.
+  await result.getByRole('button', { name: 'From Markdown fixture', exact: true }).click();
+  const request = root.locator('.chat-message').filter({
+    has: page.getByRole('button', { name: 'From ToDot', exact: true })
+  });
+  await expect(request).toContainText('Return the nested Markdown fixture.', { timeout: 30000 });
+  await expect(request).toHaveClass(/mudx-chat-end/);
+  await expect(request.locator('.todot-routing-details pre')).not.toBeVisible();
+  await request.scrollIntoViewIfNeeded();
+  await capture(page, 'light', 1920, 1080, 'todot-incoming-request');
+  await closeAllChats(page);
+});
