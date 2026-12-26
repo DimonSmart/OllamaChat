@@ -16,7 +16,7 @@ Existing saved Dot conversations are recognized by their stable IDs and keep the
 
 ## Delegate repository work to a configured agent
 
-The default Topic Agent works with its own notes; it cannot clone or inspect a repository unless it has suitable tools. To give ToDot a coding specialist:
+The default Topic Agent uses native file memory and `describe_topic`; ordinary replies go to the coordinator automatically, without a reporting tool. Existing configured topic templates and sessions keep their capabilities. The default Topic Agent works with its own notes; it cannot clone or inspect a repository unless it has suitable tools. To give ToDot a coding specialist:
 
 1. In **Agents**, prepare a saved coding template with **Enable shell in sandbox** and its own **Default sandbox profile**, or the necessary repository MCP tools. Manual launch can override the default.
 2. In **Application Settings → ToDot**, add that template to the allowed topic agents. Select a saved base workspace if the template requires one. Use **Browse…** to register a base directory. For a public `git clone`, configure that agent with a Docker profile with network `bridge` and a compatible container user; the base directory permissions must allow the sandbox user to write.

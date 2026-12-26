@@ -153,10 +153,21 @@ internal static class ToDotRoutingPolicy
             throw new ChatManagementException("TopicWorkspaceUnavailable", "The approved workspace must be an existing directory, not a symbolic link or junction.");
     }
 
+    internal const string MinimalTopicInstructions = """
+        You own the named topic. Answer the delegated request directly in the user's language. A normal reply needs no tool; the coordinator receives it automatically.
+        Use file memory when you need to recall or save durable facts, decisions or open issues. When explicitly asked to remember a fact, call file_memory_write and acknowledge only a successful write. Use flat file names like notes.md. Replace outdated information; do not copy transcripts. Use describe_topic only when the routing description needs updating. Never claim an external check not actually performed.
+        """;
+
     internal static AgentTemplateDefinition WithTopicTools(AgentTemplateDefinition template)
     {
         var copy = template.Clone();
         copy.EnableFileMemory = true;
+        // The minimal stock topic already has its complete tool surface. Explicitly configured
+        // topic or specialist templates retain their existing bindings and overlay.
+        if (copy.Id == ToDotAgentDefinitions.TopicId && copy.Content == MinimalTopicInstructions &&
+            copy.McpServerBindings.Count == 1 && copy.McpServerBindings[0] is { IsToDotServer: true, Enabled: true, SelectAllTools: false } route &&
+            route.SelectedTools.SequenceEqual(["describe_topic"]))
+            return copy;
         if (copy.Id == ToDotAgentDefinitions.TopicId)
         {
             copy.Content += "\n\nWhen asked to remember a fact, call file_memory_write and acknowledge only a successful write; reading memory or profile is not saving. Store topic facts only in file_memory, using only flat file names such as notes.md. Retry a rejected name without slashes. If genuinely blocked, call ask_user; otherwise answer the request. The coordinator automatically receives your reply.";
