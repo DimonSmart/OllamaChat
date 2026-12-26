@@ -137,3 +137,7 @@ The successful stock #296 run is an actual production-candidate test (the opt-in
 4. Keep separate limitations: two small local models, finite synthetic task fixtures, no GPU, no cloud Docker, and no new full idle Dreaming archive/search experiment in this pass. Earlier user-machine Docker test and existing tests are separate from these CPU trials.
 
 [Additional machine-readable traces](evidence-followup.json.gz) include actual SSE, task receipts, model input and timing for all six follow-up runs. [Exact local guard/direct-first experiment patch](guard-direct-first-experiment.patch) is based on #294; the tested production fix itself is #296. Neither #296 nor #295 has been merged. 
+
+## Shared execution environment discussion
+
+[One Docker environment per ToDot: source-verified design proposal and real-Docker acceptance plan](shared-sandbox.md). The recommendation is to share physical container ownership, not a single persistent shell or memory. This design is independent of the verified routing and compaction fixes.
