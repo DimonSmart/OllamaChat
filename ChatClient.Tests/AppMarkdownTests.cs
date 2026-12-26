@@ -36,6 +36,28 @@ Console.WriteLine("Hello");
     }
 
     [Fact]
+    public void ToHtmlModelOutput_PreservesStandardListSemantics()
+    {
+        const string markdown = """
+3. Third item
+4. Fourth item
+
+- Parent
+  - Nested
+
+- [x] Complete
+- [ ] Pending
+""";
+
+        string html = AppMarkdown.ToHtmlModelOutput(markdown);
+
+        Assert.Contains("<ol start=\"3\">", html);
+        Assert.Contains("<li>Third item</li>", html);
+        Assert.Contains("<li>Nested</li>", html);
+        Assert.Contains("type=\"checkbox\"", html);
+    }
+
+    [Fact]
     public void ToHtmlModelOutput_NormalizesBraveImageProxyUrls()
     {
         const string markdown = """

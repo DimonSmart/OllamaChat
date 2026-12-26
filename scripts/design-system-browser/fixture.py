@@ -18,8 +18,8 @@ A paragraph with **bold text**, `inline_code` and [a link](https://example.com).
   - Nested item
 - Another item
 
-1. Ordered item
-2. Second item
+3. Ordered item
+4. Second item
 
 > A quotation with readable contrast.
 
@@ -39,6 +39,11 @@ def seed(root):
     seed_mcp(root)
     data = Path(root) / "UserData"
     server_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "Demo Ollama"))
+    # The shipped ToDot and topic definitions use the Balanced compaction profile.
+    (data / "model_runtime_limits.json").write_text(json.dumps([{
+        "ServerId": server_id, "ModelName": MODEL,
+        "ContextWindowTokens": 32768, "MaxOutputTokens": 2048
+    }]), encoding="utf-8")
     (data / "user_settings.json").write_text(json.dumps({
         "defaultModel": {"ServerId": server_id, "ModelName": MODEL},
         "userName": "Developer", "agentName": "Assistant",
@@ -94,6 +99,35 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/v1/chat/completions":
             common = {"id": "chatcmpl-visual-fixture", "created": 1767225600, "model": request.get("model", MODEL)}
             usage = {"prompt_tokens": 30, "completion_tokens": 100, "total_tokens": 130}
+            messages = request.get("messages", [])
+            last_user_index = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
+            user = json.dumps(messages[last_user_index]) if last_user_index >= 0 else ""
+            names = [t.get("function", {}).get("name") for t in request.get("tools", []) or []]
+            calls = [c.get("function", {}).get("name") for m in messages[last_user_index+1:] for c in m.get("tool_calls", [])]
+            # Exercise the actual ToDot dispatcher with deterministic model output.
+            # The topic and the returned result get the normal Markdown response.
+            if ("Route the nested Markdown fixture." in user and "delegate_topic" in names
+                    and "delegate_topic" not in calls
+                    and "[ToDot task result " not in user and "[Dot task result " not in user):
+                print("ToDot visual fixture: delegate nested Markdown", flush=True)
+                common["id"] = "chatcmpl-" + uuid.uuid4().hex
+                call = dict(id="call_" + uuid.uuid4().hex, type="function", function=dict(
+                    name="delegate_topic", arguments=json.dumps({
+                        "topic": "Markdown fixture", "request": "Return the nested Markdown fixture."
+                    })))
+                if request.get("stream"):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    for delta, reason in [(dict(role="assistant", tool_calls=[dict(index=0, **call)]), None), ({}, "tool_calls")]:
+                        chunk = dict(common, object="chat.completion.chunk", choices=[dict(index=0, delta=delta, finish_reason=reason)])
+                        self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+                        self.wfile.flush()
+                    self.wfile.write(b"data: [DONE]\n\n")
+                else:
+                    self.json_response(dict(common, object="chat.completion", choices=[dict(
+                        index=0, message=dict(role="assistant", tool_calls=[call]), finish_reason="tool_calls")], usage=usage))
+                return
             if request.get("stream"):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")

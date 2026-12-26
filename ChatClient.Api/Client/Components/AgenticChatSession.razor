@@ -57,7 +57,7 @@
         }
 
         messageIndex++;
-            <MudXChat id="@($"chat-message-{message.Id:N}")" Dense="true" Class="@((message.Steering is null ? "chat-message" : "chat-message chat-message-has-steering") + (message.Id == SourceMessageId ? " chat-message--source" : ""))" ChatPosition="@(message.Role == AppChatRole.Assistant ? ChatBubblePosition.Start : ChatBubblePosition.End)" @key="@($"{messageIndex}_{message.Id}")">
+            <MudXChat id="@($"chat-message-{message.Id:N}")" Dense="true" Class="@((message.Steering is null ? "chat-message" : "chat-message chat-message-has-steering") + (message.Id == SourceMessageId ? " chat-message--source" : ""))" ChatPosition="@(message.IsAssistantPresentation ? ChatBubblePosition.Start : ChatBubblePosition.End)" @key="@($"{messageIndex}_{message.Id}")">
                 <MudXChatHeader>
                     <time class="chat-message-time" title="@message.MsgDateTime.ToString("g")">@message.MsgDateTime.ToString("g")</time>
                     @if (message.Steering is { } steering)
@@ -98,20 +98,20 @@
                     @if (!string.IsNullOrWhiteSpace(avatarLabel))
                     {
                         <MudTooltip Text="@avatarLabel">
-                            <MudAvatar Class="chat-avatar" Color="@(message.Role == AppChatRole.Assistant ? Color.Primary : Color.Secondary)">
+                            <MudAvatar Class="chat-avatar" Color="@(message.IsAssistantPresentation ? Color.Primary : Color.Secondary)">
                                 @avatarText
                             </MudAvatar>
                         </MudTooltip>
                     }
                     else
                     {
-                        <MudAvatar Class="chat-avatar" Color="@(message.Role == AppChatRole.Assistant ? Color.Primary : Color.Secondary)">
+                        <MudAvatar Class="chat-avatar" Color="@(message.IsAssistantPresentation ? Color.Primary : Color.Secondary)">
                             @avatarText
                         </MudAvatar>
                     }
                 }
 
-                <MudXChatBubble Class="@(message.Role == AppChatRole.User ? "chat-message-bubble chat-user-bubble" : "chat-message-bubble")">
+                <MudXChatBubble Class="@(message.IsAssistantPresentation ? "chat-message-bubble" : "chat-message-bubble chat-user-bubble")">
                     @if (markTags.For(message.Id) is { Count: > 0 } tags)
                     {
                         <div class="context-mark-tags">

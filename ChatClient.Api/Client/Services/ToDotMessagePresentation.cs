@@ -4,12 +4,12 @@ using ChatClient.Api.Services.ToDot;
 namespace ChatClient.Api.Client.Services;
 
 /// <summary>Project a host-generated ToDot delivery for display only. Never change the saved or model-facing message.</summary>
-internal sealed record ToDotMessagePresentation(string VisibleText, string RawText)
+internal sealed record ToDotMessagePresentation(string VisibleText, string RawText, ToDotDeliveryKind Kind)
 {
     internal static ToDotMessagePresentation? Project(IAppChatMessage message) =>
         message.ToDotDelivery is { } delivery
             ? new(delivery.Kind == ToDotDeliveryKind.Failed ? "Failed: " + message.Content : message.Content,
-                ToDotDeliveryText.ModelText(delivery, message.Content))
+                ToDotDeliveryText.ModelText(delivery, message.Content), delivery.Kind)
             : Parse(message.Role, message.AgentId, message.Content);
 
     // Saved chats from before typed deliveries retain their original presentation.
@@ -36,6 +36,7 @@ internal sealed record ToDotMessagePresentation(string VisibleText, string RawTe
         if (request < 0) return null;
         var start = request + requestSeparator.Length;
         string visible;
+        var kind = ToDotDeliveryKind.Request;
         if (result)
         {
             const string answer = "\nResult:\n";
@@ -43,9 +44,15 @@ internal sealed record ToDotMessagePresentation(string VisibleText, string RawTe
             var answerIndex = normalized.IndexOf(answer, start, StringComparison.Ordinal);
             var failureIndex = normalized.IndexOf(failed, start, StringComparison.Ordinal);
             if (answerIndex >= 0 && (failureIndex < 0 || answerIndex < failureIndex))
+            {
                 visible = normalized[(answerIndex + answer.Length)..];
+                kind = ToDotDeliveryKind.Result;
+            }
             else if (failureIndex >= 0)
+            {
                 visible = "Failed: " + normalized[(failureIndex + failed.Length)..];
+                kind = ToDotDeliveryKind.Failed;
+            }
             else return null;
         }
         else
@@ -55,6 +62,6 @@ internal sealed record ToDotMessagePresentation(string VisibleText, string RawTe
             visible = end < 0 ? normalized[start..] : normalized[start..end];
         }
 
-        return string.IsNullOrWhiteSpace(visible) ? null : new(visible, text);
+        return string.IsNullOrWhiteSpace(visible) ? null : new(visible, text, kind);
     }
 }
