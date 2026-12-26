@@ -153,6 +153,27 @@ public sealed class ToDotRoutingPolicyTests
     }
 
     [Fact]
+    public void MinimalStockTopicDoesNotAcquireUnrequestedTools()
+    {
+        var source = new AgentTemplateDefinition
+        {
+            Id = ToDotAgentDefinitions.TopicId,
+            Content = ToDotRoutingPolicy.MinimalTopicInstructions,
+            EnableFileMemory = true,
+            McpServerBindings = [new McpServerSessionBinding
+            {
+                ServerId = ToDotAgentDefinitions.McpServerId,
+                SelectAllTools = false,
+                SelectedTools = ["describe_topic"]
+            }]
+        };
+        var topic = ToDotRoutingPolicy.WithTopicTools(source);
+        Assert.True(topic.EnableFileMemory);
+        Assert.Equal(source.Content, topic.Content);
+        Assert.Equal("describe_topic", Assert.Single(Assert.Single(topic.McpServerBindings).SelectedTools));
+    }
+
+    [Fact]
     public void TopicOverlayPreservesConfiguredAgentAndEnablesOnlyTopicTools()
     {
         var source = new AgentTemplateDefinition
