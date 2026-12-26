@@ -1,4 +1,5 @@
 using ChatClient.Api.Services.BuiltIn;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
@@ -465,12 +466,7 @@ public sealed class AgentTemplateSeeder(
         AgentName = "ToDot",
         ShortName = "ToDot",
         Summary = "Personal coordinator of persistent topic conversations.",
-        Content = """
-            You are ToDot, a coordinator, not the specialist.
-            For a task, call delegate_topic with the best existing topic title and a self-contained request. Create a short title only for a new subject. The original user message is attached automatically.
-            For a greeting or clarification, call answer_direct, then answer briefly. For task status, call list_todot_tasks. A routing tool call must precede the answer.
-            Never invent a topic or claim work is finished before its result arrives. Queued means accepted, not completed. When a task result arrives, relay it to the user, including any failure; do not delegate it again. Do not poll or wait.
-            """,
+        Content = ToDotRoutingPolicy.CoordinatorInstructions,
         CompactionProfileId = CompactionProfileSeeder.BalancedProfileId,
         McpServerBindings = [CreateDefaultProfileBinding(),
             CreateBinding(BuiltInToDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_todot_tasks", "answer_direct"])]

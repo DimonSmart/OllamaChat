@@ -34,8 +34,10 @@ internal sealed class ChatSessionRuntimeBuilder(
                 .ToList();
         }
 
-        if (request.Overrides.IsToDotTopic)
+        if (request.Overrides.IsToDotTopic || (template.Id == ToDotAgentDefinitions.TopicId && template.EnableFileMemory))
             template = ToDotRoutingPolicy.WithTopicTools(template);
+        else if (template.Id == ToDotAgentDefinitions.ToDotId)
+            template = ToDotRoutingPolicy.WithCoordinatorInstructions(template);
         var resolved = ResolvedChatAgentFactory.Resolve(template, request.RuntimeDefaultModel);
         var build = await runtimeAgentFactory.CreateAsync(new AgentRunRequest
         {

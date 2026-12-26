@@ -1953,6 +1953,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var coder = Guid.NewGuid();
             var workspaceId = Guid.NewGuid();
             var serverId = Guid.NewGuid();
+            var sandboxProfile = Guid.NewGuid();
+            var sandboxes = new TrackingSandboxSessionFactory();
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["AgentFileMemory:RootPath"] = Path.Combine(root.FullName, "Memory") }).Build();
             var userSettings = new UserSettings
@@ -1974,7 +1976,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 sessionIdentity: parentIdentity, fixedTemplateId: ToDotAgentDefinitions.ToDotId, fixedServerId: serverId);
             var childFixture = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
                 sessionIdentity: childIdentity, fixedTemplateId: coder, fixedServerId: serverId,
-                supportsFunctionCalling: true, configuration: configuration);
+                supportsFunctionCalling: true, configuration: configuration,
+                supportsSandbox: true, sandboxSessionFactory: sandboxes);
             await using var provider = CreateManagerProvider((parentIdentity, parentFixture), (childIdentity, childFixture));
             await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
             using var dispatcher = new ChatClient.Api.Services.ToDot.ToDotTaskDispatcher(manager,
@@ -1985,7 +1988,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 Reference = childFixture.Request.RuntimeReference!,
                 Name = "Coding",
                 RuntimeKind = AgentRuntimeKind.LlmAgent,
-                LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true },
+                LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true },
+                ConfiguredSandboxProfileId = sandboxProfile,
                 ConfiguredModel = new ServerModelSelection(serverId, "test-model")
             };
             var catalog = new Mock<IAgentDefinitionCatalog>(MockBehavior.Strict);
@@ -2005,6 +2009,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var document = (await saved.GetAsync(childId, token))!;
             Assert.Equal(coder, Guid.Parse(document.Launch.RuntimeReference!.Id));
             Assert.True(document.Launch.Overrides.IsToDotTopic);
+            Assert.Equal(sandboxProfile, document.Launch.Overrides.SandboxProfileId);
+            Assert.Equal(1, sandboxes.StartCount);
             Assert.Equal(workspaceRoot, Path.GetDirectoryName(document.Launch.Overrides.WorkspacePath));
             Assert.True(manager.GetSession(childId)!.Runtime.IsToDotTopic);
             var task = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token));
@@ -2044,6 +2050,10 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 Assert.DoesNotContain(childFixture.ChatClient.Requests[^1].Messages, message => message.Text.Contains(request, StringComparison.Ordinal));
                 Assert.Equal(document.Launch.Overrides.WorkspacePath, (await saved.GetAsync(childId, token))!.Launch.Overrides.WorkspacePath);
                 Assert.Single(Directory.GetDirectories(workspaceRoot));
+                Assert.Equal(2, sandboxes.StartCount);
+                Assert.Equal(sandboxes.Sandboxes[0].WorkspacePath, sandboxes.Sandboxes[1].WorkspacePath);
+                Assert.Equal(1, sandboxes.Sandboxes[0].DisposeCount);
+                Assert.Equal(0, sandboxes.Sandboxes[1].DisposeCount);
             }
             var child = manager.GetSession(childId)!;
             Assert.Equal($"topics/{childId:N}", (await child.Runtime.GetSessionStateAsync(token))!.FileMemory!.WorkingFolder);
