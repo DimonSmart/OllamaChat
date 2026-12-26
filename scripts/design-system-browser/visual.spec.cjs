@@ -882,6 +882,10 @@ test('ToDot delivery preserves Markdown reading alignment in both request and re
       await result.scrollIntoViewIfNeeded();
       await checkAlignment(result);
       await checkAlignment(human);
+      // A resize changes the responsive chat shell asynchronously. Wait for
+      // its actual viewport geometry before collecting the strict screenshot metrics.
+      if (verify) await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBeLessThanOrEqual(width + 2);
       await capture(page, theme, width, height, 'todot-delivered-markdown');
     }
     await page.setViewportSize({ width: 1920, height: 1080 });
