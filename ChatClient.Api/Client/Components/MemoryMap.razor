@@ -1,0 +1,106 @@
+@using ChatClient.Api.Client.Services
+@using ChatClient.Api.Services.Dreaming
+
+<div class="memory-map-scroll" role="region" aria-label="Memory map" tabindex="0">
+    <div class="memory-map-canvas" style="height:@(Height)px">
+        <svg class="memory-map-connections" width="100%" height="100%" viewBox="@($"0 0 900 {Height}")" preserveAspectRatio="none" aria-hidden="true">
+            @foreach (var branch in Branches)
+            {
+                <path d="@Link(128, Height / 2, 409, branch.Y)" class="memory-map-root-edge" />
+                @foreach (var leaf in branch.Leaves)
+                {
+                    <path d="@Link(409, branch.Y, 786, leaf.Y)" class="memory-map-leaf-edge" />
+                }
+            }
+        </svg>
+        <button type="button" class="memory-map-node memory-map-root" style="left:14.222%;top:@(Height / 2)px" title="@RootTitle"
+                @onclick="() => OnTopic.InvokeAsync(RootId)">
+            <MudIcon Icon="@Icons.Material.Filled.AccountTree" Size="Size.Small" />
+            <strong>@RootTitle</strong>
+            <small>@TopicCount topics</small>
+        </button>
+        @foreach (var branch in Branches)
+        {
+            <button type="button" class="memory-map-node memory-map-topic" style="left:45.444%;top:@(branch.Y)px"
+                    title="@branch.Topic.Chat.Title" @onclick="() => OnTopic.InvokeAsync(branch.Topic.Chat.Id)">
+                <strong>@branch.Topic.Chat.Title</strong>
+                <small>@branch.Topic.Memories.Count memories</small>
+            </button>
+            @foreach (var leaf in branch.Leaves)
+            {
+                var selected = SelectedMemory == leaf.Memory?.Id;
+                <button type="button" class="@(selected ? "memory-map-node memory-map-leaf is-selected" : "memory-map-node memory-map-leaf")"
+                        style="left:87.333%;top:@(leaf.Y)px" title="@(leaf.Memory?.Title ?? "View all memories")"
+                        aria-pressed="@(selected ? "true" : "false")" @onclick="() => OpenLeaf(branch.Topic, leaf.Memory)">
+                    @if (leaf.Memory is { } memory)
+                    {
+                        <strong>@memory.Title</strong>
+                        <small>@memory.MessageIds.Length messages</small>
+                    }
+                    else
+                    {
+                        <span>View all @branch.Topic.Memories.Count</span>
+                    }
+                </button>
+            }
+        }
+        @if (Branches.Count == 0)
+        {
+            <div class="memory-map-empty">No topics match the current search.</div>
+        }
+    </div>
+</div>
+<div class="memory-map-scroll-hint">Swipe horizontally to explore the map.</div>
+
+@code {
+    [Parameter] public Guid RootId { get; set; }
+    [Parameter] public string RootTitle { get; set; } = "Dot";
+    [Parameter] public int TopicCount { get; set; }
+    [Parameter] public string Search { get; set; } = "";
+    [Parameter] public IReadOnlyList<MemoryTopic> Topics { get; set; } = [];
+    [Parameter] public Guid? SelectedMemory { get; set; }
+    [Parameter] public EventCallback<Guid> OnTopic { get; set; }
+    [Parameter] public EventCallback<(Guid ChatId, Guid MemoryId)> OnMemory { get; set; }
+
+    private sealed record Leaf(DreamingEpisode? Memory, int Y);
+    private sealed record Branch(MemoryTopic Topic, int Y, IReadOnlyList<Leaf> Leaves);
+    private IReadOnlyList<Branch> Branches = [];
+    private int Height = 400;
+
+    protected override void OnParametersSet()
+    {
+        var groups = Topics.Select(topic =>
+        {
+            var memories = topic.Memories.Where(m => MemoryBrowserProjection.Matches(m, Search) ||
+                topic.Chat.Title.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(m => m.CreatedAtUtc).ToArray();
+            var leaves = memories.Take(3).Cast<DreamingEpisode?>().ToList();
+            if (memories.Length > 3) leaves.Add(null);
+            return (Topic: topic, Leaves: leaves);
+        }).ToArray();
+        const int row = 56;
+        const int branchGap = 24;
+        var total = groups.Sum(g => Math.Max(1, g.Leaves.Count) * row + branchGap);
+        Height = Math.Max(400, total + 32);
+        var top = (Height - total) / 2;
+        List<Branch> branches = [];
+        foreach (var group in groups)
+        {
+            var leaves = group.Leaves.Select((m, i) => new Leaf(m, top + i * row + row / 2)).ToArray();
+            var count = Math.Max(1, leaves.Length);
+            branches.Add(new(group.Topic, top + count * row / 2, leaves));
+            top += count * row + branchGap;
+        }
+        Branches = branches;
+    }
+
+    private Task OpenLeaf(MemoryTopic topic, DreamingEpisode? memory) => memory is null
+        ? OnTopic.InvokeAsync(topic.Chat.Id)
+        : OnMemory.InvokeAsync((topic.Chat.Id, memory.Id));
+
+    private static string Link(int x1, int y1, int x2, int y2)
+    {
+        var mid = (x1 + x2) / 2;
+        return $"M{x1} {y1} C{mid} {y1},{mid} {y2},{x2} {y2}";
+    }
+}

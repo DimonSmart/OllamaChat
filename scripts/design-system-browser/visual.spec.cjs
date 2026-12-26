@@ -128,6 +128,9 @@ async function capture(page, theme, width, height, name) {
       documentWidth: root.scrollWidth,
       surface: getComputedStyle(root).getPropertyValue('--mud-palette-surface').trim(),
       controlGap: getComputedStyle(root).getPropertyValue('--app-control-gap').trim(),
+      toolbarControls: [...document.querySelectorAll('.app-control-row :is(.mud-button-root,.mud-input.mud-input-outlined)')]
+        .filter(c => c.getBoundingClientRect().width > 0 && (!c.matches('.mud-button-root') || !c.closest('.mud-input')))
+        .map(c => ({ label: c.getAttribute('aria-label') || c.textContent.trim().slice(0, 40), height: c.getBoundingClientRect().height })),
       compactRow: getComputedStyle(root).getPropertyValue('--app-compact-row-height').trim(),
       toolbar: toolbar ? bounds(toolbar) : null,
       titleDisplay: title ? getComputedStyle(title).display : null,
@@ -146,6 +149,8 @@ async function capture(page, theme, width, height, name) {
     expect.soft(metrics.documentWidth, name + ' must not overflow the viewport').toBeLessThanOrEqual(width + 2);
     expect.soft(metrics.controlGap).not.toBe('');
     expect.soft(metrics.compactRow).not.toBe('');
+    for (const control of metrics.toolbarControls)
+      expect.soft(Math.abs(control.height - 40), name + ' toolbar: ' + control.label).toBeLessThanOrEqual(1);
     if (width <= 800 && metrics.titleDisplay) expect.soft(metrics.titleDisplay).toBe('none');
     if (metrics.picker) {
       expect.soft(metrics.picker.x).toBeGreaterThanOrEqual(-2);
@@ -515,8 +520,9 @@ for (const [width, height] of sizes) for (const theme of ['dark', 'light']) {
     await showOpenChats(page);
     await assertSection(page, 'Chats');
     expect((await activity(page).boundingBox()).width).toBe(48);
-    await expect(activity(page).getByRole('link')).toHaveCount(6);
-    for (const label of ['Chats', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', 'Settings'])
+    const hasMemory = verify || await activityLink(page, 'Memory').count() > 0;
+    await expect(activity(page).getByRole('link')).toHaveCount(hasMemory ? 7 : 6);
+    for (const label of ['Chats', 'Workflows', 'Scheduled Tasks', 'Agents', 'Knowledge', ...(hasMemory ? ['Memory'] : []), 'Settings'])
       await expect(activityLink(page, label)).toHaveAttribute('title', label);
     await expect(page.locator('#local-navigation')).toHaveCount(0);
     await capture(page, theme, width, height, 'navigation-default');
@@ -537,7 +543,7 @@ if (verify) {
     test.setTimeout(180000);
     await open(page, '/chat', p => launchControl(p), 'dark', 1280, 800);
     for (const [label, route] of [['Workflows','/workflow-definitions'], ['Scheduled Tasks','/scheduled-tasks'],
-      ['Agents','/agent-templates'], ['Knowledge','/knowledge-stores'], ['Settings','/app-settings']]) {
+      ['Agents','/agent-templates'], ['Knowledge','/knowledge-stores'], ['Memory','/memory'], ['Settings','/app-settings']]) {
       await activityLink(page, label).focus();
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(baseUrl + route);

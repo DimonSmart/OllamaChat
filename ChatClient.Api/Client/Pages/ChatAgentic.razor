@@ -57,8 +57,11 @@
             <div class="saved-chat-restore-transcript chat-messages-container" role="region" aria-label="Saved conversation (read only)" tabindex="0">
                 @foreach (var message in previewMessages)
                 {
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@(message.AgentName ?? message.Role.ToString())</MudText>
-                    <div class="app-markdown mb-3">@((MarkupString)message.HtmlContent)</div>
+                    <div id="@($"chat-message-{message.Id:N}")">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@(message.AgentName ?? message.Role.ToString())</MudText>
+                        <div class="app-markdown mb-3">@((MarkupString)message.DisplayHtmlContent)</div>
+                        <DotRoutingDetails RawText="@message.DotRoutingRawText" />
+                    </div>
                 }
             </div>
         </div>
@@ -278,7 +281,7 @@
         var activeSession = session.Runtime.ActiveSession;
         <AgenticChatSession @key="session.Id" @ref="chatSessionView"
                             Title="@session.Title"
-                            ChatId="session.Id" SavedStorageRoot="@session.Runtime.SavedStorageRoot"
+                            ChatId="session.Id" SavedStorageRoot="@session.Runtime.SavedStorageRoot" SourceMessageId="@(RequestedChatId == session.Id ? RequestedSourceId : null)"
                             ParentChatId="session.ParentChatId"
                             ParentChatTitle="@(session.ParentChatId is Guid parentId ? ChatManager.GetSession(parentId)?.Title ?? "Parent chat" : null)"
                             OnOpenRelatedChat="OpenRelatedChat"
@@ -316,6 +319,8 @@
     private ChatSidebarAttention sidebarAttention;
     private const string DefaultAgentName = "Default Assistant";
     [SupplyParameterFromQuery(Name = "open")] public Guid? RequestedChatId { get; set; }
+    [SupplyParameterFromQuery(Name = "source")] public Guid? RequestedSourceId { get; set; }
+    private Guid? lastPreviewSource;
     [SupplyParameterFromQuery(Name = "agent")] public Guid? RequestedAgentId { get; set; }
     [SupplyParameterFromQuery(Name = "workflow")] public Guid? RequestedWorkflowId { get; set; }
     private bool preparingCatalogLaunch;
@@ -464,6 +469,15 @@
             return;
         }
         if (!preparingCatalogLaunch) await LoadLaunchCatalogAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (previewChat?.Id != RequestedChatId || RequestedSourceId is not Guid source ||
+            lastPreviewSource == source || !previewMessages.Any(m => m.Id == source)) return;
+        lastPreviewSource = source;
+        try { await JSRuntime.InvokeVoidAsync("chatMessageScroll.revealElement", $"chat-message-{source:N}"); }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { }
     }
 
     protected override async Task OnParametersSetCoreAsync()

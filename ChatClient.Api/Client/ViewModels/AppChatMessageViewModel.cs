@@ -1,4 +1,5 @@
 using ChatClient.Api.Client.Markdown;
+using ChatClient.Api.Client.Services;
 using ChatClient.Domain.Models;
 using DimonSmart.AiUtils;
 using System.Collections.Generic;
@@ -12,6 +13,10 @@ public class AppChatMessageViewModel
     public string RawContent { get; set; } = string.Empty;
     public string Content { get; set; } = string.Empty;
     public string HtmlContent { get; set; } = string.Empty;
+    private DotMessagePresentation? dotPresentation;
+    public string DisplayContent => dotPresentation?.VisibleText ?? Content;
+    public string DisplayHtmlContent => dotPresentation is null ? HtmlContent : AppMarkdown.ToHtmlModelOutput(dotPresentation.VisibleText);
+    public string? DotRoutingRawText => dotPresentation?.RawText;
     public IReadOnlyCollection<string> ThinkSegments { get; set; } = [];
     public IReadOnlyCollection<string> HtmlThinkSegments { get; set; } = [];
     public IReadOnlyCollection<ToolInvocationViewState> ToolInvocations { get; set; } = [];
@@ -54,6 +59,7 @@ public class AppChatMessageViewModel
             .AsReadOnly();
         Content = result.Answer;
         HtmlContent = AppMarkdown.ToHtmlModelOutput(result.Answer);
+        dotPresentation = DotMessagePresentation.Parse(message.Role, message.AgentId, message.Content);
 
         return this;
     }

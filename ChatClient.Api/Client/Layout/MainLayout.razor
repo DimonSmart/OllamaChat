@@ -34,7 +34,7 @@
             <MudTooltip Text="Toggle section navigation"><MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Size="Size.Small" Class="section-navigation-toggle" OnClick="ToggleLocalNavigation" aria-label="Toggle section navigation" aria-controls="local-navigation" aria-expanded="@(_localOpen ? "true" : "false")" /></MudTooltip>
         }
         <MudText Typo="Typo.h6" Class="ml-3 application-toolbar__title">Ollama chat with MCP</MudText>
-        @if (!IsOnChatPage() && ActiveChatHasAgents())
+        @if (CurrentSection != ActivitySection.Memory && !IsOnChatPage() && ActiveChatHasAgents())
         {
             <MudButton OnClick="NewChat"
                        Color="Color.Default"
@@ -43,7 +43,7 @@
                        Size="Size.Small"
                        Class="ml-4 flex-shrink-0">New Chat</MudButton>
         }
-        @if (!IsOnChatPage())
+        @if (!IsOnChatPage() && CurrentSection != ActivitySection.Memory)
         {
             <div class="ml-2 application-toolbar__model-picker">
                 <ServerModelPicker Value="pickerModel" ValueChanged="OnModelChanged" Presentation="ServerModelPickerPresentation.Toolbar" DeferModelDiscovery="true" UseDefaultsWhenUnset="false" />

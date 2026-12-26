@@ -1,0 +1,10 @@
+@if (!string.IsNullOrEmpty(RawText))
+{
+    <details class="dot-routing-details">
+        <summary>Routing details</summary>
+        <pre>@RawText</pre>
+    </details>
+}
+@code {
+    [Parameter] public string? RawText { get; set; }
+}

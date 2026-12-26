@@ -78,6 +78,19 @@
     gap: var(--app-control-gap);
 }
 
+/* Equal-height single-line controls in mixed action/filter rows.
+   Form fields, multiline editors and compact table actions retain native sizing. */
+.app-control-row :is(.mud-button-root, .mud-input.mud-input-outlined) {
+    box-sizing: border-box;
+    min-height: var(--app-toolbar-control-height);
+}
+.app-control-row .mud-button-root.mud-icon-button {
+    min-width: var(--app-toolbar-control-height);
+}
+.app-control-row .mud-input-control.mud-input-outlined-with-label {
+    margin-block: 0;
+}
+
 .app-form-card {
     width: 100%;
 }
