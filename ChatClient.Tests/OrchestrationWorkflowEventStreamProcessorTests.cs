@@ -1,9 +1,9 @@
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Domain.Models;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ChatClient.Tests;
 
@@ -76,7 +76,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessorTests
             new Dictionary<string, string> { ["reviewer_executor"] = "reviewer", ["writer_executor"] = "writer" });
         var completed = new List<OrchestrationCompletedAssistantMessage>();
 
-        async IAsyncEnumerable<WorkflowEvent> Events()
+        static async IAsyncEnumerable<WorkflowEvent> Events()
         {
             await Task.Yield();
             // Deliberately reverse the expected schedule and omit agent names.
@@ -88,7 +88,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessorTests
             yield return new AgentResponseUpdateEvent("unknown_executor", new AgentResponseUpdate(ChatRole.Assistant, "Unknown source"));
         }
 
-        await processor.DrainAsync(Events(), context, [], completed);
+        await processor.DrainAsync(Events(), context, [], completed, TestContext.Current.CancellationToken);
         await processor.FinalizeActiveStreamsAsync(context, completed);
         Assert.Collection(messages,
             m => AssertFinalMessage(m, "Review first", "reviewer", "Reviewer"),
@@ -107,7 +107,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessorTests
             new Dictionary<string, string> { ["first_executor"] = "first", ["second_executor"] = "second" },
             new Dictionary<string, string> { ["first"] = "Reviewer", ["second"] = "Reviewer" });
         var completed = new List<OrchestrationCompletedAssistantMessage>();
-        async IAsyncEnumerable<WorkflowEvent> Events()
+        static async IAsyncEnumerable<WorkflowEvent> Events()
         {
             await Task.Yield();
             yield return new AgentResponseEvent("second_executor", new AgentResponse([
@@ -134,7 +134,7 @@ public sealed class OrchestrationWorkflowEventStreamProcessorTests
             new Dictionary<string, string> { ["first_executor"] = "first", ["second_executor"] = "second" },
             new Dictionary<string, string> { ["first"] = "Reviewer", ["second"] = "Reviewer" });
         var completed = new List<OrchestrationCompletedAssistantMessage>();
-        async IAsyncEnumerable<WorkflowEvent> Events()
+        static async IAsyncEnumerable<WorkflowEvent> Events()
         {
             await Task.Yield();
             yield return new WorkflowOutputEvent(new List<ChatMessage>

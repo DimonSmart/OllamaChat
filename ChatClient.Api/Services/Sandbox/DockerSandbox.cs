@@ -73,7 +73,8 @@ public sealed class DockerSandbox : ISandbox
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
         State = SandboxState.Stopping;
         try
         {
@@ -88,7 +89,8 @@ public sealed class DockerSandbox : ISandbox
         finally
         {
             _commandGate.Dispose();
-            if (_release is not null) await _release();
+            if (_release is not null)
+                await _release();
         }
     }
 }

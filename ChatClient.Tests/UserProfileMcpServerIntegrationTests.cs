@@ -67,14 +67,14 @@ public sealed class UserProfileMcpServerIntegrationTests
         var tools = (await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken))
             .ToDictionary(static tool => tool.Name, StringComparer.OrdinalIgnoreCase);
         await CallToolAsync(tools["profile_set"], new() { ["key"] = "name", ["value"] = "Alice" });
-        var before = await File.ReadAllTextAsync(fixture.ProfilePath);
+        var before = await File.ReadAllTextAsync(fixture.ProfilePath, TestContext.Current.CancellationToken);
 
         var rejected = await CallToolAsync(tools["profile_set"],
             new() { ["key"] = "name", ["value"] = new string('x', UserProfileStore.MaxCharacters) });
 
         Assert.True(GetProperty(rejected, "isError").GetBoolean());
         Assert.Contains("4096", rejected.ToString());
-        Assert.Equal(before, await File.ReadAllTextAsync(fixture.ProfilePath));
+        Assert.Equal(before, await File.ReadAllTextAsync(fixture.ProfilePath, TestContext.Current.CancellationToken));
     }
 
     private static async Task<JsonElement> CallToolAsync(McpClientTool tool, Dictionary<string, object?> arguments)

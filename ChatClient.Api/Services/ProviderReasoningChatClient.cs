@@ -1,8 +1,8 @@
+using Microsoft.Extensions.AI;
+using OpenAI.Chat;
 using System.ClientModel.Primitives;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using Microsoft.Extensions.AI;
-using OpenAI.Chat;
 
 namespace ChatClient.Api.Services;
 

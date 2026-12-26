@@ -103,7 +103,7 @@ public sealed class CliCommandsTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddCliAgentServices();
-        Assert.Empty(services.Where(item => item.ServiceType == typeof(IHostedService)));
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public sealed class CliCommandsTests
         var file = Path.GetTempFileName();
         try
         {
-            await File.WriteAllTextAsync(file, "file task");
+            await File.WriteAllTextAsync(file, "file task", TestContext.Current.CancellationToken);
             using (provider)
             {
                 await CliCommands.ExecuteAsync(
@@ -247,8 +247,8 @@ public sealed class CliCommandsTests
             await Assert.ThrowsAsync<IOException>(() =>
                 CliCommands.SaveOutputAsync(file, "new", false, TestContext.Current.CancellationToken));
             await CliCommands.SaveOutputAsync(file, "Привет", true, TestContext.Current.CancellationToken);
-            Assert.Equal("Привет", await File.ReadAllTextAsync(file));
-            Assert.Equal("Привет", System.Text.Encoding.UTF8.GetString(await File.ReadAllBytesAsync(file)));
+            Assert.Equal("Привет", await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
+            Assert.Equal("Привет", System.Text.Encoding.UTF8.GetString(await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken)));
             Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(file)!,
                 "." + Path.GetFileName(file) + ".*.tmp"));
         }
@@ -327,7 +327,7 @@ public sealed class CliProcessTests
             context.Response.ContentLength64 = bytes.Length;
             await context.Response.OutputStream.WriteAsync(bytes);
             context.Response.Close();
-        });
+        }, TestContext.Current.CancellationToken);
         var serverId = Guid.NewGuid();
         var savedAgent = new AgentTemplateDefinition
         {
@@ -345,10 +345,8 @@ public sealed class CliProcessTests
             ApiKey = "test-key",
             BaseUrl = $"http://127.0.0.1:{port}/v1"
         };
-        await File.WriteAllTextAsync(
-            Path.Combine(userData, "agent_templates.json"), JsonSerializer.Serialize(new[] { savedAgent }));
-        await File.WriteAllTextAsync(
-            Path.Combine(userData, "llm_servers.json"), JsonSerializer.Serialize(new[] { server }));
+        await File.WriteAllTextAsync(Path.Combine(userData, "agent_templates.json"), JsonSerializer.Serialize(new[] { savedAgent }), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(userData, "llm_servers.json"), JsonSerializer.Serialize(new[] { server }), TestContext.Current.CancellationToken);
         try
         {
             using var process = new Process();
@@ -371,8 +369,7 @@ public sealed class CliProcessTests
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "OllamaChat", "logs", "cli-errors.log");
             var diagnosticText = File.Exists(diagnosticsPath)
-                ? await File.ReadAllTextAsync(diagnosticsPath)
-                : "no diagnostic log";
+                ? await File.ReadAllTextAsync(diagnosticsPath, TestContext.Current.CancellationToken) : "no diagnostic log";
             var incidentOffset = diagnosticText.LastIndexOf(" incident=", StringComparison.Ordinal);
             var diagnosticTail = incidentOffset >= 0
                 ? diagnosticText[(diagnosticText.LastIndexOf('\n', incidentOffset) + 1)..]
@@ -384,7 +381,7 @@ public sealed class CliProcessTests
                 $"CLI exited with {process.ExitCode}. stderr: {stderr}. Diagnostics: {diagnosticTail}");
             Assert.Equal("Process fixture answer", stdout);
             Assert.Equal(string.Empty, stderr);
-            await serverTask.WaitAsync(TimeSpan.FromSeconds(10));
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             Assert.False(File.Exists(Path.Combine(userData, "saved_chats.json")));
             Assert.False(File.Exists(Path.Combine(userData, "scheduled_tasks.json")));
         }
@@ -414,7 +411,7 @@ public sealed class CliProcessTests
         var agent = new AgentTemplateDefinition { AgentName = "ExistingGuiAgent" };
         var savedAgents = Path.Combine(userData, "agent_templates.json");
         var originalJson = System.Text.Json.JsonSerializer.Serialize(new[] { agent });
-        await File.WriteAllTextAsync(savedAgents, originalJson);
+        await File.WriteAllTextAsync(savedAgents, originalJson, TestContext.Current.CancellationToken);
         try
         {
             using var process = new Process();
@@ -437,7 +434,7 @@ public sealed class CliProcessTests
             Assert.Contains(agent.Id.ToString("D"), await stdout);
             Assert.Contains("ExistingGuiAgent", await stdout);
             Assert.Equal("", await stderr);
-            Assert.Equal(originalJson, await File.ReadAllTextAsync(savedAgents));
+            Assert.Equal(originalJson, await File.ReadAllTextAsync(savedAgents, TestContext.Current.CancellationToken));
             Assert.Single(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories));
         }
         finally { Directory.Delete(root, recursive: true); }

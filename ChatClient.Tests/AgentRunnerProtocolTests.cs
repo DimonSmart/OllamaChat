@@ -1,6 +1,6 @@
-using Microsoft.Extensions.AI;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Runtime.CompilerServices;

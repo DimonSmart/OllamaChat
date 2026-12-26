@@ -1,12 +1,12 @@
-using ChatClient.Api.Services.Sandbox;
 using ChatClient.Api.Client.Services.Agentic;
+using ChatClient.Api.Services.Sandbox;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
-using Microsoft.Extensions.AI;
-using System.Text.Json;
 using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Text.Json;
 
 namespace ChatClient.Tests;
 

@@ -1,12 +1,12 @@
-using System.IO.Compression;
-using System.Net;
-using System.Text;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
 using ChatClient.Domain.Models;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.IO.Compression;
+using System.Net;
+using System.Text;
 
 namespace ChatClient.Tests;
 

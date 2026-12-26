@@ -10,8 +10,8 @@ public class HumanInputToolTests
     public async Task ReplyResumesOnlyTheRequestThatWasAnswered()
     {
         using var mailbox = new ChatElicitationMailbox();
-        var first = HumanInputTool.AskAsync(mailbox, "First", "Name?", default);
-        var second = HumanInputTool.AskAsync(mailbox, "Second", "Language?", default);
+        var first = HumanInputTool.AskAsync(mailbox, "First", "Name?", TestContext.Current.CancellationToken);
+        var second = HumanInputTool.AskAsync(mailbox, "Second", "Language?", TestContext.Current.CancellationToken);
         var request = mailbox.Pending.Single(x => x.Prompt.ServerName == "First");
         Assert.False(first.IsCompleted);
         Assert.True(mailbox.Respond(request.Id, McpElicitationResponse.Accept(new Dictionary<string, object?> { ["answer"] = "Dmitry" })));

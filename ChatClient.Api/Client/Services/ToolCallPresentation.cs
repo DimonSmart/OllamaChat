@@ -1,5 +1,5 @@
-using System.Text.Json;
 using ChatClient.Domain.Models;
+using System.Text.Json;
 
 namespace ChatClient.Api.Client.Services;
 

@@ -2,21 +2,21 @@ using ChatClient.Api;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
 using ChatClient.Api.Services.Dreaming;
+using ChatClient.Api.Services.Rag;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Data.Sqlite;
-using ChatClient.Api.Services.Rag;
 using DimonSmart.LocalVectorSearch;
 using DimonSmart.LocalVectorSearch.Embeddings;
 using DimonSmart.LocalVectorSearchMcp.Core.Embeddings;
 using DimonSmart.LocalVectorSearchMcp.Core.Search;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace ChatClient.Tests;
 

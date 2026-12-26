@@ -53,7 +53,7 @@ public sealed class ContextCaptureChatClientTests
         var store = new ContextCaptureStore();
         var fake = new FakeClient();
         using var client = Observe(fake, store);
-        var stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hello")]);
+        var stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
         Assert.Empty(store.GetInvocations());
 
         var observed = new List<ChatResponseUpdate>();
@@ -75,9 +75,9 @@ public sealed class ContextCaptureChatClientTests
     {
         var store = new ContextCaptureStore();
         using var client = Observe(new FakeClient(), store);
-        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "old secret")]);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "old secret")], cancellationToken: TestContext.Current.CancellationToken);
         store.Mode = ContextCaptureMode.FullContext;
-        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "new secret")]);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "new secret")], cancellationToken: TestContext.Current.CancellationToken);
         var calls = store.GetInvocations();
         Assert.Equal(2, calls.Count);
         Assert.All(store.GetSegments(calls[0].InvocationId), x => Assert.Null(x.BlobId));
@@ -85,7 +85,7 @@ public sealed class ContextCaptureChatClientTests
         Assert.Contains("new secret", store.GetContent(newer.BlobId)!.Content);
 
         store.Mode = ContextCaptureMode.MetadataOnly;
-        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "later secret")]);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "later secret")], cancellationToken: TestContext.Current.CancellationToken);
         Assert.All(store.GetSegments(store.GetInvocations()[2].InvocationId), x => Assert.Null(x.BlobId));
         store.ClearContent();
         Assert.Null(store.GetContent(newer.BlobId));
@@ -99,12 +99,12 @@ public sealed class ContextCaptureChatClientTests
         var fake = new FakeClient();
         using var client = Observe(fake, store);
         store.Mode = ContextCaptureMode.Off;
-        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "uncaptured")]);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "uncaptured")], cancellationToken: TestContext.Current.CancellationToken);
         Assert.Empty(store.GetInvocations());
 
         store.Mode = ContextCaptureMode.FullContext;
         for (int i = 0; i < 4; i++)
-            await client.GetResponseAsync([new ChatMessage(ChatRole.User, "sensitive text")]);
+            await client.GetResponseAsync([new ChatMessage(ChatRole.User, "sensitive text")], cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(5, fake.NonStreamingCalls);
         var calls = store.GetInvocations();
         Assert.Equal(2, calls.Count);
@@ -133,7 +133,7 @@ public sealed class ContextCaptureChatClientTests
         var store = new ContextCaptureStore();
         var fake = new FakeClient { Failure = new InvalidOperationException("provider failed") };
         using var client = Observe(fake, store);
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "hello")]));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
         Assert.Same(fake.Failure, ex);
         Assert.Equal(ContextInvocationStatus.Failed, Assert.Single(store.GetInvocations()).Status);
     }

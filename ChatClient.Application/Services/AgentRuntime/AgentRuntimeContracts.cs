@@ -1,7 +1,7 @@
-using Microsoft.Extensions.AI;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
+using Microsoft.Extensions.AI;
 
 namespace ChatClient.Application.Services.AgentRuntime;
 

@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.DataProtection;
 using ChatClient.Api.AgentWorkflows;
 using ChatClient.Api.AgentWorkflows.GroupChat;
 using ChatClient.Api.AgentWorkflows.Runtime;
@@ -22,6 +21,7 @@ using ChatClient.Application.Services.WorkflowState;
 using ChatClient.Infrastructure.Repositories;
 using ChatClient.Infrastructure.Services.WorkflowState;
 using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

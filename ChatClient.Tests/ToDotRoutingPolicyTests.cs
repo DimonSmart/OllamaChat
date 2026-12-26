@@ -104,7 +104,9 @@ public sealed class ToDotRoutingPolicyTests
                 .ReturnsAsync(new ResolvedWorkspace(workspace, root.FullName));
             var descriptor = new AgentDefinitionDescriptor
             {
-                Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()), Name = "Coding", RuntimeKind = AgentRuntimeKind.LlmAgent,
+                Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()),
+                Name = "Coding",
+                RuntimeKind = AgentRuntimeKind.LlmAgent,
                 LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true }
             };
             var policy = new ToDotRoutingSettings { WorkspaceId = workspace, SharedSandboxProfileId = sandbox };

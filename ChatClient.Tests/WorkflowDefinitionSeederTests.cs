@@ -264,7 +264,7 @@ public sealed class WorkflowDefinitionSeederTests
             IWorkflowDefinitionRepository repository = new WorkflowDefinitionRepository(configuration,
                 loggerFactory.CreateLogger<WorkflowDefinitionRepository>());
             var compiler = new WorkflowDefinitionCompiler(new WorkflowDefinitionValidator());
-            var source = await File.ReadAllTextAsync(Path.Combine(GetApiRoot(), "Data", "workflows", "philosopher-battle-group-chat.workflow.csx"));
+            var source = await File.ReadAllTextAsync(Path.Combine(GetApiRoot(), "Data", "workflows", "philosopher-battle-group-chat.workflow.csx"), TestContext.Current.CancellationToken);
             source = "// My customized debate\n" + source;
             var saved = new SavedWorkflowDefinition
             {
@@ -286,7 +286,7 @@ public sealed class WorkflowDefinitionSeederTests
             Assert.Equal(saved.CreatedAt, migrated.CreatedAt);
             Assert.Equal("Custom debate", migrated.DisplayName);
             Assert.Equal(source, migrated.SourceCode);
-            Assert.Equal("philosopher-battle-group-chat", (await compiler.CompileAsync(migrated.SourceCode)).WorkflowId);
+            Assert.Equal("philosopher-battle-group-chat", (await compiler.CompileAsync(migrated.SourceCode, TestContext.Current.CancellationToken)).WorkflowId);
 
             await seeder.SeedAsync();
             var second = Assert.Single(await repository.GetAllAsync(cancellationToken: TestContext.Current.CancellationToken));

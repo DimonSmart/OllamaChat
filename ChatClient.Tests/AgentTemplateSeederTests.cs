@@ -236,12 +236,12 @@ public sealed class AgentTemplateSeederTests
                     }]
                 },
                 new AgentTemplateDefinition { Id = defaultId, AgentName = "Default Assistant", Content = defaultContent }
-            ]);
+            ], TestContext.Current.CancellationToken);
 
             var seeder = new AgentTemplateSeeder(repository, configuration,
                 new StubHostEnvironment(root.FullName), loggerFactory.CreateLogger<AgentTemplateSeeder>());
             await seeder.SeedAsync();
-            var all = await repository.GetAllAsync();
+            var all = await repository.GetAllAsync(TestContext.Current.CancellationToken);
             var code = Assert.Single(all, agent => agent.Id == codeId);
             var assistant = Assert.Single(all, agent => agent.Id == defaultId);
             if (customized)
@@ -268,7 +268,7 @@ public sealed class AgentTemplateSeederTests
                 Assert.Equal(new[] { "profile_get_all", "profile_set" }, Assert.Single(assistant.McpServerBindings, b => b.ServerId == Guid.Parse("c8c4a3cf-e2d5-4f4d-9a6f-4504e322a2b3")).SelectedTools);
             var updatedAt = code.UpdatedAt;
             await seeder.SeedAsync();
-            Assert.Equal(updatedAt, Assert.Single(await repository.GetAllAsync(), a => a.Id == codeId).UpdatedAt);
+            Assert.Equal(updatedAt, Assert.Single(await repository.GetAllAsync(TestContext.Current.CancellationToken), a => a.Id == codeId).UpdatedAt);
         }
         finally
         {

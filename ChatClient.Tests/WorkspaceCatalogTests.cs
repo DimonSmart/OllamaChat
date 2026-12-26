@@ -42,19 +42,19 @@ public sealed class WorkspaceCatalogTests
                 Id = Guid.NewGuid(),
                 Name = " Project ",
                 Path = folder + Path.DirectorySeparatorChar
-            });
+            }, TestContext.Current.CancellationToken);
             Assert.NotEqual(Guid.Empty, created.Id);
             Assert.Equal("Project", created.Name);
             Assert.Equal(1, created.Revision);
             Assert.Equal(folder, created.Path);
-            Assert.Equal(created.Id, (await resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: created.Id)))!.SourceWorkspaceId);
+            Assert.Equal(created.Id, (await resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: created.Id), TestContext.Current.CancellationToken))!.SourceWorkspaceId);
 
             var modified = created.Clone();
             modified.Name = "New name";
-            await service.UpdateAsync(modified);
-            Assert.Equal(2, (await service.GetByIdAsync(created.Id))!.Revision);
-            await service.DeleteAsync(created.Id, revision: 2);
-            Assert.Empty(await service.GetAllAsync());
+            await service.UpdateAsync(modified, TestContext.Current.CancellationToken);
+            Assert.Equal(2, (await service.GetByIdAsync(created.Id, TestContext.Current.CancellationToken))!.Revision);
+            await service.DeleteAsync(created.Id, revision: 2, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Empty(await service.GetAllAsync(TestContext.Current.CancellationToken));
             Assert.True(File.Exists(Path.Combine(folder, "README.md")));
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -71,19 +71,19 @@ public sealed class WorkspaceCatalogTests
             Directory.CreateDirectory(one);
             Directory.CreateDirectory(two);
             var (service, _) = Create(root);
-            var first = await service.CreateAsync(new WorkspaceDefinition { Name = "One", Path = one });
+            var first = await service.CreateAsync(new WorkspaceDefinition { Name = "One", Path = one }, TestContext.Current.CancellationToken);
             await Assert.ThrowsAsync<WorkspaceException>(() =>
-                service.CreateAsync(new WorkspaceDefinition { Name = " one ", Path = two }));
+                service.CreateAsync(new WorkspaceDefinition { Name = " one ", Path = two }, TestContext.Current.CancellationToken));
             await Assert.ThrowsAsync<WorkspaceException>(() =>
-                service.CreateAsync(new WorkspaceDefinition { Name = "Other", Path = one }));
-            var second = await service.CreateAsync(new WorkspaceDefinition { Name = "Two", Path = two });
+                service.CreateAsync(new WorkspaceDefinition { Name = "Other", Path = one }, TestContext.Current.CancellationToken));
+            var second = await service.CreateAsync(new WorkspaceDefinition { Name = "Two", Path = two }, TestContext.Current.CancellationToken);
             var update = first.Clone();
             update.Name = "Renamed";
-            await service.UpdateAsync(update);
-            await Assert.ThrowsAsync<WorkspaceException>(() => service.UpdateAsync(first));
-            await Assert.ThrowsAsync<WorkspaceException>(() => service.DeleteAsync(first.Id, first.Revision));
-            Assert.Equal(2, (await service.GetAllAsync()).Count);
-            Assert.NotNull(await service.GetByIdAsync(second.Id));
+            await service.UpdateAsync(update, TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<WorkspaceException>(() => service.UpdateAsync(first, TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<WorkspaceException>(() => service.DeleteAsync(first.Id, first.Revision, TestContext.Current.CancellationToken));
+            Assert.Equal(2, (await service.GetAllAsync(TestContext.Current.CancellationToken)).Count);
+            Assert.NotNull(await service.GetByIdAsync(second.Id, TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -104,10 +104,10 @@ public sealed class WorkspaceCatalogTests
             }).ToArray();
             await Task.WhenAll(paths.Select((p, i) => (i % 2 == 0 ? left : right)
                 .CreateAsync(new WorkspaceDefinition { Name = "Workspace " + i, Path = p })));
-            var all = await left.GetAllAsync();
+            var all = await left.GetAllAsync(TestContext.Current.CancellationToken);
             Assert.Equal(paths.Length, all.Count);
             all[0].Name = "Modified outside repository";
-            Assert.DoesNotContain((await right.GetAllAsync()), x => x.Name == "Modified outside repository");
+            Assert.DoesNotContain((await right.GetAllAsync(TestContext.Current.CancellationToken)), x => x.Name == "Modified outside repository");
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -126,7 +126,7 @@ public sealed class WorkspaceCatalogTests
             {
                 Name = "Original",
                 Path = folder
-            });
+            }, TestContext.Current.CancellationToken);
             var first = saved.Clone();
             var second = saved.Clone();
             first.Name = "First";
@@ -147,7 +147,7 @@ public sealed class WorkspaceCatalogTests
                 AttemptAsync(secondService, second));
             Assert.Contains("success", outcomes);
             Assert.Contains("workspace_revision_conflict", outcomes);
-            Assert.Equal(2, (await firstService.GetByIdAsync(saved.Id))!.Revision);
+            Assert.Equal(2, (await firstService.GetByIdAsync(saved.Id, TestContext.Current.CancellationToken))!.Revision);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -163,11 +163,11 @@ public sealed class WorkspaceCatalogTests
         {
             var file = Path.Combine(root, "UserData", "workspaces.json");
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            await File.WriteAllTextAsync(file, invalid);
+            await File.WriteAllTextAsync(file, invalid, TestContext.Current.CancellationToken);
             var (service, _) = Create(root);
             await Assert.ThrowsAnyAsync<Exception>(() =>
-                service.CreateAsync(new WorkspaceDefinition { Name = "New", Path = root }));
-            Assert.Equal(invalid, await File.ReadAllTextAsync(file));
+                service.CreateAsync(new WorkspaceDefinition { Name = "New", Path = root }, TestContext.Current.CancellationToken));
+            Assert.Equal(invalid, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -179,7 +179,7 @@ public sealed class WorkspaceCatalogTests
         try
         {
             var (service, _) = Create(root);
-            Assert.Empty(await service.GetAllAsync());
+            Assert.Empty(await service.GetAllAsync(TestContext.Current.CancellationToken));
             Assert.False(Directory.Exists(Path.Combine(root, "UserData")));
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -192,17 +192,17 @@ public sealed class WorkspaceCatalogTests
         try
         {
             var (_, resolver) = Create(root);
-            Assert.Null(await resolver.ResolveAsync(new WorkspaceSelection()));
+            Assert.Null(await resolver.ResolveAsync(new WorkspaceSelection(), TestContext.Current.CancellationToken));
             await Assert.ThrowsAsync<WorkspaceException>(() =>
-                resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: Guid.Empty)));
+                resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: Guid.Empty), TestContext.Current.CancellationToken));
             await Assert.ThrowsAsync<WorkspaceException>(() =>
-                resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: Guid.NewGuid())));
+                resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: Guid.NewGuid()), TestContext.Current.CancellationToken));
             await Assert.ThrowsAsync<WorkspaceException>(() =>
-                resolver.ResolveAsync(new WorkspaceSelection(DirectPath: "relative")));
+                resolver.ResolveAsync(new WorkspaceSelection(DirectPath: "relative"), TestContext.Current.CancellationToken));
             await Assert.ThrowsAsync<WorkspaceException>(() =>
-                resolver.ResolveAsync(new WorkspaceSelection(Guid.NewGuid(), root)));
+                resolver.ResolveAsync(new WorkspaceSelection(Guid.NewGuid(), root), TestContext.Current.CancellationToken));
             await Assert.ThrowsAsync<WorkspaceException>(() =>
-                resolver.ResolveAsync(new WorkspaceSelection(DirectPath: Path.Combine(root, "missing"))));
+                resolver.ResolveAsync(new WorkspaceSelection(DirectPath: Path.Combine(root, "missing")), TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -218,11 +218,11 @@ public sealed class WorkspaceCatalogTests
             Directory.CreateDirectory(a);
             Directory.CreateDirectory(b);
             var (service, resolver) = Create(root);
-            var item = await service.CreateAsync(new WorkspaceDefinition { Name = "A", Path = a });
-            var original = await resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: item.Id));
+            var item = await service.CreateAsync(new WorkspaceDefinition { Name = "A", Path = a }, TestContext.Current.CancellationToken);
+            var original = await resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: item.Id), TestContext.Current.CancellationToken);
             item.Path = b;
-            await service.UpdateAsync(item);
-            var next = await resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: item.Id));
+            await service.UpdateAsync(item, TestContext.Current.CancellationToken);
+            var next = await resolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: item.Id), TestContext.Current.CancellationToken);
             Assert.Equal(a, original!.Path);
             Assert.Equal(b, next!.Path);
         }

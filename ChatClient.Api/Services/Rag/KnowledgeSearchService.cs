@@ -1,7 +1,7 @@
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
-using HybridRanker = DimonSmart.LocalVectorSearchMcp.Core.Search.HybridRanker;
 using Microsoft.ML.Tokenizers;
+using HybridRanker = DimonSmart.LocalVectorSearchMcp.Core.Search.HybridRanker;
 
 namespace ChatClient.Api.Services.Rag;
 

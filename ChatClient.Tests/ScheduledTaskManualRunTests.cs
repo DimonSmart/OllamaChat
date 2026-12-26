@@ -94,7 +94,7 @@ public sealed class ScheduledTaskManualRunTests
         var started = await coordinator.RunNowAsync(id);
         Assert.True(started.Accepted);
         Assert.False((await coordinator.RunNowAsync(Guid.NewGuid())).Accepted);
-        await fake.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await fake.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.False(coordinator.Cancel(Guid.NewGuid()));
         Assert.True(coordinator.Cancel(started.Run!.ManualRunId));
         Assert.False(coordinator.Cancel(started.Run.ManualRunId));
@@ -122,7 +122,7 @@ public sealed class ScheduledTaskManualRunTests
             Options.Create(new ScheduledTaskManualRunOptions()), TimeProvider.System,
             NullLogger<ScheduledTaskManualRunService>.Instance);
         var started = await coordinator.RunNowAsync(id);
-        await fake.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await fake.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         coordinator.TimerDeleted(id);
         await WaitUntil(() => coordinator.Current is null);
         Assert.Null(coordinator.ForTimer(id));
@@ -137,7 +137,7 @@ public sealed class ScheduledTaskManualRunTests
         var request = new ChatClient.Application.Services.Agentic.SessionToolApprovalRequest(
             "approval", "dangerous", "agent", "secret", ChatClient.Application.Services.Agentic.ToolApprovalSessionScope.Tool, null);
         Assert.Equal(ChatClient.Application.Services.Agentic.ToolApprovalDecision.Deny,
-            await approval.RequestApprovalAsync(request));
+            await approval.RequestApprovalAsync(request, TestContext.Current.CancellationToken));
         Assert.Equal(1, approval.RequestCount);
         Assert.Null(approval.PendingRequest);
         Assert.False(approval.TryRespond("approval",

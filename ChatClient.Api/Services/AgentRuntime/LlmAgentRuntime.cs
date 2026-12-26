@@ -1,10 +1,10 @@
-using Microsoft.Extensions.AI;
 using ChatClient.Application.Helpers;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
+using Microsoft.Extensions.AI;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Channels;

@@ -1,5 +1,5 @@
-using ChatClient.Domain.Models;
 using ChatClient.Api.Services.ToDot;
+using ChatClient.Domain.Models;
 
 namespace ChatClient.Api.Client.Services;
 

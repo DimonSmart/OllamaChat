@@ -1,7 +1,7 @@
-using System.Text.RegularExpressions;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
 using ChatClient.Infrastructure.Helpers;
+using System.Text.RegularExpressions;
 
 namespace ChatClient.Api.Services;
 

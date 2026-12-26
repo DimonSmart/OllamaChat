@@ -1,8 +1,8 @@
 using ChatClient.Api;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
-using ChatClient.Api.Services.ToDot;
 using ChatClient.Api.Services.Dreaming;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
 using Microsoft.AspNetCore.Builder;
@@ -87,7 +87,7 @@ public sealed class ToDotDreamingRecallResumeTests
                 var prior = (await ToDotTaskStore.ReadAsync(chatRoot, token)).Select(t => t.Id).ToHashSet();
                 var input = "Returning to FigVam: what was the transient staging diagnostic identifier for hosted OAuth? Ask FigVam to search its Dreaming memories and recover the exact value.";
                 Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(toDot.Id, input, cancellationToken: token));
-                var accepted = Assert.Single((await ToDotTaskStore.ReadAsync(chatRoot, token)).Where(t => !prior.Contains(t.Id)));
+                var accepted = Assert.Single((await ToDotTaskStore.ReadAsync(chatRoot, token)), t => !prior.Contains(t.Id));
                 Assert.Equal(figVam.Id, accepted.TopicChatId);
                 Assert.True(accepted.RecallMemory);
                 ToDotTask task;

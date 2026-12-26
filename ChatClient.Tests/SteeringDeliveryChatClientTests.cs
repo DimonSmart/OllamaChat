@@ -21,7 +21,7 @@ public sealed class SteeringDeliveryChatClientTests
         monitor.Delivered += delivered.Add;
         var message = Tagged(id);
 
-        var stream = client.GetStreamingResponseAsync([message]);
+        var stream = client.GetStreamingResponseAsync([message], cancellationToken: TestContext.Current.CancellationToken);
         Assert.Empty(delivered);
         Assert.Equal(0, fake.Calls);
 
@@ -41,7 +41,7 @@ public sealed class SteeringDeliveryChatClientTests
         using var client = new SteeringDeliveryChatClient(fake, monitor);
         var delivered = new List<Guid>();
         monitor.Delivered += delivered.Add;
-        var stream = client.GetStreamingResponseAsync([Tagged(Guid.NewGuid())]);
+        var stream = client.GetStreamingResponseAsync([Tagged(Guid.NewGuid())], cancellationToken: TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
@@ -68,7 +68,7 @@ public sealed class SteeringDeliveryChatClientTests
             new ChatMessage(ChatRole.User, "ordinary"),
             Tagged(id),
             new ChatMessage(ChatRole.Assistant, "unrelated")
-        ]).WithCancellation(TestContext.Current.CancellationToken))
+        ], cancellationToken: TestContext.Current.CancellationToken).WithCancellation(TestContext.Current.CancellationToken))
         {
         }
 

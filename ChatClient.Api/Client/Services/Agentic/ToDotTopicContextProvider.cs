@@ -1,6 +1,6 @@
+using ChatClient.Api.Services.ToDot;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using ChatClient.Api.Services.ToDot;
 
 #pragma warning disable MAAI001
 

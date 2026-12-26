@@ -1,8 +1,8 @@
-using System.Runtime.CompilerServices;
 using ChatClient.Api.Services;
 using ChatClient.Domain.Models;
 using ChatClient.Tests.LlmCassettes;
 using Microsoft.Extensions.AI;
+using System.Runtime.CompilerServices;
 
 namespace ChatClient.Tests;
 
@@ -36,41 +36,41 @@ public sealed class LlmCassetteTests
 
         var record = new LlmCassette(files.Path, record: true);
         using (var client = await new CassetteChatClientFactory(new FakeFactory(scripted), record)
-                   .CreateAsync(new ServerModel(Guid.NewGuid(), "test-model")))
+                   .CreateAsync(new ServerModel(Guid.NewGuid(), "test-model"), TestContext.Current.CancellationToken))
         {
-            var first = await client.GetResponseAsync([user], options);
+            var first = await client.GetResponseAsync([user], options, TestContext.Current.CancellationToken);
             Assert.Equal("call-42", Assert.IsType<FunctionCallContent>(first.Messages[0].Contents[0]).CallId);
-            var second = await client.GetResponseAsync([user, first.Messages[0], toolResult], options);
+            var second = await client.GetResponseAsync([user, first.Messages[0], toolResult], options, TestContext.Current.CancellationToken);
             Assert.Equal("Blue Parrot", second.Text);
         }
-        await record.CompleteAsync();
+        await record.CompleteAsync(TestContext.Current.CancellationToken);
 
         var replay = new LlmCassette(files.Path);
         using (var client = await new CassetteChatClientFactory(new ThrowingFactory(), replay)
-                   .CreateAsync(new ServerModel(Guid.NewGuid(), "test-model")))
+                   .CreateAsync(new ServerModel(Guid.NewGuid(), "test-model"), TestContext.Current.CancellationToken))
         {
-            var first = await client.GetResponseAsync([user], options);
+            var first = await client.GetResponseAsync([user], options, TestContext.Current.CancellationToken);
             var restoredCall = Assert.IsType<FunctionCallContent>(first.Messages[0].Contents[0]);
             Assert.Equal("call-42", restoredCall.CallId);
             Assert.Equal("read_file", restoredCall.Name);
-            var second = await client.GetResponseAsync([user, first.Messages[0], toolResult], options);
+            var second = await client.GetResponseAsync([user, first.Messages[0], toolResult], options, TestContext.Current.CancellationToken);
             Assert.Equal("Blue Parrot", second.Text);
         }
-        await replay.CompleteAsync();
+        await replay.CompleteAsync(TestContext.Current.CancellationToken);
 
         var mismatch = new LlmCassette(files.Path);
         using (var client = await new CassetteChatClientFactory(new ThrowingFactory(), mismatch)
-                   .CreateAsync(new ServerModel(Guid.NewGuid(), "test-model")))
+                   .CreateAsync(new ServerModel(Guid.NewGuid(), "test-model"), TestContext.Current.CancellationToken))
         {
-            var first = await client.GetResponseAsync([user], options);
+            var first = await client.GetResponseAsync([user], options, TestContext.Current.CancellationToken);
             var changed = new ChatMessage(ChatRole.Tool,
                 [new FunctionResultContent("call-42", new { text = "Project: Red Parrot", count = 2 })]);
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                client.GetResponseAsync([user, first.Messages[0], changed], options));
+                client.GetResponseAsync([user, first.Messages[0], changed], options, TestContext.Current.CancellationToken));
             Assert.Contains("Exchange: 2", error.Message);
             Assert.Contains("request.messages[2].contents[0].result", error.Message);
         }
-        await Assert.ThrowsAsync<InvalidOperationException>(() => mismatch.CompleteAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => mismatch.CompleteAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -82,39 +82,38 @@ public sealed class LlmCassetteTests
         using (var wrapped = new RecordingChatClient(client, record))
         {
             record.ClaimClient();
-            var recorded = await Collect(wrapped.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "stream")]));
+            var recorded = await Collect(wrapped.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "stream")], cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(3, recorded.Count);
         }
-        await record.CompleteAsync();
+        await record.CompleteAsync(TestContext.Current.CancellationToken);
 
         var replay = new LlmCassette(files.Path);
         replay.ClaimClient();
         using var playback = new ReplayChatClient(replay);
-        var updates = await Collect(playback.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "stream")]));
+        var updates = await Collect(playback.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "stream")], cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(3, updates.Count);
         Assert.Equal("hello ", updates[0].Text);
         Assert.Equal("call-7", Assert.IsType<FunctionCallContent>(updates[1].Contents[0]).CallId);
         Assert.Equal("world", updates[2].Text);
-        await replay.CompleteAsync();
+        await replay.CompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
     public async Task AbortedStreamCannotOverwriteExistingCassette()
     {
         using var files = new Fixture();
-        await File.WriteAllTextAsync(files.Path, "previous contents");
+        await File.WriteAllTextAsync(files.Path, "previous contents", TestContext.Current.CancellationToken);
         var record = new LlmCassette(files.Path, record: true);
         record.ClaimClient();
         using (var client = new RecordingChatClient(new ScriptedClient(), record))
         {
-            await foreach (var update in client.GetStreamingResponseAsync(
-                [new ChatMessage(ChatRole.User, "stream")]))
+            await foreach (var update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "stream")], cancellationToken: TestContext.Current.CancellationToken))
             {
                 break;
             }
         }
-        await Assert.ThrowsAsync<InvalidOperationException>(() => record.CompleteAsync());
-        Assert.Equal("previous contents", await File.ReadAllTextAsync(files.Path));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => record.CompleteAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("previous contents", await File.ReadAllTextAsync(files.Path, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -126,17 +125,17 @@ public sealed class LlmCassetteTests
         var record = new LlmCassette(files.Path, record: true, workspaceRoot: oldRoot);
         record.ClaimClient();
         using (var client = new RecordingChatClient(new FixedFunctionClient(oldRoot), record))
-            await client.GetResponseAsync([new ChatMessage(ChatRole.User, oldRoot + "/README.md")]);
-        await record.CompleteAsync();
-        Assert.Contains("{{WORKSPACE_ROOT}}", await File.ReadAllTextAsync(files.Path));
+            await client.GetResponseAsync([new ChatMessage(ChatRole.User, oldRoot + "/README.md")], cancellationToken: TestContext.Current.CancellationToken);
+        await record.CompleteAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("{{WORKSPACE_ROOT}}", await File.ReadAllTextAsync(files.Path, TestContext.Current.CancellationToken));
 
         var replay = new LlmCassette(files.Path, workspaceRoot: newRoot);
         replay.ClaimClient();
         using var playback = new ReplayChatClient(replay);
-        var result = await playback.GetResponseAsync([new ChatMessage(ChatRole.User, newRoot + "/README.md")]);
+        var result = await playback.GetResponseAsync([new ChatMessage(ChatRole.User, newRoot + "/README.md")], cancellationToken: TestContext.Current.CancellationToken);
         var call = Assert.IsType<FunctionCallContent>(result.Messages[0].Contents[0]);
         Assert.Contains("cassette-new", call.Arguments!["path"]!.ToString());
-        await replay.CompleteAsync();
+        await replay.CompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -145,9 +144,9 @@ public sealed class LlmCassetteTests
         using var files = new Fixture();
         var record = new LlmCassette(files.Path, record: true);
         var factory = new CassetteChatClientFactory(new FakeFactory(new ScriptedClient()), record);
-        using var client = await factory.CreateAsync(new ServerModel(Guid.NewGuid(), "model"));
+        using var client = await factory.CreateAsync(new ServerModel(Guid.NewGuid(), "model"), TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            factory.CreateAsync(new ServerModel(Guid.NewGuid(), "model")));
+            factory.CreateAsync(new ServerModel(Guid.NewGuid(), "model"), TestContext.Current.CancellationToken));
         using var active = record.Enter();
         Assert.Throws<InvalidOperationException>(() => record.Enter());
     }
@@ -171,8 +170,8 @@ public sealed class LlmCassetteTests
         record.ClaimClient();
         using (var client = new RecordingChatClient(new ScriptedClient(
                    new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok"))), record))
-            await client.GetResponseAsync([input], recordOptions);
-        await record.CompleteAsync();
+            await client.GetResponseAsync([input], recordOptions, TestContext.Current.CancellationToken);
+        await record.CompleteAsync(TestContext.Current.CancellationToken);
 
         var replay = new LlmCassette(files.Path);
         replay.ClaimClient();
@@ -187,7 +186,7 @@ public sealed class LlmCassetteTests
             AdditionalProperties = new AdditionalPropertiesDictionary { ["repeat_penalty"] = 1.2 }
         };
         var mismatch = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => playback.GetResponseAsync([input], changedOptions));
+            () => playback.GetResponseAsync([input], changedOptions, TestContext.Current.CancellationToken));
         Assert.Contains("request.tools[0].schema", mismatch.Message);
     }
 
@@ -203,16 +202,16 @@ public sealed class LlmCassetteTests
                    new ChatResponse(new ChatMessage(ChatRole.Assistant, "one")),
                    new ChatResponse(new ChatMessage(ChatRole.Assistant, "two"))), record))
         {
-            await client.GetResponseAsync([new ChatMessage(ChatRole.User, "one")]);
-            await client.GetResponseAsync([new ChatMessage(ChatRole.User, "two")]);
+            await client.GetResponseAsync([new ChatMessage(ChatRole.User, "one")], cancellationToken: TestContext.Current.CancellationToken);
+            await client.GetResponseAsync([new ChatMessage(ChatRole.User, "two")], cancellationToken: TestContext.Current.CancellationToken);
         }
-        await record.CompleteAsync();
+        await record.CompleteAsync(TestContext.Current.CancellationToken);
 
         var replay = new LlmCassette(files.Path);
         replay.ClaimClient();
         using var playback = new ReplayChatClient(replay);
-        await playback.GetResponseAsync([new ChatMessage(ChatRole.User, "one")]);
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => replay.CompleteAsync());
+        await playback.GetResponseAsync([new ChatMessage(ChatRole.User, "one")], cancellationToken: TestContext.Current.CancellationToken);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => replay.CompleteAsync(TestContext.Current.CancellationToken));
         Assert.Contains("unused exchanges", ex.Message);
     }
 
@@ -223,14 +222,14 @@ public sealed class LlmCassetteTests
         var record = new LlmCassette(files.Path, record: true);
         record.ClaimClient();
         using var client = new RecordingChatClient(new ScriptedClient(), record);
-        var stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hello")]);
-        var enumerator = stream.GetAsyncEnumerator();
+        var stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
+        var enumerator = stream.GetAsyncEnumerator(TestContext.Current.CancellationToken);
         Assert.True(await enumerator.MoveNextAsync());
         try
         {
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => client.GetResponseAsync([new ChatMessage(ChatRole.User, "second")]));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => record.CompleteAsync());
+                () => client.GetResponseAsync([new ChatMessage(ChatRole.User, "second")], cancellationToken: TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => record.CompleteAsync(TestContext.Current.CancellationToken));
         }
         finally { await enumerator.DisposeAsync(); }
     }

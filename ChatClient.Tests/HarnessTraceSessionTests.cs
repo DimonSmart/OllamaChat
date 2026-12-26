@@ -77,8 +77,8 @@ public sealed class HarnessTraceSessionTests
         using var sessionB = new HarnessTraceSession(hub, NullLogger<HarnessTraceSession>.Instance);
 
         await Task.WhenAll(
-            Task.Run(() => Capture(sessionA, "A")),
-            Task.Run(() => Capture(sessionB, "B")));
+            Task.Run(() => Capture(sessionA, "A"), TestContext.Current.CancellationToken),
+            Task.Run(() => Capture(sessionB, "B"), TestContext.Current.CancellationToken));
 
         Assert.All(Assert.Single(sessionA.GetSnapshot().Runs).Spans, span => Assert.StartsWith("A", span.DisplayName));
         Assert.All(Assert.Single(sessionB.GetSnapshot().Runs).Spans, span => Assert.StartsWith("B", span.DisplayName));
@@ -160,7 +160,7 @@ public sealed class HarnessTraceSessionTests
             using (HarnessSource.StartActivity($"span-{index}"))
             { }
 
-        Assert.True(notified.Wait(TimeSpan.FromSeconds(1)));
+        Assert.True(notified.Wait(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
         Thread.Sleep(150);
         Assert.Equal(1, Volatile.Read(ref notifications));
     }

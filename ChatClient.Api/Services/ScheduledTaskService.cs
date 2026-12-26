@@ -1,9 +1,9 @@
-using System.Text.Json;
 using ChatClient.Api.Services.Scheduling;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
 using Quartz;
+using System.Text.Json;
 
 namespace ChatClient.Api.Services;
 

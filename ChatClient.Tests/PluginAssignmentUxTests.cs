@@ -1,9 +1,9 @@
-using System.Reflection;
 using ChatClient.Api.Client.Pages;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
 using Moq;
 using MudBlazor;
+using System.Reflection;
 
 namespace ChatClient.Tests;
 

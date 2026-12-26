@@ -1,18 +1,18 @@
-using ChatClient.Api.Services.Dreaming;
-using ChatClient.Domain.Models;
-using Microsoft.Extensions.AI;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
+using ChatClient.Api.Services.Dreaming;
 using ChatClient.Api.Services.Rag;
 using ChatClient.Application.Services;
+using ChatClient.Domain.Models;
 using ChatClient.Infrastructure.Repositories;
+using DimonSmart.LocalVectorSearch.Embeddings;
+using DimonSmart.LocalVectorSearchMcp.Core.Embeddings;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Microsoft.Data.Sqlite;
-using DimonSmart.LocalVectorSearch.Embeddings;
-using DimonSmart.LocalVectorSearchMcp.Core.Embeddings;
 using System.Text.Json;
 
 namespace ChatClient.Tests;
@@ -140,7 +140,7 @@ public sealed class DreamingTests
         var oldBoundary = input.Take(2).ToArray();
         Assert.Equal(oldBoundary, DreamingEpisodes.Project(oldBoundary, [episode]).Where(m => m.Role != ChatRole.System));
         var unrelated = new[] { new ChatMessage(ChatRole.User, "Other") { MessageId = Guid.NewGuid().ToString("N") } };
-        Assert.Same(unrelated[0], Assert.Single(DreamingEpisodes.Project(unrelated, [episode]).Where(m => m.Role != ChatRole.System)));
+        Assert.Same(unrelated[0], Assert.Single(DreamingEpisodes.Project(unrelated, [episode]), m => m.Role != ChatRole.System));
     }
 
     [Fact]

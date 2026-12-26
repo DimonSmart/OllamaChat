@@ -1,3 +1,4 @@
+using ChatClient.Api.Diagnostics;
 using ChatClient.Api.Services;
 using ChatClient.Api.Services.Dreaming;
 using ChatClient.Api.Services.Sandbox;
@@ -11,7 +12,6 @@ using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Compaction;
 using Microsoft.Agents.AI.Tools.Shell;
 using Microsoft.Extensions.AI;
-using ChatClient.Api.Diagnostics;
 
 #pragma warning disable MAAI001
 

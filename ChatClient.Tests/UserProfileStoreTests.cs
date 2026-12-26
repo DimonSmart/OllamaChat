@@ -1,6 +1,6 @@
 using ChatClient.Api.Services.BuiltIn;
-using System.Text.Json;
 using Microsoft.Extensions.Configuration;
+using System.Text.Json;
 
 namespace ChatClient.Tests;
 
@@ -12,8 +12,8 @@ public sealed class UserProfileStoreTests
         using var fixture = new ProfileFixture();
         var profile = fixture.CreateStore();
 
-        Assert.Empty(await profile.GetAllAsync());
-        var (exists, value) = await profile.GetAsync("unknown");
+        Assert.Empty(await profile.GetAllAsync(TestContext.Current.CancellationToken));
+        var (exists, value) = await profile.GetAsync("unknown", TestContext.Current.CancellationToken);
         Assert.False(exists);
         Assert.Null(value);
         Assert.False(File.Exists(profile.FilePath));
@@ -25,22 +25,22 @@ public sealed class UserProfileStoreTests
         using var fixture = new ProfileFixture();
         var first = fixture.CreateStore();
 
-        await first.SetAsync(" DisplayName ", "  Alice  ");
-        await first.SetAsync("displayname", " Dmitry ");
-        await first.SetAsync(" City ", " Malaga ");
+        await first.SetAsync(" DisplayName ", "  Alice  ", TestContext.Current.CancellationToken);
+        await first.SetAsync("displayname", " Dmitry ", TestContext.Current.CancellationToken);
+        await first.SetAsync(" City ", " Malaga ", TestContext.Current.CancellationToken);
         var second = fixture.CreateStore();
 
-        Assert.Equal("Dmitry", (await second.GetAsync("DISPLAYNAME")).Value);
-        Assert.Equal("Malaga", (await second.GetAsync("city")).Value);
-        Assert.Equal(2, (await second.GetAllAsync()).Count);
-        Assert.Equal("Dmitry", (await second.GetAllAsync())["DisplayName"]);
+        Assert.Equal("Dmitry", (await second.GetAsync("DISPLAYNAME", TestContext.Current.CancellationToken)).Value);
+        Assert.Equal("Malaga", (await second.GetAsync("city", TestContext.Current.CancellationToken)).Value);
+        Assert.Equal(2, (await second.GetAllAsync(TestContext.Current.CancellationToken)).Count);
+        Assert.Equal("Dmitry", (await second.GetAllAsync(TestContext.Current.CancellationToken))["DisplayName"]);
 
-        var deleted = await second.SetAsync("displayname", "  ");
+        var deleted = await second.SetAsync("displayname", "  ", TestContext.Current.CancellationToken);
         Assert.True(deleted.Deleted);
         Assert.Null(deleted.Value);
-        Assert.True((await second.SetAsync("displayname", null)).Deleted);
-        Assert.False((await first.GetAsync("displayName")).Exists);
-        Assert.Equal("Malaga", (await first.GetAsync("city")).Value);
+        Assert.True((await second.SetAsync("displayname", null, TestContext.Current.CancellationToken)).Deleted);
+        Assert.False((await first.GetAsync("displayName", TestContext.Current.CancellationToken)).Exists);
+        Assert.Equal("Malaga", (await first.GetAsync("city", TestContext.Current.CancellationToken)).Value);
     }
 
     [Fact]
@@ -48,17 +48,17 @@ public sealed class UserProfileStoreTests
     {
         using var fixture = new ProfileFixture();
         var profile = fixture.CreateStore();
-        await profile.SetAsync("removed", "old");
+        await profile.SetAsync("removed", "old", TestContext.Current.CancellationToken);
 
         await profile.SaveAsync([
             new(" z ", " last "),
             new("A", " first "),
             new("empty", "  ")
-        ]);
+        ], TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, (await profile.GetAllAsync()).Count);
-        Assert.False((await profile.GetAllAsync()).ContainsKey("removed"));
-        var json = await File.ReadAllTextAsync(profile.FilePath);
+        Assert.Equal(2, (await profile.GetAllAsync(TestContext.Current.CancellationToken)).Count);
+        Assert.False((await profile.GetAllAsync(TestContext.Current.CancellationToken)).ContainsKey("removed"));
+        var json = await File.ReadAllTextAsync(profile.FilePath, TestContext.Current.CancellationToken);
         Assert.True(json.IndexOf("\"A\"", StringComparison.Ordinal) <
                     json.IndexOf("\"z\"", StringComparison.Ordinal));
         using var document = JsonDocument.Parse(json);
@@ -71,16 +71,16 @@ public sealed class UserProfileStoreTests
     {
         using var fixture = new ProfileFixture();
         var profile = fixture.CreateStore();
-        await profile.SetAsync("name", "Alice");
+        await profile.SetAsync("name", "Alice", TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SaveAsync([
             new("Name", "Bob"),
             new(" name ", "Charlie")
-        ]));
+        ], TestContext.Current.CancellationToken));
 
-        Assert.Equal("Alice", (await profile.GetAsync("name")).Value);
-        await Assert.ThrowsAsync<ArgumentException>(() => profile.SetAsync(" ", "bad"));
-        await Assert.ThrowsAsync<ArgumentException>(() => profile.GetAsync(""));
+        Assert.Equal("Alice", (await profile.GetAsync("name", TestContext.Current.CancellationToken)).Value);
+        await Assert.ThrowsAsync<ArgumentException>(() => profile.SetAsync(" ", "bad", TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => profile.GetAsync("", TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -97,20 +97,20 @@ public sealed class UserProfileStoreTests
               "memories": [{"id":"1","text":"not migrated"}]
             }
             """;
-        await File.WriteAllTextAsync(profile.FilePath, legacy);
+        await File.WriteAllTextAsync(profile.FilePath, legacy, TestContext.Current.CancellationToken);
 
-        var values = await profile.GetAllAsync();
+        var values = await profile.GetAllAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, values.Count);
         Assert.Equal("Dmitry", values["name"]);
         Assert.Equal("Malaga", values["city"]);
         Assert.DoesNotContain("Default", values.Values);
         var backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(profile.FilePath)!, "user_profile.json.legacy-*.bak"));
-        Assert.Equal(legacy, await File.ReadAllTextAsync(backup));
-        var migrated = await File.ReadAllTextAsync(profile.FilePath);
+        Assert.Equal(legacy, await File.ReadAllTextAsync(backup, TestContext.Current.CancellationToken));
+        var migrated = await File.ReadAllTextAsync(profile.FilePath, TestContext.Current.CancellationToken);
         Assert.DoesNotContain("memories", migrated);
         Assert.DoesNotContain("definitions", migrated);
-        Assert.Equal(2, (await fixture.CreateStore().GetAllAsync()).Count);
+        Assert.Equal(2, (await fixture.CreateStore().GetAllAsync(TestContext.Current.CancellationToken)).Count);
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(profile.FilePath)!, "*.bak"));
     }
 
@@ -120,10 +120,9 @@ public sealed class UserProfileStoreTests
         using var fixture = new ProfileFixture();
         var profile = fixture.CreateStore();
         Directory.CreateDirectory(Path.GetDirectoryName(profile.FilePath)!);
-        await File.WriteAllTextAsync(profile.FilePath,
-            """{"displayName":" Alice ","age":35,"active":true,"unused":null}""");
+        await File.WriteAllTextAsync(profile.FilePath, """{"displayName":" Alice ","age":35,"active":true,"unused":null}""", TestContext.Current.CancellationToken);
 
-        var values = await profile.GetAllAsync();
+        var values = await profile.GetAllAsync(TestContext.Current.CancellationToken);
         Assert.Equal("Alice", values["displayName"]);
         Assert.Equal("35", values["age"]);
         Assert.Equal("true", values["active"]);
@@ -138,7 +137,7 @@ public sealed class UserProfileStoreTests
         await Task.WhenAll(stores.Select((store, index) =>
             store.SetAsync($"key{index}", $"value{index}")));
 
-        Assert.Equal(12, (await fixture.CreateStore().GetAllAsync()).Count);
+        Assert.Equal(12, (await fixture.CreateStore().GetAllAsync(TestContext.Current.CancellationToken)).Count);
     }
 
     [Fact]
@@ -148,14 +147,14 @@ public sealed class UserProfileStoreTests
         var profile = fixture.CreateStore();
         var rows = Enumerable.Range(0, UserProfileStore.MaxEntries)
             .Select(i => new KeyValuePair<string, string>($"key{i}", "value")).ToArray();
-        await profile.SaveAsync(rows);
-        var before = await File.ReadAllTextAsync(profile.FilePath);
+        await profile.SaveAsync(rows, TestContext.Current.CancellationToken);
+        var before = await File.ReadAllTextAsync(profile.FilePath, TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SetAsync("extra", "value"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SaveAsync(rows.Append(new("extra", "value"))));
-        Assert.Equal(before, await File.ReadAllTextAsync(profile.FilePath));
-        await profile.SetAsync("KEY0", "updated");
-        Assert.Equal(UserProfileStore.MaxEntries, (await profile.GetAllAsync()).Count);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SetAsync("extra", "value", TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SaveAsync(rows.Append(new("extra", "value")), TestContext.Current.CancellationToken));
+        Assert.Equal(before, await File.ReadAllTextAsync(profile.FilePath, TestContext.Current.CancellationToken));
+        await profile.SetAsync("KEY0", "updated", TestContext.Current.CancellationToken);
+        Assert.Equal(UserProfileStore.MaxEntries, (await profile.GetAllAsync(TestContext.Current.CancellationToken)).Count);
     }
 
     [Fact]
@@ -163,14 +162,14 @@ public sealed class UserProfileStoreTests
     {
         using var fixture = new ProfileFixture();
         var profile = fixture.CreateStore();
-        await profile.SetAsync("k", new string('x', UserProfileStore.MaxCharacters - 1));
-        var before = await File.ReadAllTextAsync(profile.FilePath);
+        await profile.SetAsync("k", new string('x', UserProfileStore.MaxCharacters - 1), TestContext.Current.CancellationToken);
+        var before = await File.ReadAllTextAsync(profile.FilePath, TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SetAsync("k", new string('x', UserProfileStore.MaxCharacters)));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SaveAsync([new("key", new string('x', UserProfileStore.MaxCharacters))]));
-        Assert.Equal(before, await File.ReadAllTextAsync(profile.FilePath));
-        await profile.SetAsync("k", "");
-        Assert.Empty(await profile.GetAllAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SetAsync("k", new string('x', UserProfileStore.MaxCharacters), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SaveAsync([new("key", new string('x', UserProfileStore.MaxCharacters))], TestContext.Current.CancellationToken));
+        Assert.Equal(before, await File.ReadAllTextAsync(profile.FilePath, TestContext.Current.CancellationToken));
+        await profile.SetAsync("k", "", TestContext.Current.CancellationToken);
+        Assert.Empty(await profile.GetAllAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -181,14 +180,14 @@ public sealed class UserProfileStoreTests
         Directory.CreateDirectory(Path.GetDirectoryName(profile.FilePath)!);
         var original = JsonSerializer.Serialize(Enumerable.Range(0, 51)
             .ToDictionary(i => $"key{i}", _ => new string('x', 100)));
-        await File.WriteAllTextAsync(profile.FilePath, original);
+        await File.WriteAllTextAsync(profile.FilePath, original, TestContext.Current.CancellationToken);
 
-        Assert.Equal(51, (await profile.GetAllAsync()).Count);
-        Assert.Equal(original, await File.ReadAllTextAsync(profile.FilePath));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SetAsync("extra", "value"));
-        Assert.Equal(original, await File.ReadAllTextAsync(profile.FilePath));
-        await profile.SaveAsync([new("key0", "retained")]);
-        Assert.Equal("retained", (await profile.GetAsync("KEY0")).Value);
+        Assert.Equal(51, (await profile.GetAllAsync(TestContext.Current.CancellationToken)).Count);
+        Assert.Equal(original, await File.ReadAllTextAsync(profile.FilePath, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => profile.SetAsync("extra", "value", TestContext.Current.CancellationToken));
+        Assert.Equal(original, await File.ReadAllTextAsync(profile.FilePath, TestContext.Current.CancellationToken));
+        await profile.SaveAsync([new("key0", "retained")], TestContext.Current.CancellationToken);
+        Assert.Equal("retained", (await profile.GetAsync("KEY0", TestContext.Current.CancellationToken)).Value);
     }
 
     [Fact]

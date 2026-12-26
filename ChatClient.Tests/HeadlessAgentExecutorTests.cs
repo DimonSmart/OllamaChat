@@ -1,9 +1,9 @@
-using Microsoft.Extensions.AI;
 using ChatClient.Api.Services.AgentRuntime;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
+using Microsoft.Extensions.AI;
 using Moq;
 using System.Runtime.CompilerServices;
 

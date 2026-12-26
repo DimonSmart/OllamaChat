@@ -1,6 +1,6 @@
 using ChatClient.Api.Services.Dreaming;
-using Microsoft.Extensions.AI;
 using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
