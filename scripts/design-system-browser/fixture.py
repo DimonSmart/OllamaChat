@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp-picker-browser
 from fixture import seed as seed_mcp
 
 MODEL = "visual-model-with-a-long-technical-name-for-responsive-layout:latest"
+QUESTION_AGENT_ID = "1a90eda6-3a4d-45cd-b17b-76af055ea381"
 MARKDOWN = """# Design system sample
 
 A paragraph with **bold text**, `inline_code` and [a link](https://example.com).
@@ -44,7 +45,14 @@ def seed(root):
         "ServerId": server_id, "ModelName": MODEL,
         "ContextWindowTokens": 32768, "MaxOutputTokens": 2048
     }]), encoding="utf-8")
+    # Blocking questions belong to a configured specialist, not the minimal generic topic.
+    (data / "agent_templates.json").write_text(json.dumps([{
+        "Id": QUESTION_AGENT_ID, "AgentName": "Question fixture specialist",
+        "Summary": "A configured specialist for testing blocking human input.",
+        "Content": "Ask a blocking question when required and continue after the answer."
+    }]), encoding="utf-8")
     (data / "user_settings.json").write_text(json.dumps({
+        "toDotRouting": {"agentTemplateIds": [QUESTION_AGENT_ID]},
         "defaultModel": {"ServerId": server_id, "ModelName": MODEL},
         "userName": "Developer", "agentName": "Assistant",
         "voiceInput": {"IsEnabled": False},
@@ -112,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
             if "Route the nested Markdown fixture." in user and is_new_route:
                 fixture_tool = ("delegate_topic", {"topic": "Markdown fixture", "request": "Return the nested Markdown fixture."})
             elif "Route the pending question fixture." in user and is_new_route:
-                fixture_tool = ("delegate_topic", {"topic": "Question fixture", "request": "Ask the blocking question fixture."})
+                fixture_tool = ("delegate_topic", {"topic": "Question fixture", "request": "Ask the blocking question fixture.", "agentId": QUESTION_AGENT_ID})
             elif "Ask the blocking question fixture." in user and "ask_user" in names and "ask_user" not in calls:
                 fixture_tool = ("ask_user", {"question": "Which sample value should I use?"})
             if fixture_tool:
