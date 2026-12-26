@@ -40,23 +40,10 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
     private ChatEngineSessionStartRequest? _parameters;
     private ActiveChatSessionInfo? _activeSession;
     private CancellationTokenSource? _cancellationTokenSource;
-    private AIAgent? _directAgent;
-    private HarnessAgentRuntimeDefinition? _directRuntimeDefinition;
-    private AgentSession? _directSession;
-    private string _directRuntimeAgentId = string.Empty;
-    private IReadOnlyList<string> _directAvailableModes = [];
-    private SessionWorkspaceAgentFileStore? _directFileAccessStore;
-    private FileAccessProviderProfile? _directFileAccessProfile;
-    private AgentFileStore? _directFileMemoryStore;
-    private AgentSessionCompactionViewModel? _directCompaction;
-    private IReadOnlyList<AgentSessionSkillViewModel> _directSkills = [];
-    private IReadOnlyList<string> _directSkillDiagnostics = [];
-    private IReadOnlyList<AgentSessionBackgroundAgentViewModel> _directBackgroundAgents = [];
+    private DirectConversation? _directConversation;
     private SandboxSessionHandle? _sandboxSession;
     private ISessionToolApprovalCoordinator? _toolApprovalCoordinator;
     private SessionToolApprovalPolicy? _toolApprovalPolicy;
-    private IReadOnlyDictionary<string, AgenticRegisteredTool> _directToolMetadata =
-        new Dictionary<string, AgenticRegisteredTool>(StringComparer.OrdinalIgnoreCase);
     private TaskCompletionSource? _activeRunCompletion;
     private ToolApprovalRequestContent? _pendingToolApprovalRequest;
     private readonly object _lifecycleLock = new();
@@ -116,8 +103,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         IsAnswering &&
         !RequiresReset &&
         _parameters?.RuntimeReference?.Kind == AgentDefinitionKind.SavedAgent &&
-        _directAgent?.GetService<MessageInjectingChatClient>() is not null &&
-        _directSession is not null &&
+        _directConversation?.Runtime.Agent.GetService<MessageInjectingChatClient>() is not null &&
+        _directConversation?.Session is not null &&
         _cancellationTokenSource is { IsCancellationRequested: false } &&
         _pendingToolApprovalRequest is null &&
         PendingToolApproval is null &&
@@ -153,8 +140,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 if (pendingCount >= 8 || pendingChars + text.Length > 16384)
                     return SteeringSubmissionResult.Rejected("Steering queue is full (8 messages / 16,384 characters).");
 
-                injector = _directAgent!.GetService<MessageInjectingChatClient>()!;
-                session = _directSession!;
+                injector = _directConversation!.Runtime.Agent.GetService<MessageInjectingChatClient>()!;
+                session = _directConversation!.Session!;
                 var id = Guid.NewGuid();
                 message = new AppChatMessage(text, DateTime.Now, AppChatRole.User)
                 {
@@ -380,11 +367,12 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
     public async Task<AgentSessionStateViewModel?> GetSessionStateAsync(
         CancellationToken cancellationToken = default)
     {
-        var agent = _directAgent;
-        var session = _directSession;
+        var conversation = _directConversation;
+        var runtime = conversation?.Runtime;
+        var session = conversation?.Session;
         var sandboxSession = _sandboxSession;
         var workflowWorkspacePath = _parameters?.Overrides.WorkspacePath;
-        if (agent is null || session is null)
+        if (runtime is null || session is null)
         {
             return sandboxSession is null && string.IsNullOrWhiteSpace(workflowWorkspacePath)
                 ? null
@@ -405,6 +393,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                         sandboxSession.Instance.State));
         }
 
+        var agent = runtime.Agent;
         var todoProvider = agent.GetService<TodoProvider>();
         var modeProvider = agent.GetService<AgentModeProvider>();
         var todos = todoProvider is null
@@ -414,12 +403,12 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 .ToList();
         var mode = modeProvider is null ? null : await modeProvider.GetModeAsync(session, cancellationToken);
 
-        var fileAccess = _directFileAccessStore is null || _directFileAccessProfile is null ? null : new AgentSessionFileAccessViewModel(
-            _directFileAccessStore.WorkspacePath,
-            _directFileAccessProfile.Name,
-            _directFileAccessProfile.AccessMode,
-            _directFileAccessProfile.RequireReadApproval,
-            _directFileAccessProfile.RequireWriteApproval);
+        var fileAccess = runtime.FileAccessStore is null || runtime.FileAccessProfile is null ? null : new AgentSessionFileAccessViewModel(
+            runtime.FileAccessStore.WorkspacePath,
+            runtime.FileAccessProfile.Name,
+            runtime.FileAccessProfile.AccessMode,
+            runtime.FileAccessProfile.RequireReadApproval,
+            runtime.FileAccessProfile.RequireWriteApproval);
         var sandbox = sandboxSession is null ? null : new AgentSessionSandboxViewModel(
             sandboxSession.ProfileId,
             sandboxSession.ProfileName,
@@ -427,7 +416,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             sandboxSession.Summary.Image,
             sandboxSession.WorkspacePath,
             sandboxSession.Instance.State);
-        var fileMemory = await GetFileMemoryStateAsync(agent, session, cancellationToken);
+        var fileMemory = await GetFileMemoryStateAsync(conversation, cancellationToken);
 
         if (fileAccess is not null && sandbox is not null && !HaveSameWorkspace(fileAccess.WorkspacePath, sandbox.WorkspacePath))
         {
@@ -439,18 +428,18 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
         return new AgentSessionStateViewModel(
             mode,
-            _directAvailableModes,
+            runtime.AvailableModes,
             todoProvider is not null,
             modeProvider is not null,
             todos,
             fileAccess,
             fileMemory,
             sandbox,
-            _directCompaction,
-            _directSkills,
-            _directSkillDiagnostics,
-            _directBackgroundAgents,
-            _directToolMetadata.Values.OrderBy(static tool => tool.ServerName, StringComparer.OrdinalIgnoreCase)
+            runtime.Compaction,
+            runtime.Skills,
+            runtime.SkillDiagnostics,
+            runtime.BackgroundAgents,
+            runtime.ToolSet.MetadataByName.Values.OrderBy(static tool => tool.ServerName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(static tool => tool.RegisteredName, StringComparer.OrdinalIgnoreCase)
                 .Select(static tool => new AgentSessionRegisteredToolViewModel(tool.RegisteredName, tool.ServerName, tool.ToolName, tool.BindingName))
                 .ToArray());
@@ -468,22 +457,27 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
     public async Task<string?> ReadFileMemoryAsync(string name, CancellationToken cancellationToken = default)
     {
-        var state = await GetFileMemoryStateAsync(_directAgent, _directSession, cancellationToken);
-        return state is null || !state.Enabled || string.IsNullOrWhiteSpace(state.WorkingFolder) || _directFileMemoryStore is null || !state.Files.Any(file => string.Equals(file.Name, name, StringComparison.Ordinal))
+        var conversation = _directConversation;
+        var store = conversation?.Runtime.FileMemoryStore;
+        var state = await GetFileMemoryStateAsync(conversation, cancellationToken);
+        return state is null || !state.Enabled || string.IsNullOrWhiteSpace(state.WorkingFolder) ||
+            store is null || !state.Files.Any(file => string.Equals(file.Name, name, StringComparison.Ordinal))
             ? null
-            : await _directFileMemoryStore.ReadAsync(CombineMemoryPath(state.WorkingFolder, name), cancellationToken);
+            : await store.ReadAsync(CombineMemoryPath(state.WorkingFolder, name), cancellationToken);
     }
 
     public async Task ClearFileMemoryAsync(CancellationToken cancellationToken = default)
     {
-        var state = await GetFileMemoryStateAsync(_directAgent, _directSession, cancellationToken);
-        if (state is null || !state.Enabled || string.IsNullOrWhiteSpace(state.WorkingFolder) || _directFileMemoryStore is null)
+        var conversation = _directConversation;
+        var store = conversation?.Runtime.FileMemoryStore;
+        var state = await GetFileMemoryStateAsync(conversation, cancellationToken);
+        if (state is null || !state.Enabled || string.IsNullOrWhiteSpace(state.WorkingFolder) || store is null)
             return;
 
-        foreach (var entry in await _directFileMemoryStore.ListChildrenAsync(state.WorkingFolder, cancellationToken))
+        foreach (var entry in await store.ListChildrenAsync(state.WorkingFolder, cancellationToken))
         {
             if (entry.Type == FileStoreEntry.File)
-                await _directFileMemoryStore.DeleteAsync(CombineMemoryPath(state.WorkingFolder, entry.Name), cancellationToken);
+                await store.DeleteAsync(CombineMemoryPath(state.WorkingFolder, entry.Name), cancellationToken);
         }
 
         Notify(SessionStateChanged);
@@ -509,9 +503,10 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     throw new InvalidOperationException("The agent mode cannot be changed while this conversation is unavailable.");
                 }
 
-                agent = _directAgent;
-                session = _directSession;
-                availableModes = _directAvailableModes;
+                var conversation = _directConversation;
+                agent = conversation?.Runtime.Agent;
+                session = conversation?.Session;
+                availableModes = conversation?.Runtime.AvailableModes ?? [];
             }
 
             if (agent is null || session is null)
@@ -572,28 +567,16 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         HarnessAgentRuntimeDefinition? runtimeDefinition;
         lock (_lifecycleLock)
         {
-            runtimeDefinition = _directRuntimeDefinition;
+            runtimeDefinition = _directConversation?.Runtime;
             SetSteeringMonitor(null);
             _activeSteeringRunId = null;
             _pendingSteering.Clear();
             _steeringSubmissionResults.Clear();
             _contextMarks.Restore(0, null);
-            _directRuntimeDefinition = null;
+            _directConversation = null;
             _pendingMcpConnections.Clear();
-            _directAgent = null;
-            _directSession = null;
-            _directRuntimeAgentId = string.Empty;
-            _directFileAccessStore = null;
-            _directFileAccessProfile = null;
-            _directFileMemoryStore = null;
-            _directCompaction = null;
-            _directSkills = [];
-            _directSkillDiagnostics = [];
-            _directBackgroundAgents = [];
             sandboxSession = _sandboxSession;
             _sandboxSession = null;
-            _directAvailableModes = [];
-            _directToolMetadata = new Dictionary<string, AgenticRegisteredTool>(StringComparer.OrdinalIgnoreCase);
             _pendingToolApprovalRequest = null;
             if (_toolApprovalCoordinator is not null)
             {
@@ -913,6 +896,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
         await _runSetupGate.WaitAsync(cancellationToken);
         long generation;
+        string runtimeAgentId;
         ToolApprovalRequestContent request;
         SessionToolApprovalRequest? coordinatorRequest;
         try
@@ -938,9 +922,10 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
             request = _pendingToolApprovalRequest
                 ?? throw new InvalidOperationException("There is no pending tool approval for this conversation.");
-            if (_directAgent is null || _directSession is null)
+            if (_directConversation is not { Session: not null } conversation)
                 throw new InvalidOperationException("A direct agent session is not available.");
 
+            runtimeAgentId = conversation.RuntimeAgentId;
             generation = Interlocked.Read(ref _generation);
             _pendingToolApprovalRequest = null;
             PendingToolApproval = null;
@@ -954,7 +939,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             _runSetupGate.Release();
         }
 
-        AIContent response = ApplyToolApprovalDecision(GetToolName(request), _directRuntimeAgentId, decision, request);
+        AIContent response = ApplyToolApprovalDecision(GetToolName(request), runtimeAgentId, decision, request);
 
         await RunDirectAsync([new ChatMessage(ChatRole.User, [response])], generation);
     }
@@ -1111,9 +1096,9 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 runtime = await CreateDirectRuntimeAsync(request, coordinator, policy, sandbox, cancellationToken);
                 var session = await runtime.Agent.DeserializeSessionAsync(nativeSnapshot!.Session, cancellationToken: cancellationToken);
                 logger.LogInformation("Saved chat agent session restored. ChatId={ChatId}, ElapsedMs={ElapsedMs}", chat.Id, Stopwatch.GetElapsedTime(restoreStartedAt).TotalMilliseconds);
-                var template = await agentTemplateService.GetByIdAsync(nativeSnapshot.SavedAgentId)
-                    ?? throw new InvalidOperationException("The Saved Agent used by this chat was deleted.");
-                return new PreparedSavedChatRestore(request, chat, sandbox, runtime, session, coordinator, policy, template.AgentId);
+                if (await agentTemplateService.GetByIdAsync(nativeSnapshot.SavedAgentId) is null)
+                    throw new InvalidOperationException("The Saved Agent used by this chat was deleted.");
+                return new PreparedSavedChatRestore(request, chat, sandbox, runtime, session, coordinator, policy, runtime.SourceSpec.AgentId);
             }
 
             return new PreparedSavedChatRestore(request, chat, sandbox, null, null, null, null, string.Empty);
@@ -1155,7 +1140,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
     private void CommitSavedChatRestore(PreparedSavedChatRestore prepared)
     {
-        var previousRuntime = _directRuntimeDefinition;
+        var previousRuntime = _directConversation?.Runtime;
         var previousCoordinator = _toolApprovalCoordinator;
         var previousSandbox = _sandboxSession;
         previousCoordinator?.PendingRequestChanged -= HandleCoordinatorPendingRequestChanged;
@@ -1163,20 +1148,10 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         _pendingMcpConnections.Clear();
         _parameters = prepared.Request.Snapshot();
         _activeSession = CreateActiveSession(_parameters);
-        _directRuntimeDefinition = prepared.Runtime;
+        _directConversation = prepared.Runtime is { } runtime
+            ? new DirectConversation(runtime, prepared.Session, prepared.RuntimeAgentId)
+            : null;
         SetSteeringMonitor(prepared.Runtime?.SteeringDeliveryMonitor);
-        _directAgent = prepared.Runtime?.Agent;
-        _directSession = prepared.Session;
-        _directRuntimeAgentId = prepared.RuntimeAgentId;
-        _directAvailableModes = prepared.Runtime?.AvailableModes ?? [];
-        _directFileAccessStore = prepared.Runtime?.FileAccessStore;
-        _directFileAccessProfile = prepared.Runtime?.FileAccessProfile;
-        _directFileMemoryStore = prepared.Runtime?.FileMemoryStore;
-        _directCompaction = prepared.Runtime?.Compaction;
-        _directSkills = prepared.Runtime?.Skills ?? [];
-        _directSkillDiagnostics = prepared.Runtime?.SkillDiagnostics ?? [];
-        _directBackgroundAgents = prepared.Runtime?.BackgroundAgents ?? [];
-        _directToolMetadata = prepared.Runtime?.ToolSet.MetadataByName ?? new Dictionary<string, AgenticRegisteredTool>(StringComparer.OrdinalIgnoreCase);
         _toolApprovalCoordinator = prepared.Coordinator;
         _toolApprovalPolicy = prepared.Policy;
         if (_toolApprovalCoordinator is not null)
@@ -1215,7 +1190,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         ChatEngineSessionStartRequest request,
         CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(request.RuntimeReference!.Id, out var templateId) ||
+        if (!Guid.TryParse(request.RuntimeReference!.Id, out _) ||
             request.RuntimeDefaultModel is null)
         {
             throw new InvalidOperationException("The saved agent and model must be resolved before starting a conversation.");
@@ -1223,9 +1198,10 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
         var build = await CreateDirectRuntimeAsync(request, _toolApprovalCoordinator!, _toolApprovalPolicy!, _sandboxSession, cancellationToken);
 
+        AgentSession session;
         try
         {
-            _directSession = await build.Agent.CreateSessionAsync(cancellationToken);
+            session = await build.Agent.CreateSessionAsync(cancellationToken);
         }
         catch
         {
@@ -1233,19 +1209,11 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             throw;
         }
 
-        _directRuntimeDefinition = build;
-        SetSteeringMonitor(build.SteeringDeliveryMonitor);
-        _directAgent = build.Agent;
-        _directRuntimeAgentId = (await agentTemplateService.GetByIdAsync(templateId))!.AgentId;
-        _directAvailableModes = build.AvailableModes;
-        _directFileAccessStore = build.FileAccessStore;
-        _directFileAccessProfile = build.FileAccessProfile;
-        _directFileMemoryStore = build.FileMemoryStore;
-        _directCompaction = build.Compaction;
-        _directSkills = build.Skills;
-        _directSkillDiagnostics = build.SkillDiagnostics;
-        _directBackgroundAgents = build.BackgroundAgents;
-        _directToolMetadata = build.ToolSet.MetadataByName;
+        lock (_lifecycleLock)
+        {
+            _directConversation = new DirectConversation(build, session, build.SourceSpec.AgentId);
+            SetSteeringMonitor(build.SteeringDeliveryMonitor);
+        }
         Notify(SessionStateChanged);
     }
 
@@ -1342,7 +1310,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
             throw new InvalidOperationException("Chat session not started.");
         }
 
-        if (_directAgent is not null && _directSession is not null)
+        if (_directConversation?.Session is not null)
         {
             return;
         }
@@ -1368,6 +1336,9 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
     private async Task RunDirectAsync(IReadOnlyList<ChatMessage> input, long generation, bool recallMemory = false)
     {
+        var conversation = _directConversation ?? throw new InvalidOperationException("No direct conversation.");
+        var runtime = conversation.Runtime;
+        var session = conversation.Session ?? throw new InvalidOperationException("No stable direct session.");
         var steeringRunId = Guid.NewGuid();
         foreach (var message in input.Where(m => m.Role == ChatRole.User))
             message.MessageId ??= Guid.NewGuid().ToString("N");
@@ -1383,25 +1354,25 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         var messageId = $"direct-harness-response-{Guid.NewGuid():N}";
         StreamingAppChatMessage? stream = null;
         var projection = responseEventProjector.CreateProjection();
-        var markProjection = _directRuntimeDefinition?.ContextMarkProjection;
+        var markProjection = runtime.ContextMarkProjection;
         if (markProjection is not null)
         {
             markProjection.GetMarks = ListContextMarks;
             markProjection.LastAssistantMessageId = null;
         }
-        using var ragTurn = _directRuntimeDefinition?.RagRetrievalTraceSink?.BeginTurn(messageId);
+        using var ragTurn = runtime.RagRetrievalTraceSink?.BeginTurn(messageId);
         HarnessTraceSession.HarnessTraceRunScope? traceRun = harnessTraceSession?.TryBeginRun(messageId);
 
         try
         {
             var runCancellationToken = _cancellationTokenSource?.Token
                 ?? throw new InvalidOperationException("No active direct agent run cancellation token.");
-            if (_directRuntimeDefinition?.DreamingContext is { } dreaming)
+            if (runtime.DreamingContext is { } dreaming)
                 await dreaming.RefreshAsync(SavedStorageRoot, runCancellationToken, recallMemory ? nativeInputMessageId : null);
-            await foreach (var update in _directAgent!.RunStreamingAsync(
+            await foreach (var update in runtime.Agent.RunStreamingAsync(
                                input,
-                               _directSession,
-                               BuildDirectRunOptions(),
+                               session,
+                               BuildDirectRunOptions(runtime),
                                runCancellationToken))
             {
                 if (generation != Interlocked.Read(ref _generation))
@@ -1409,7 +1380,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     break;
                 }
 
-                var traces = _directRuntimeDefinition?.RagRetrievalTraceSink?.Drain(messageId) ?? [];
+                var traces = runtime.RagRetrievalTraceSink?.Drain(messageId) ?? [];
                 if (traces.Count > 0)
                 {
                     stream ??= await GetOrCreateStreamAsync(messageId, _chat.Agents.FirstOrDefault()?.AgentName ?? "Agent");
@@ -1418,7 +1389,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                     await NotifyAsync(MessageUpdated, stream, false);
                 }
 
-                foreach (var responseEvent in projection.Project(update, _directToolMetadata))
+                foreach (var responseEvent in projection.Project(update, runtime.ToolSet.MetadataByName))
                 {
                     if (generation != Interlocked.Read(ref _generation))
                     {
@@ -1462,7 +1433,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 return;
             }
 
-            var finalTraces = _directRuntimeDefinition?.RagRetrievalTraceSink?.Drain(messageId) ?? [];
+            var finalTraces = runtime.RagRetrievalTraceSink?.Drain(messageId) ?? [];
             if (finalTraces.Count > 0)
             {
                 stream ??= await GetOrCreateStreamAsync(messageId, _chat.Agents.FirstOrDefault()?.AgentName ?? "Agent");
@@ -1485,20 +1456,16 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         catch (OperationCanceledException)
         {
             traceRun?.Cancel();
-            if (generation == Interlocked.Read(ref _generation))
+            if (InvalidateDirectConversation(conversation, generation))
             {
-                RequiresReset = true;
-                _directSession = null;
                 await CancelActiveStreamsAsync();
             }
         }
         catch (Exception ex)
         {
             traceRun?.Fail();
-            if (generation == Interlocked.Read(ref _generation))
+            if (InvalidateDirectConversation(conversation, generation))
             {
-                RequiresReset = true;
-                _directSession = null;
                 logger.LogError(ex, "Harness direct chat run failed.");
                 await CancelActiveStreamsAsync();
                 await AddMessageAsync(new AppChatMessage($"Agent runtime error: {ex.Message}", DateTime.Now, AppChatRole.Assistant));
@@ -1530,18 +1497,29 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         }
     }
 
-    private ChatClientAgentRunOptions BuildDirectRunOptions()
+    private bool InvalidateDirectConversation(DirectConversation conversation, long generation)
+    {
+        lock (_lifecycleLock)
+        {
+            if (generation != _generation || !ReferenceEquals(_directConversation, conversation))
+                return false;
+            RequiresReset = true;
+            _directConversation = conversation with { Session = null };
+            return true;
+        }
+    }
+
+    private ChatClientAgentRunOptions BuildDirectRunOptions(HarnessAgentRuntimeDefinition runtime)
     {
         if (_parameters?.RuntimeDefaultModel is null)
         {
             return new ChatClientAgentRunOptions(new ChatOptions());
         }
 
-        var runtime = _directRuntimeDefinition;
         var options = AgentChatOptions.Create(
             _parameters.RuntimeDefaultModel,
-            runtime?.SourceSpec ?? _chat.Agents.FirstOrDefault(),
-            runtime?.Server.ServerType);
+            runtime.SourceSpec,
+            runtime.Server.ServerType);
 
         return new ChatClientAgentRunOptions(options);
     }
@@ -1679,24 +1657,24 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         "mode_set";
 
     private async Task<AgentSessionFileMemoryViewModel?> GetFileMemoryStateAsync(
-        AIAgent? agent,
-        AgentSession? session,
+        DirectConversation? conversation,
         CancellationToken cancellationToken)
     {
-        if (agent is null || session is null)
+        if (conversation is not { Session: { } session })
             return null;
 
-        if (_directFileMemoryStore is null)
+        var store = conversation.Runtime.FileMemoryStore;
+        if (store is null)
             return new AgentSessionFileMemoryViewModel(false, null, []);
 
-        if (agent.GetService<FileMemoryProvider>() is not { } provider)
+        if (conversation.Runtime.Agent.GetService<FileMemoryProvider>() is not { } provider)
             return new AgentSessionFileMemoryViewModel(true, null, []);
 
         var stateKey = provider.StateKeys.SingleOrDefault();
         if (string.IsNullOrWhiteSpace(stateKey) || (!session.StateBag.TryGetValue(stateKey, out FileMemoryState? state) || state is null))
             return new AgentSessionFileMemoryViewModel(true, null, []);
 
-        var entries = await _directFileMemoryStore.ListChildrenAsync(state.WorkingFolder, cancellationToken);
+        var entries = await store.ListChildrenAsync(state.WorkingFolder, cancellationToken);
         var entryNames = entries.Where(entry => entry.Type == FileStoreEntry.File).Select(entry => entry.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var files = new List<AgentSessionFileMemoryEntryViewModel>();
@@ -1704,7 +1682,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         {
             var descriptionFileName = GetDescriptionFileName(entry.Name);
             var description = entryNames.Contains(descriptionFileName)
-                ? await _directFileMemoryStore.ReadAsync(CombineMemoryPath(state.WorkingFolder, descriptionFileName), cancellationToken)
+                ? await store.ReadAsync(CombineMemoryPath(state.WorkingFolder, descriptionFileName), cancellationToken)
                 : null;
             files.Add(new AgentSessionFileMemoryEntryViewModel(entry.Name, description));
         }
@@ -2020,21 +1998,23 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
     private async Task<string> CreateHarnessSnapshotAsync(CancellationToken cancellationToken = default)
     {
-        if (_directAgent is null || _directSession is null || _parameters?.RuntimeReference?.Kind != AgentDefinitionKind.SavedAgent ||
-            !Guid.TryParse(_parameters.RuntimeReference.Id, out var agentId) || _parameters.RuntimeDefaultModel is null)
+        var conversation = _directConversation;
+        var parameters = _parameters;
+        if (conversation is not { Session: { } session } || parameters?.RuntimeReference?.Kind != AgentDefinitionKind.SavedAgent ||
+            !Guid.TryParse(parameters.RuntimeReference.Id, out var agentId) || parameters.RuntimeDefaultModel is null)
             throw new InvalidOperationException("A stable direct Harness session is required to export a session.");
-        EnsureNoIncompleteBackgroundTasks(_directAgent, _directSession, "saved");
+        EnsureNoIncompleteBackgroundTasks(conversation.Runtime.Agent, session, "saved");
         var template = await agentTemplateService.GetByIdAsync(agentId) ?? throw new InvalidOperationException("The saved agent used by this session no longer exists.");
-        var state = await _directAgent.SerializeSessionAsync(_directSession, cancellationToken: cancellationToken);
+        var state = await conversation.Runtime.Agent.SerializeSessionAsync(session, cancellationToken: cancellationToken);
         return JsonSerializer.Serialize(new HarnessSessionSnapshot
         {
             SavedAgentId = agentId,
             AgentName = template.AgentName,
             AgentUpdatedAt = template.UpdatedAt,
-            ModelServerId = _parameters.RuntimeDefaultModel.ServerId,
-            ModelName = _parameters.RuntimeDefaultModel.ModelName,
+            ModelServerId = parameters.RuntimeDefaultModel.ServerId,
+            ModelName = parameters.RuntimeDefaultModel.ModelName,
             CreatedAtUtc = DateTime.UtcNow,
-            Overrides = SnapshotOverrides(_parameters.Overrides),
+            Overrides = SnapshotOverrides(parameters.Overrides),
             Session = state
         });
     }
@@ -2140,7 +2120,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         ToolApprovalScopeResolver.GetScope(toolName);
 
     private string? GetApprovalWorkspace(string toolName) => ToolApprovalScopeResolver.GetWorkspace(
-        GetSessionScope(toolName), _directFileAccessStore?.WorkspacePath, _sandboxSession?.WorkspacePath);
+        GetSessionScope(toolName), _directConversation?.Runtime.FileAccessStore?.WorkspacePath, _sandboxSession?.WorkspacePath);
 
     private AIContent ApplyToolApprovalDecision(
         string toolName,

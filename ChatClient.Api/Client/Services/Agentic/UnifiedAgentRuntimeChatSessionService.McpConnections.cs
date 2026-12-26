@@ -13,11 +13,11 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
     {
         lock (_lifecycleLock)
         {
-            if (_directRuntimeDefinition is null || _parameters is null || !IsAnswering ||
+            if (_directConversation is null || _parameters is null || !IsAnswering ||
                 _activeSteeringRunId is null || _resetting || RequiresReset)
                 throw new InvalidOperationException("The calling chat is no longer available.");
             var existing = McpServerSessionBindingMerger.Merge(
-                _directRuntimeDefinition.SourceSpec.McpServerBindings, _parameters.Configuration.McpServerBindings)
+                _directConversation.Runtime.SourceSpec.McpServerBindings, _parameters.Configuration.McpServerBindings)
                 .FirstOrDefault(b => b.ServerId == config.Id);
             if (existing is { Enabled: true } || _pendingMcpConnections.Any(b => b.ServerId == config.Id))
                 return false;
@@ -52,8 +52,9 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
         string message;
         try
         {
-            var old = _directRuntimeDefinition ?? throw new InvalidOperationException();
-            var session = _directSession ?? throw new InvalidOperationException();
+            var conversation = _directConversation ?? throw new InvalidOperationException();
+            var old = conversation.Runtime;
+            var session = conversation.Session ?? throw new InvalidOperationException();
             var request = _parameters ?? throw new InvalidOperationException();
             var token = _cancellationTokenSource?.Token ?? CancellationToken.None;
             token.ThrowIfCancellationRequested();
@@ -95,7 +96,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
             lock (_lifecycleLock)
             {
                 token.ThrowIfCancellationRequested();
-                if (_resetting || generation != _generation) throw new InvalidOperationException();
+                if (_resetting || generation != _generation || !ReferenceEquals(_directConversation, conversation)) throw new InvalidOperationException();
                 _parameters = new ChatEngineSessionStartRequest
                 {
                     Configuration = configuration,
@@ -108,19 +109,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService
                     Overrides = request.Overrides with { McpServerBindings = bindings }
                 };
                 _activeSession = CreateActiveSession(_parameters);
-                _directRuntimeDefinition = next;
+                _directConversation = new DirectConversation(next, restored, conversation.RuntimeAgentId);
                 SetSteeringMonitor(next.SteeringDeliveryMonitor);
-                _directAgent = next.Agent;
-                _directSession = restored;
-                _directAvailableModes = next.AvailableModes;
-                _directFileAccessStore = next.FileAccessStore;
-                _directFileAccessProfile = next.FileAccessProfile;
-                _directFileMemoryStore = next.FileMemoryStore;
-                _directCompaction = next.Compaction;
-                _directSkills = next.Skills;
-                _directSkillDiagnostics = next.SkillDiagnostics;
-                _directBackgroundAgents = next.BackgroundAgents;
-                _directToolMetadata = next.ToolSet.MetadataByName;
                 next = null;
             }
             old.Dispose();

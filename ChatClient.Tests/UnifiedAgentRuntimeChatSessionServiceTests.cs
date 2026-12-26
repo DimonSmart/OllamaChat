@@ -436,8 +436,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 DisableCompaction = true
             });
             var enabledSession = await enabledAgent.CreateSessionAsync(TestContext.Current.CancellationToken);
-            InstallDirectHarness(fixture.Service, enabledAgent, enabledSession, []);
-            SetPrivateField(fixture.Service, "_directFileMemoryStore", store);
+            InstallDirectHarness(fixture.Service, enabledAgent, enabledSession, [], store);
 
             var enabled = await fixture.Service.GetSessionStateAsync(TestContext.Current.CancellationToken);
 
@@ -510,8 +509,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await harness.Store.WriteAsync($"{memory.WorkingFolder}/project_description.md", "Project information", TestContext.Current.CancellationToken);
 
         var fixture = CreateDirectFixture();
-        InstallDirectHarness(fixture.Service, harness.Agent, session, []);
-        SetPrivateField(fixture.Service, "_directFileMemoryStore", harness.Store);
+        InstallDirectHarness(fixture.Service, harness.Agent, session, [], harness.Store);
 
         var state = await fixture.Service.GetSessionStateAsync(TestContext.Current.CancellationToken);
 
@@ -521,6 +519,45 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Equal("project.md", entry.Name);
         Assert.Equal("Project information", entry.Description);
         Assert.DoesNotContain(fileMemory.Files, file => file.Name is "memories.md" or "project_description.md");
+    }
+
+    [Fact]
+    public async Task GetSessionStateAsync_ProjectsOneRuntimeWhenConversationChangesDuringRead()
+    {
+        await using var harness = new FileMemoryHarnessFixture();
+        var token = TestContext.Current.CancellationToken;
+        var session = await harness.Agent.CreateSessionAsync(token);
+        await RunHarnessAsync(harness.Agent, session);
+        var memory = GetFileMemoryState(harness.Agent, session);
+        await harness.Store.WriteAsync($"{memory.WorkingFolder}/old.md", "old", token);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new Mock<Microsoft.Agents.AI.AgentFileStore>();
+        store.Setup(value => value.ListChildrenAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string folder, CancellationToken cancellationToken) =>
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(cancellationToken);
+                return await harness.Store.ListChildrenAsync(folder, cancellationToken);
+            });
+
+        var fixture = CreateDirectFixture();
+        InstallDirectHarness(fixture.Service, harness.Agent, session, ["Old"], store.Object,
+            new AgentSessionCompactionViewModel("Old", 100, "old"));
+        var stateTask = fixture.Service.GetSessionStateAsync(token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        var replacement = new ApprovalHarnessFixture();
+        InstallDirectHarness(fixture.Service, replacement.Agent, replacement.Session, ["New"],
+            compaction: new AgentSessionCompactionViewModel("New", 200, "new"));
+        release.TrySetResult();
+
+        var state = await stateTask;
+        Assert.Equal("Old", state!.Compaction!.ProfileName);
+        Assert.Equal("old.md", Assert.Single(state.FileMemory!.Files).Name);
+        var next = await fixture.Service.GetSessionStateAsync(token);
+        Assert.Equal("New", next!.Compaction!.ProfileName);
+        Assert.False(next.FileMemory!.Enabled);
     }
 
     [Fact]
@@ -538,8 +575,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await harness.Store.WriteAsync($"{stateB.WorkingFolder}/b.md", "B", TestContext.Current.CancellationToken);
 
         var fixture = CreateDirectFixture();
-        InstallDirectHarness(fixture.Service, harness.Agent, sessionA, []);
-        SetPrivateField(fixture.Service, "_directFileMemoryStore", harness.Store);
+        InstallDirectHarness(fixture.Service, harness.Agent, sessionA, [], harness.Store);
         await fixture.Service.ClearFileMemoryAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(await harness.Store.ListChildrenAsync(stateA.WorkingFolder, TestContext.Current.CancellationToken));
@@ -563,7 +599,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             await fixture.Service.SendAsync("first", cancellationToken: TestContext.Current.CancellationToken);
             var initial = await fixture.Service.GetSessionStateAsync(TestContext.Current.CancellationToken);
             var workingFolder = Assert.IsType<AgentSessionFileMemoryViewModel>(initial!.FileMemory).WorkingFolder!;
-            var store = GetPrivateField<Microsoft.Agents.AI.AgentFileStore>(fixture.Service, "_directFileMemoryStore");
+            var store = GetDirectConversation(fixture.Service).Runtime.FileMemoryStore!;
             await store.WriteAsync($"{workingFolder}/project.md", "Blue Parrot", TestContext.Current.CancellationToken);
             stateChanged = 0;
 
@@ -643,7 +679,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await fixture.Service.StartAsync(fixture.Request, cancellationToken: TestContext.Current.CancellationToken);
         await fixture.Service.SendAsync("active chat", cancellationToken: TestContext.Current.CancellationToken);
         var activeChatId = fixture.Service.Id;
-        var activeAgent = GetPrivateField<AIAgent>(fixture.Service, "_directAgent");
+        var activeAgent = GetDirectConversation(fixture.Service).Runtime.Agent;
         var snapshot = await CreateNativeSavedChatSnapshotAsync(fixture);
         var progress = new RecordingProgress<ChatSessionRestoreProgress>();
 
@@ -652,7 +688,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             () => fixture.Service.RestoreSavedChatAsync(saved, TestContext.Current.CancellationToken, progress));
 
         Assert.Equal(activeChatId, fixture.Service.Id);
-        Assert.Same(activeAgent, GetPrivateField<AIAgent>(fixture.Service, "_directAgent"));
+        Assert.Same(activeAgent, GetDirectConversation(fixture.Service).Runtime.Agent);
         Assert.Equal("active chat", fixture.Service.Messages.First().Content);
         Assert.DoesNotContain(progress.Values, value => value.Stage == ChatSessionRestoreStage.RestoringConversation);
         await fixture.Service.SendAsync("still active", cancellationToken: TestContext.Current.CancellationToken);
@@ -762,14 +798,14 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var fixture = CreateDirectFixture();
         await fixture.Service.StartAsync(fixture.Request, cancellationToken: TestContext.Current.CancellationToken);
         var activeChatId = fixture.Service.Id;
-        var activeAgent = GetPrivateField<AIAgent>(fixture.Service, "_directAgent");
+        var activeAgent = GetDirectConversation(fixture.Service).Runtime.Agent;
 
         var saved = CreateSavedChat(fixture, null);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => fixture.Service.RestoreSavedChatAsync(saved, TestContext.Current.CancellationToken));
 
         Assert.Equal(activeChatId, fixture.Service.Id);
-        Assert.Same(activeAgent, GetPrivateField<AIAgent>(fixture.Service, "_directAgent"));
+        Assert.Same(activeAgent, GetDirectConversation(fixture.Service).Runtime.Agent);
     }
 
     [Fact]
@@ -1066,10 +1102,9 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     public async Task GetSessionStateAsync_ProjectsResolvedCompactionWithoutRuntimeStrategy()
     {
         var fixture = CreateDirectFixture();
-        await fixture.Service.StartAsync(fixture.Request, cancellationToken: TestContext.Current.CancellationToken);
-        typeof(UnifiedAgentRuntimeChatSessionService)
-            .GetField("_directCompaction", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(fixture.Service, new AgentSessionCompactionViewModel("Balanced", 120_000, "Context window: tool results 50%, history 80%"));
+        var harness = new ApprovalHarnessFixture();
+        InstallDirectHarness(fixture.Service, harness.Agent, harness.Session, [],
+            compaction: new AgentSessionCompactionViewModel("Balanced", 120_000, "Context window: tool results 50%, history 80%"));
 
         var state = await fixture.Service.GetSessionStateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
@@ -1502,21 +1537,37 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             .SetValue(service, new ToolApprovalRequestViewModel("request-1", "protected_operation", "{\"value\":\"A\"}"));
     }
 
+    private static DirectConversation GetDirectConversation(UnifiedAgentRuntimeChatSessionService service) =>
+        GetPrivateField<DirectConversation>(service, "_directConversation");
+
     private static void InstallDirectHarness(
         UnifiedAgentRuntimeChatSessionService service,
         AIAgent agent,
         AgentSession session,
-        IReadOnlyList<string> availableModes)
+        IReadOnlyList<string> availableModes,
+        Microsoft.Agents.AI.AgentFileStore? store = null,
+        AgentSessionCompactionViewModel? compaction = null)
     {
-        typeof(UnifiedAgentRuntimeChatSessionService)
-            .GetField("_directAgent", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(service, agent);
-        typeof(UnifiedAgentRuntimeChatSessionService)
-            .GetField("_directSession", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(service, session);
-        typeof(UnifiedAgentRuntimeChatSessionService)
-            .GetField("_directAvailableModes", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(service, availableModes);
+        var field = typeof(UnifiedAgentRuntimeChatSessionService)
+            .GetField("_directConversation", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var previous = field.GetValue(service) as DirectConversation;
+        var source = previous?.Runtime.SourceSpec ?? new AgentExecutionSpec { AgentName = "Test harness" };
+        var runtime = new HarnessAgentRuntimeDefinition(
+            agent,
+            previous?.Runtime.Server ?? new LlmServerConfig(),
+            previous?.Runtime.ToolSet ?? AgenticToolSet.Empty,
+            supportsFunctionCalling: true,
+            availableModes,
+            fileAccessStore: null,
+            fileAccessProfile: null,
+            fileMemoryStore: store,
+            compaction,
+            skills: [], skillDiagnostics: [], backgroundAgents: [],
+            ragRetrievalTraceSink: null, steeringDeliveryMonitor: null, contextMarkProjection: null,
+            ownedResources: new AgentRuntimeResources(NullLogger.Instance),
+            sourceSpec: source);
+        field.SetValue(service, new DirectConversation(runtime, session, previous?.RuntimeAgentId ?? source.AgentId));
+        previous?.Runtime.Dispose();
     }
 
     private static async Task RunHarnessAsync(AIAgent agent, AgentSession session)
@@ -2643,9 +2694,6 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
 
     private static T GetPrivateField<T>(object instance, string name) where T : class =>
         Assert.IsAssignableFrom<T>(instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance));
-
-    private static void SetPrivateField(object instance, string name, object? value) =>
-        instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(instance, value);
 
     private sealed record DirectFixture(
         UnifiedAgentRuntimeChatSessionService Service,
