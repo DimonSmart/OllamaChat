@@ -1,9 +1,9 @@
 using ChatClient.Api;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
-using ChatClient.Api.Services.ToDot;
 using ChatClient.Api.Services.Dreaming;
 using ChatClient.Api.Services.Seed;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
@@ -214,7 +214,7 @@ public sealed class ToDotDreamingLiveTests
                     while (toDot.IsBusy)
                         await Task.Delay(250, token);
                     Assert.Equal(ChatSendResult.Completed, await manager.SendAsync(toDot.Id, input, cancellationToken: token));
-                    var accepted = Assert.Single((await ToDotTaskStore.ReadAsync(chatRoot, token)).Where(t => !before.Contains(t.Id)));
+                    var accepted = Assert.Single((await ToDotTaskStore.ReadAsync(chatRoot, token)), t => !before.Contains(t.Id));
                     Assert.Equal(topic, accepted.Topic, ignoreCase: true);
                     Assert.Equal(toDot.Id, accepted.ToDotChatId);
                     Assert.Equal(input, accepted.OriginalUserMessage);

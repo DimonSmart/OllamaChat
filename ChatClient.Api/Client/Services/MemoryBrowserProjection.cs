@@ -1,5 +1,5 @@
-using ChatClient.Api.Services.Dreaming;
 using ChatClient.Api.Client.Services.Agentic;
+using ChatClient.Api.Services.Dreaming;
 using ChatClient.Domain.Models;
 
 namespace ChatClient.Api.Client.Services;

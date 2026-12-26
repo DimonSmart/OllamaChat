@@ -24,7 +24,7 @@ public sealed class LlmCassetteHarnessTests
         var file = Path.Combine(root, "README.md");
         try
         {
-            await File.WriteAllTextAsync(file, Readme);
+            await File.WriteAllTextAsync(file, Readme, TestContext.Current.CancellationToken);
             var fake = new ScriptedLlm();
             var recorded = new LlmCassette(path, record: true, workspaceRoot: root);
             recorded.ClaimClient();
@@ -37,7 +37,7 @@ public sealed class LlmCassetteHarnessTests
             await RunHarnessAsync(new ReplayChatClient(replay), root);
             await replay.CompleteAsync(TestContext.Current.CancellationToken);
 
-            await File.WriteAllTextAsync(file, Readme.Replace("Blue Parrot", "Red Parrot"));
+            await File.WriteAllTextAsync(file, Readme.Replace("Blue Parrot", "Red Parrot"), TestContext.Current.CancellationToken);
             var mutated = new LlmCassette(path, workspaceRoot: root);
             mutated.ClaimClient();
             try
@@ -48,7 +48,7 @@ public sealed class LlmCassetteHarnessTests
             {
                 // Some Harness versions propagate provider errors, others surface them as run events.
             }
-            await Assert.ThrowsAsync<InvalidOperationException>(() => mutated.CompleteAsync());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => mutated.CompleteAsync(TestContext.Current.CancellationToken));
         }
         finally
         {

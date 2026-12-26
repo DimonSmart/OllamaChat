@@ -1,11 +1,11 @@
-using Microsoft.Extensions.AI;
-using ChatClient.Application.Services;
 using ChatClient.Api.Client.Services.Agentic;
-using Microsoft.Extensions.Logging.Abstractions;
+using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Application.Services.Sandbox;
 using ChatClient.Domain.Models;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ChatClient.Api.Services.AgentRuntime;
 

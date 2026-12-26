@@ -1,9 +1,9 @@
-using System.Runtime.CompilerServices;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using ChatClient.Api.Services;
 using ChatClient.Domain.Models;
 using Microsoft.Extensions.AI;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ChatClient.Tests.LlmCassettes;
 

@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using ChatClient.Domain.Models;
+using System.Collections.Concurrent;
 
 namespace ChatClient.Api.Services.Scheduling;
 

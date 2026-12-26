@@ -1,7 +1,7 @@
 using ChatClient.Api.Services.ToDot;
 using ChatClient.Domain.Models;
-using Microsoft.Extensions.AI;
 using DimonSmart.AiUtils;
+using Microsoft.Extensions.AI;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;

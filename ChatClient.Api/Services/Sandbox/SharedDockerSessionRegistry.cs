@@ -34,7 +34,8 @@ public sealed class SharedDockerSessionRegistry : IAsyncDisposable
                     context with { SessionId = toDotId.ToString("N"), WorkspacePath = root }, user,
                     DockerSandboxProvider.CreateContainerName(toDotId.ToString("N")));
                 var owner = new DockerShellExecutor(DockerSandboxProvider.ResolveDockerBinaryPath(), options);
-                try { await owner.InitializeAsync(token); }
+                try
+                { await owner.InitializeAsync(token); }
                 catch { await owner.DisposeAsync(); throw; }
                 entry = new Entry(owner, root, context.ProfileId, configuration);
                 _owners.Add(toDotId, entry);
@@ -64,8 +65,10 @@ public sealed class SharedDockerSessionRegistry : IAsyncDisposable
         await _gate.WaitAsync();
         try
         {
-            if (!_owners.TryGetValue(id, out var current) || !ReferenceEquals(current, entry)) return;
-            if (--entry.Leases != 0) return;
+            if (!_owners.TryGetValue(id, out var current) || !ReferenceEquals(current, entry))
+                return;
+            if (--entry.Leases != 0)
+                return;
             _owners.Remove(id);
             await entry.Owner.DisposeAsync();
         }
@@ -77,9 +80,11 @@ public sealed class SharedDockerSessionRegistry : IAsyncDisposable
         await _gate.WaitAsync();
         try
         {
-            if (_disposed) return;
+            if (_disposed)
+                return;
             _disposed = true;
-            foreach (var owner in _owners.Values) await owner.Owner.DisposeAsync();
+            foreach (var owner in _owners.Values)
+                await owner.Owner.DisposeAsync();
             _owners.Clear();
         }
         finally { _gate.Release(); }

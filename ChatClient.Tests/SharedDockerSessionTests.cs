@@ -49,7 +49,9 @@ public sealed class SharedDockerSessionTests
             var three = ToDotRoutingPolicy.CreateWorkspace(otherRoot);
             var profile = new SandboxProfile
             {
-                Name = "Shared test", ProviderType = "docker", AutoApproveShellCommands = true,
+                Name = "Shared test",
+                ProviderType = "docker",
+                AutoApproveShellCommands = true,
                 Configuration = "image: ubuntu:24.04\nnetwork: none\ncommandTimeoutSeconds: 20"
             };
             var workspaceId = Guid.NewGuid();

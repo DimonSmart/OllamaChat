@@ -1,5 +1,5 @@
-using System.Globalization;
 using ChatClient.Domain.Models;
+using System.Globalization;
 
 namespace ChatClient.Api.Services;
 

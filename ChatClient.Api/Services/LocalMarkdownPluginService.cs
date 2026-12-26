@@ -1,9 +1,9 @@
-using System.Text.Json;
 using ChatClient.Application.Services;
 using ChatClient.Domain.Models;
 using ChatClient.Infrastructure.Constants;
 using ChatClient.Infrastructure.Helpers;
 using ChatClient.Infrastructure.Repositories;
+using System.Text.Json;
 
 namespace ChatClient.Api.Services;
 

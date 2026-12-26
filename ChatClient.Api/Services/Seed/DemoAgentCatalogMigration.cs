@@ -1,6 +1,6 @@
+using ChatClient.Domain.Models;
 using System.Security.Cryptography;
 using System.Text.Json;
-using ChatClient.Domain.Models;
 
 namespace ChatClient.Api.Services.Seed;
 

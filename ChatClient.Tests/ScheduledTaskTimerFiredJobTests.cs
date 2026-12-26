@@ -29,7 +29,7 @@ public sealed class ScheduledTaskTimerFiredJobTests
             received.Add(e);
         };
 
-        await CreateJob(runtime, publisher).Execute(Context(id.ToString(), "7"));
+        await CreateJob(runtime, publisher).Execute(Context(id.ToString(), "7"), TestContext.Current.CancellationToken);
 
         var fired = Assert.Single(received);
         Assert.Equal(id, fired.TimerId);
@@ -48,8 +48,8 @@ public sealed class ScheduledTaskTimerFiredJobTests
         var count = 0;
         publisher.TimerFired += _ => count++;
         var job = CreateJob(runtime, publisher);
-        await job.Execute(Context(id.ToString(), "1"));
-        await job.Execute(Context(id.ToString(), "1"));
+        await job.Execute(Context(id.ToString(), "1"), TestContext.Current.CancellationToken);
+        await job.Execute(Context(id.ToString(), "1"), TestContext.Current.CancellationToken);
         Assert.Equal(2, count);
         Assert.Equal(Actual, runtime.Get(id)!.LastFiredUtc);
     }
@@ -64,15 +64,15 @@ public sealed class ScheduledTaskTimerFiredJobTests
         publisher.TimerFired += _ => count++;
         var job = CreateJob(runtime, publisher);
 
-        await job.Execute(Context("bad-guid", "1"));
-        await job.Execute(Context(id.ToString(), "bad-generation"));
-        await job.Execute(Context(id.ToString(), "1"));
+        await job.Execute(Context("bad-guid", "1"), TestContext.Current.CancellationToken);
+        await job.Execute(Context(id.ToString(), "bad-generation"), TestContext.Current.CancellationToken);
+        await job.Execute(Context(id.ToString(), "1"), TestContext.Current.CancellationToken);
         runtime.Set(id, new ScheduledTaskRuntimeState.TimerState { Enabled = false, Generation = 1, Name = "Off" });
-        await job.Execute(Context(id.ToString(), "1"));
+        await job.Execute(Context(id.ToString(), "1"), TestContext.Current.CancellationToken);
         runtime.Set(id, new ScheduledTaskRuntimeState.TimerState { Enabled = true, Generation = 2, Name = "New" });
-        await job.Execute(Context(id.ToString(), "1"));
+        await job.Execute(Context(id.ToString(), "1"), TestContext.Current.CancellationToken);
         runtime.Remove(id);
-        await job.Execute(Context(id.ToString(), "2"));
+        await job.Execute(Context(id.ToString(), "2"), TestContext.Current.CancellationToken);
         Assert.Equal(0, count);
     }
 
@@ -86,7 +86,7 @@ public sealed class ScheduledTaskTimerFiredJobTests
         var seen = 0;
         publisher.TimerFired += _ => throw new InvalidOperationException("UI closed");
         publisher.TimerFired += _ => seen++;
-        await CreateJob(runtime, publisher).Execute(Context(id.ToString(), "1"));
+        await CreateJob(runtime, publisher).Execute(Context(id.ToString(), "1"), TestContext.Current.CancellationToken);
         Assert.Equal(1, seen);
         Assert.Equal(Actual, runtime.Get(id)!.LastFiredUtc);
     }

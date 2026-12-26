@@ -14,7 +14,7 @@ public sealed class MemoryBrowserProjectionTests
         var child = Guid.NewGuid();
         var grandson = Guid.NewGuid();
         var orphan = Guid.NewGuid();
-        SavedChatSummary Item(Guid id, string title, Guid? parent = null) =>
+        static SavedChatSummary Item(Guid id, string title, Guid? parent = null) =>
             new(id, title, "Agent", DateTime.UtcNow, DateTime.UtcNow, null, parent);
         var chats = new[] { Item(root, "ToDot"), Item(child, "FigVam", root), Item(grandson, "OAuth", child), Item(orphan, "Other", Guid.NewGuid()) };
         Assert.Equal(new[] { root, orphan }, MemoryBrowserProjection.Roots(chats).Select(c => c.Id));
@@ -30,7 +30,7 @@ public sealed class MemoryBrowserProjectionTests
         var b = Guid.NewGuid();
         var child = Guid.NewGuid();
         var self = Guid.NewGuid();
-        SavedChatSummary Item(Guid id, string title, Guid? parent) =>
+        static SavedChatSummary Item(Guid id, string title, Guid? parent) =>
             new(id, title, "Agent", DateTime.UtcNow, DateTime.UtcNow, null, parent);
         var chats = new[] { Item(a, "A", b), Item(b, "B", a), Item(child, "Child", b), Item(self, "Self", self) };
         var roots = MemoryBrowserProjection.Roots(chats);

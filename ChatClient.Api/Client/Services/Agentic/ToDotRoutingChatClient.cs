@@ -1,8 +1,8 @@
-using Microsoft.Extensions.AI;
-using Microsoft.Agents.AI;
-using ChatClient.Api.Services.ToDot;
 using ChatClient.Api.Services;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Domain.Models;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 

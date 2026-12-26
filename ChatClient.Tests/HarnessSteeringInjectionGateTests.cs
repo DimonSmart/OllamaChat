@@ -1,6 +1,6 @@
-using System.Runtime.CompilerServices;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using System.Runtime.CompilerServices;
 
 namespace ChatClient.Tests;
 

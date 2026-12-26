@@ -51,7 +51,7 @@ public class McpServerConfigServiceBuiltInTests
                 BuiltInKey = McpServerSessionBinding.RetiredMarkdownServerKey
             },
             new McpServerConfig { Id = externalId, Name = "External", Command = "external-mcp" }
-        }));
+        }), TestContext.Current.CancellationToken);
         var servers = await service.GetAllAsync();
         Assert.DoesNotContain(servers, server => server.Id == McpServerSessionBinding.RetiredMarkdownServerId);
         Assert.Contains(servers, server => server.Id == externalId);

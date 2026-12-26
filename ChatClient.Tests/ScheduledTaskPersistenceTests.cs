@@ -32,7 +32,7 @@ public class ScheduledTaskPersistenceTests
                     items.Add(new ScheduledTaskDefinition { Id = Guid.NewGuid(), Name = "Timer " + index });
                     return true;
                 })));
-            Assert.Equal(24, (await a.GetAllAsync()).Count);
+            Assert.Equal(24, (await a.GetAllAsync(TestContext.Current.CancellationToken)).Count);
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
@@ -45,15 +45,15 @@ public class ScheduledTaskPersistenceTests
         try
         {
             var file = Path.Combine(dir, "timers.json");
-            await File.WriteAllTextAsync(file, "{ \"unexpected\": true }");
+            await File.WriteAllTextAsync(file, "{ \"unexpected\": true }", TestContext.Current.CancellationToken);
             var repo = Repository(file);
-            await Assert.ThrowsAnyAsync<Exception>(async () => await repo.GetAllAsync());
+            await Assert.ThrowsAnyAsync<Exception>(async () => await repo.GetAllAsync(TestContext.Current.CancellationToken));
             await Assert.ThrowsAnyAsync<Exception>(async () => await repo.UpdateAsync(items =>
             {
                 items.Clear();
                 return true;
-            }));
-            Assert.Equal("{ \"unexpected\": true }", await File.ReadAllTextAsync(file));
+            }, TestContext.Current.CancellationToken));
+            Assert.Equal("{ \"unexpected\": true }", await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
@@ -67,10 +67,10 @@ public class ScheduledTaskPersistenceTests
         {
             var file = Path.Combine(dir, "timers.json");
             var repo = Repository(file);
-            await repo.UpdateAsync(items => { items.Add(new ScheduledTaskDefinition { Id = Guid.NewGuid(), Name = "Kept" }); return true; });
-            var before = await File.ReadAllTextAsync(file);
-            await Assert.ThrowsAsync<InvalidOperationException>(async () => await repo.UpdateAsync<int>(_ => throw new InvalidOperationException("Fail before commit")));
-            Assert.Equal(before, await File.ReadAllTextAsync(file));
+            await repo.UpdateAsync(items => { items.Add(new ScheduledTaskDefinition { Id = Guid.NewGuid(), Name = "Kept" }); return true; }, TestContext.Current.CancellationToken);
+            var before = await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await repo.UpdateAsync<int>(_ => throw new InvalidOperationException("Fail before commit"), TestContext.Current.CancellationToken));
+            Assert.Equal(before, await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
@@ -87,7 +87,7 @@ public class ScheduledTaskPersistenceTests
             var service = new ScheduledTaskService(repository, schedulerFactory,
                 new ScheduledTaskTriggerFactory(), new ScheduledTaskRuntimeState(),
                 TimeProvider.System, NullLogger<ScheduledTaskService>.Instance);
-            await service.InitializeAsync();
+            await service.InitializeAsync(TestContext.Current.CancellationToken);
             var timer = await service.CreateAsync(new ScheduledTaskDefinition
             {
                 Id = Guid.NewGuid(),
@@ -95,21 +95,21 @@ public class ScheduledTaskPersistenceTests
                 Enabled = true,
                 TimeZoneId = "Europe/Madrid",
                 Schedule = new ScheduleDefinition { Type = ScheduleType.Interval, IntervalValue = 60 }
-            });
-            var scheduler = await schedulerFactory.GetScheduler();
+            }, TestContext.Current.CancellationToken);
+            var scheduler = await schedulerFactory.GetScheduler(TestContext.Current.CancellationToken);
             var key = ScheduledTaskTriggerFactory.TriggerKey(timer.Id);
-            var before = (await scheduler.GetTrigger(key))?.NextFireTimeUtc;
+            var before = (await scheduler.GetTrigger(key, TestContext.Current.CancellationToken))?.NextFireTimeUtc;
             Assert.NotNull(before);
             timer.Name = "Renamed";
-            timer = await service.UpdateAsync(timer);
-            var after = (await scheduler.GetTrigger(key))?.NextFireTimeUtc;
+            timer = await service.UpdateAsync(timer, TestContext.Current.CancellationToken);
+            var after = (await scheduler.GetTrigger(key, TestContext.Current.CancellationToken))?.NextFireTimeUtc;
             Assert.Equal(before, after);
-            await service.SetEnabledAsync(timer.Id, timer.Revision, false);
-            Assert.Null(await scheduler.GetTrigger(key));
-            var disabled = Assert.Single(await service.GetAllAsync());
+            await service.SetEnabledAsync(timer.Id, timer.Revision, false, TestContext.Current.CancellationToken);
+            Assert.Null(await scheduler.GetTrigger(key, TestContext.Current.CancellationToken));
+            var disabled = Assert.Single(await service.GetAllAsync(TestContext.Current.CancellationToken));
             Assert.Equal(ChatClient.Application.Services.ScheduledTaskStatus.Disabled, disabled.Status);
-            await service.DeleteAsync(disabled.Definition.Id, disabled.Definition.Revision);
-            Assert.Empty(await repository.GetAllAsync());
+            await service.DeleteAsync(disabled.Definition.Id, disabled.Definition.Revision, TestContext.Current.CancellationToken);
+            Assert.Empty(await repository.GetAllAsync(TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
@@ -127,7 +127,7 @@ public class ScheduledTaskPersistenceTests
             var service = new ScheduledTaskService(repository, schedulerFactory,
                 new ScheduledTaskTriggerFactory(), new ScheduledTaskRuntimeState(),
                 TimeProvider.System, NullLogger<ScheduledTaskService>.Instance);
-            await service.InitializeAsync();
+            await service.InitializeAsync(TestContext.Current.CancellationToken);
             var agentId = Guid.NewGuid();
             var timer = await service.CreateAsync(new ScheduledTaskDefinition
             {
@@ -137,18 +137,18 @@ public class ScheduledTaskPersistenceTests
                 TimeZoneId = "Europe/Madrid",
                 Schedule = new ScheduleDefinition { Type = ScheduleType.Interval, IntervalValue = 60 },
                 AgentExecution = new ScheduledAgentConfiguration { AgentId = agentId, Prompt = "Read README" }
-            });
-            var scheduler = await schedulerFactory.GetScheduler();
+            }, TestContext.Current.CancellationToken);
+            var scheduler = await schedulerFactory.GetScheduler(TestContext.Current.CancellationToken);
             var key = ScheduledTaskTriggerFactory.TriggerKey(timer.Id);
-            var before = (await scheduler.GetTrigger(key))?.NextFireTimeUtc;
+            var before = (await scheduler.GetTrigger(key, TestContext.Current.CancellationToken))?.NextFireTimeUtc;
             Assert.NotNull(before);
 
             var workspaceId = Guid.NewGuid();
             timer.AgentExecution!.WorkspaceId = workspaceId;
-            timer = await service.UpdateAsync(timer);
-            Assert.Equal(before, (await scheduler.GetTrigger(key))?.NextFireTimeUtc);
+            timer = await service.UpdateAsync(timer, TestContext.Current.CancellationToken);
+            Assert.Equal(before, (await scheduler.GetTrigger(key, TestContext.Current.CancellationToken))?.NextFireTimeUtc);
 
-            var restored = Assert.Single(await Repository(Path.Combine(dir, "timers.json")).GetAllAsync());
+            var restored = Assert.Single(await Repository(Path.Combine(dir, "timers.json")).GetAllAsync(TestContext.Current.CancellationToken));
             Assert.Equal(workspaceId, restored.AgentExecution!.WorkspaceId);
             Assert.Equal(agentId, restored.AgentExecution.AgentId);
             Assert.Equal("Read README", restored.AgentExecution.Prompt);
@@ -184,15 +184,15 @@ public class ScheduledTaskPersistenceTests
                     AgentExecution = new ScheduledAgentConfiguration { AgentId = Guid.Empty, Prompt = "" }
                 });
                 return true;
-            });
+            }, TestContext.Current.CancellationToken);
             var service = new ScheduledTaskService(repository, schedulerFactory,
                 new ScheduledTaskTriggerFactory(), new ScheduledTaskRuntimeState(),
                 TimeProvider.System, NullLogger<ScheduledTaskService>.Instance);
-            await service.InitializeAsync();
-            var enabled = await service.SetEnabledAsync(id, expectedRevision: 1, enabled: true);
+            await service.InitializeAsync(TestContext.Current.CancellationToken);
+            var enabled = await service.SetEnabledAsync(id, expectedRevision: 1, enabled: true, cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(enabled.Enabled);
             Assert.Equal(ScheduledAgentConfigurationValidation.MaximumPromptLength, 32 * 1024);
-            var view = Assert.Single(await service.GetAllAsync());
+            var view = Assert.Single(await service.GetAllAsync(TestContext.Current.CancellationToken));
             Assert.Equal(ChatClient.Application.Services.ScheduledTaskStatus.Active, view.Status);
             Assert.Equal(Guid.Empty, view.Definition.AgentExecution!.AgentId);
         }
@@ -210,7 +210,7 @@ public class ScheduledTaskPersistenceTests
             var service = new ScheduledTaskService(Repository(Path.Combine(dir, "timers.json")),
                 factory, new ScheduledTaskTriggerFactory(), new ScheduledTaskRuntimeState(),
                 TimeProvider.System, NullLogger<ScheduledTaskService>.Instance);
-            await service.InitializeAsync();
+            await service.InitializeAsync(TestContext.Current.CancellationToken);
             var saved = await service.CreateAsync(new ScheduledTaskDefinition
             {
                 Id = Guid.NewGuid(),
@@ -218,14 +218,14 @@ public class ScheduledTaskPersistenceTests
                 Enabled = false,
                 Schedule = new ScheduleDefinition { Type = ScheduleType.Daily, Hour = 14 },
                 TimeZoneId = "Europe/Madrid"
-            });
+            }, TestContext.Current.CancellationToken);
             var stale = System.Text.Json.JsonSerializer.Deserialize<ScheduledTaskDefinition>(
                 System.Text.Json.JsonSerializer.Serialize(saved))!;
             saved.Name = "Updated";
-            await service.UpdateAsync(saved);
+            await service.UpdateAsync(saved, TestContext.Current.CancellationToken);
             stale.Name = "Stale change";
-            await Assert.ThrowsAsync<InvalidOperationException>(async () => await service.UpdateAsync(stale));
-            Assert.Equal("Updated", Assert.Single(await service.GetAllAsync()).Definition.Name);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await service.UpdateAsync(stale, TestContext.Current.CancellationToken));
+            Assert.Equal("Updated", Assert.Single(await service.GetAllAsync(TestContext.Current.CancellationToken)).Definition.Name);
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

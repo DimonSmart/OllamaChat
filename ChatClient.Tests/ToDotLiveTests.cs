@@ -1,8 +1,8 @@
 using ChatClient.Api;
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
-using ChatClient.Api.Services.ToDot;
 using ChatClient.Api.Services.Seed;
+using ChatClient.Api.Services.ToDot;
 using ChatClient.Application.Repositories;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
