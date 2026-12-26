@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Microsoft.Agents.AI;
 using ChatClient.Api.Services.ToDot;
 using ChatClient.Api.Services;
 using ChatClient.Domain.Models;
@@ -34,7 +35,8 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
             return options;
         var lastUser = -1;
         for (var i = 0; i < messages.Count; i++)
-            if (messages[i].Role == ChatRole.User && messages[i].Contents.OfType<TextContent>().Any())
+            if (messages[i].Role == ChatRole.User && messages[i].GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External &&
+                messages[i].Contents.OfType<TextContent>().Any())
                 lastUser = i;
         if (lastUser < 0)
             return options;
@@ -61,11 +63,18 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
             return false;
         if (result.Result is ModelContextProtocol.Protocol.CallToolResult protocol)
             return protocol.IsError != true;
-        var json = JsonSerializer.SerializeToElement(result.Result);
-        if (json.ValueKind == JsonValueKind.Object &&
-            (json.TryGetProperty("isError", out var error) || json.TryGetProperty("IsError", out error)))
-            return error.ValueKind != JsonValueKind.True;
-        return true;
+        try
+        {
+            var json = JsonSerializer.SerializeToElement(result.Result);
+            if (json.ValueKind == JsonValueKind.Object &&
+                (json.TryGetProperty("isError", out var error) || json.TryGetProperty("IsError", out error)))
+                return error.ValueKind != JsonValueKind.True;
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     // A successful queue acceptance is a host fact, not a model inference. Short-circuit the
@@ -74,7 +83,8 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
     {
         var index = -1;
         for (var i = 0; i < messages.Count; i++)
-            if (messages[i].Role == ChatRole.User && messages[i].Contents.OfType<TextContent>().Any())
+            if (messages[i].Role == ChatRole.User && messages[i].GetAgentRequestMessageSourceType() == AgentRequestMessageSourceType.External &&
+                messages[i].Contents.OfType<TextContent>().Any())
                 index = i;
         if (index < 0 || ToDotDeliveryText.IsResult(messages[index]))
             return null;
@@ -141,9 +151,12 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
             { FinishReason = ChatFinishReason.Stop };
         var routed = RoutingOptions(input, options);
         var response = await base.GetResponseAsync(await ProjectAsync(input, routed, cancellationToken), routed, cancellationToken);
-        if (routed?.ToolMode == ChatToolMode.RequireAny &&
-            !response.Messages.SelectMany(message => message.Contents).OfType<FunctionCallContent>().Any())
-            return new ChatResponse(new ChatMessage(ChatRole.Assistant, RoutingFailure)) { FinishReason = ChatFinishReason.Stop };
+        if (routed?.ToolMode == ChatToolMode.RequireAny)
+        {
+            if (!response.Messages.SelectMany(message => message.Contents).OfType<FunctionCallContent>().Any())
+                return new ChatResponse(new ChatMessage(ChatRole.Assistant, RoutingFailure)) { FinishReason = ChatFinishReason.Stop, Usage = response.Usage };
+            response.Messages = response.Messages.Select(WithoutRoutingProse).ToList();
+        }
         return response;
     }
 
@@ -179,6 +192,26 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
             yield break;
         }
         foreach (var update in pending)
-            yield return update;
+            yield return WithoutRoutingProse(update);
+    }
+
+    // Before a real routing decision, arbitrary model prose is not an answer or a
+    // queue acknowledgement. Keep function calls, reasoning and provider metadata.
+    internal static ChatMessage WithoutRoutingProse(ChatMessage message)
+    {
+        if (message.Role != ChatRole.Assistant || !message.Contents.OfType<TextContent>().Any())
+            return message;
+        var copy = message.Clone();
+        copy.Contents = message.Contents.Where(content => content is not TextContent).ToList();
+        return copy;
+    }
+
+    internal static ChatResponseUpdate WithoutRoutingProse(ChatResponseUpdate update)
+    {
+        if (!update.Contents.OfType<TextContent>().Any())
+            return update;
+        var copy = update.Clone();
+        copy.Contents = update.Contents.Where(content => content is not TextContent).ToList();
+        return copy;
     }
 }

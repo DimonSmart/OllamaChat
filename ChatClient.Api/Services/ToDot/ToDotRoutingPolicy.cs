@@ -159,7 +159,7 @@ internal static class ToDotRoutingPolicy
         copy.EnableFileMemory = true;
         if (copy.Id == ToDotAgentDefinitions.TopicId)
         {
-            copy.Content += "\n\nStore topic facts only in file_memory, using only flat file names such as notes.md. Retry a rejected name without slashes. If genuinely blocked, call ask_user; otherwise answer the request. The coordinator automatically receives your reply.";
+            copy.Content += "\n\nWhen asked to remember a fact, call file_memory_write and acknowledge only a successful write; reading memory or profile is not saving. Store topic facts only in file_memory, using only flat file names such as notes.md. Retry a rejected name without slashes. If genuinely blocked, call ask_user; otherwise answer the request. The coordinator automatically receives your reply.";
         }
         else
         {

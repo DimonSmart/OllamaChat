@@ -199,6 +199,10 @@ public sealed class DreamingTests
         var result = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call", "fact")]);
         Assert.Same(options, DreamingChatContext.RequireRecall(options, [user, call, result], "current"));
         Assert.Same(options, DreamingChatContext.RequireRecall(options, [user, new ChatMessage(ChatRole.User, "new")], "current"));
+        var providerReference = Microsoft.Agents.AI.ChatMessageExtensions.WithAgentRequestMessageSource(
+            new ChatMessage(ChatRole.User, "provider reference"),
+            Microsoft.Agents.AI.AgentRequestMessageSourceType.AIContextProvider, typeof(Microsoft.Agents.AI.FileMemoryProvider).FullName!);
+        Assert.IsType<RequiredChatToolMode>(DreamingChatContext.RequireRecall(options, [user, providerReference], "current")!.ToolMode);
         var disabled = options.Clone();
         disabled.ToolMode = ChatToolMode.None;
         Assert.Same(disabled, DreamingChatContext.RequireRecall(disabled, [user], "current"));
