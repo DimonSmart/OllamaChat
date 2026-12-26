@@ -144,13 +144,20 @@ public sealed class DreamingTests
     }
 
     [Fact]
-    public void InterruptedAndCredentialBearingTurnsAreNotArchived()
+    public void InterruptedTurnsAreExcludedWithoutGuessingSecrets()
     {
         var chat = Discussion();
         chat.Messages[1].IsCanceled = true;
         chat.Messages[2].Content = "api_key: this-is-a-sensitive-test-value";
         var turns = DreamingEpisodes.Candidate(chat, []);
-        Assert.DoesNotContain(turns.SelectMany(t => t.Messages), m => chat.Messages.Take(4).Any(x => x.Id == m.Id));
+        Assert.DoesNotContain(turns.SelectMany(t => t.Messages), m => chat.Messages.Take(2).Any(x => x.Id == m.Id));
+        Assert.Contains(turns.SelectMany(t => t.Messages), m => m.Id == chat.Messages[2].Id);
+        var selected = turns.Take(2).Select(t => t.Ordinal).ToArray();
+        var proposal = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            episodes = new[] { new { turns = selected, title = "Example settings", summary = "api_key: this-is-a-sensitive-test-value" } }
+        });
+        Assert.Single(DreamingEpisodes.Validate(turns, proposal));
         chat.Messages[0].ContextMarkEvent = new("test", DateTimeOffset.UtcNow, 0, true, chat.Messages[0].Id);
         Assert.Empty(DreamingEpisodes.Candidate(chat, []));
     }

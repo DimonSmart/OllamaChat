@@ -59,8 +59,7 @@ internal static class DreamingEpisodes
             var usable = turn.Messages.Length >= 2 && turn.Messages[^1].Role == AppChatRole.Assistant &&
                 turn.Messages.All(m => m.Role != AppChatRole.System && !m.IsCanceled &&
                     m.Steering is null && m.Files.Count == 0 && !archived.Contains(m.Id) &&
-                    m.ToolInvocations.All(t => t.Status is not ToolInvocationStatus.Running) &&
-                    !LooksSensitive(DotDeliveryText.ModelText(m.DotDelivery, m.Content))) &&
+                    m.ToolInvocations.All(t => t.Status is not ToolInvocationStatus.Running)) &&
                 count <= MaximumCandidateCharacters;
             if (!usable || chars + count > MaximumCandidateCharacters) continue;
             candidate.Add(turn);
@@ -69,11 +68,6 @@ internal static class DreamingEpisodes
         }
         return candidate.Count >= 2 ? candidate.ToArray() : [];
     }
-
-    // Avoid common credential-bearing turns altogether. Explicit opt-in is still required:
-    // this is not a comprehensive secret detector.
-    internal static bool LooksSensitive(string text) => System.Text.RegularExpressions.Regex.IsMatch(text,
-        @"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-(?:proj-)?[a-z0-9_-]{20,}|\bgh[pousr]_[a-z0-9]{20,}|\b(?:api[_ -]?key|password|client[_ -]?secret|access[_ -]?token)\s*[:=]\s*[^\s]{6,}|\bBearer\s+[a-z0-9_.-]{16,})");
 
     internal static string VisibleText(AppChatMessage message) =>
         message.Role == AppChatRole.Assistant ? ThinkTagParser.ExtractThinkAnswer(message.Content).Answer : DotDeliveryText.ModelText(message.DotDelivery, message.Content);
@@ -144,7 +138,7 @@ internal static class DreamingEpisodes
                     proposal.Turns.Any(n => !available.ContainsKey(n) || !assigned.Add(n)) ||
                     string.IsNullOrWhiteSpace(proposal.Title) || string.IsNullOrWhiteSpace(proposal.Summary) ||
                     proposal.Title.Length > 120 || proposal.Title.Any(char.IsControl) ||
-                    proposal.Summary.Length > 2000 || LooksSensitive(proposal.Title + " " + proposal.Summary))
+                    proposal.Summary.Length > 2000)
                     return [];
                 var selected = proposal.Turns.Order().SelectMany(n => available[n].Messages).ToArray();
                 var hash = Hash(selected);
