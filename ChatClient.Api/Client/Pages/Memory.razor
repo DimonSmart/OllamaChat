@@ -129,6 +129,10 @@
                                                 <div class="memory-excerpt">@row.Excerpt</div>
                                             </div>
                                         }
+                                        @foreach (var routing in row.RoutingDetails)
+                                        {
+                                            <DotRoutingDetails RawText="@routing" />
+                                        }
                                         <a class="memory-source-link" href="@OriginalUrl(row.ChatId, row.FirstMessageId)">Open original</a>
                                     </div>
                                 </li>
