@@ -47,19 +47,29 @@ internal static class ToDotDeliveryText
         message.AdditionalProperties[TaskKey] = metadata.TaskId.ToString("D");
     }
 
+    internal static bool IsRequest(ChatMessage message) => ReadDeliveryKind(message) == ToDotDeliveryKind.Request;
+
     internal static bool IsResult(ChatMessage message) => ResultKind(message) is not null;
 
-    internal static ToDotDeliveryKind? ResultKind(ChatMessage message) =>
-        message.Role != ChatRole.User ? null :
-            ReadResultTag(message, KindKey, TaskKey) ?? ReadResultTag(message, LegacyKindKey, LegacyTaskKey);
+    internal static ToDotDeliveryKind? ResultKind(ChatMessage message) => ReadDeliveryKind(message) switch
+    {
+        ToDotDeliveryKind.Result => ToDotDeliveryKind.Result,
+        ToDotDeliveryKind.Failed => ToDotDeliveryKind.Failed,
+        _ => null
+    };
 
-    private static ToDotDeliveryKind? ReadResultTag(ChatMessage message, string kindKey, string taskKey)
+    private static ToDotDeliveryKind? ReadDeliveryKind(ChatMessage message) =>
+        message.Role != ChatRole.User ? null :
+            ReadTag(message, KindKey, TaskKey) ?? ReadTag(message, LegacyKindKey, LegacyTaskKey);
+
+    private static ToDotDeliveryKind? ReadTag(ChatMessage message, string kindKey, string taskKey)
     {
         if (message.AdditionalProperties?.TryGetValue(kindKey, out var kind) != true ||
             !message.AdditionalProperties.TryGetValue(taskKey, out var id) || !Guid.TryParse(id?.ToString(), out _))
             return null;
         return kind?.ToString() switch
         {
+            nameof(ToDotDeliveryKind.Request) => ToDotDeliveryKind.Request,
             nameof(ToDotDeliveryKind.Result) => ToDotDeliveryKind.Result,
             nameof(ToDotDeliveryKind.Failed) => ToDotDeliveryKind.Failed,
             _ => null

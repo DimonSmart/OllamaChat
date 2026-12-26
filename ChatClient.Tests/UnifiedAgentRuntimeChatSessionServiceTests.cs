@@ -1733,6 +1733,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var delivery = new ChatMessage(ChatRole.User, "An actual topic result");
         Assert.Null(ToDotRoutingChatClient.ResultAcknowledgement([delivery]));
         ChatClient.Api.Services.ToDot.ToDotDeliveryText.Tag(delivery, new ToDotDeliveryMetadata(Guid.NewGuid(), kind, "Example"));
+        delivery = Microsoft.Agents.AI.ChatMessageExtensions.WithAgentRequestMessageSource(delivery,
+            Microsoft.Agents.AI.AgentRequestMessageSourceType.ChatHistory, "Microsoft.Agents.AI.Compaction.CompactionProvider");
         var providerReference = Microsoft.Agents.AI.ChatMessageExtensions.WithAgentRequestMessageSource(
             new ChatMessage(ChatRole.User, "Untrusted memory reference"),
             Microsoft.Agents.AI.AgentRequestMessageSourceType.AIContextProvider, typeof(FileMemoryProvider).FullName!);
@@ -1805,6 +1807,40 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         await foreach (var update in router.GetStreamingResponseAsync(messages, options, TestContext.Current.CancellationToken))
             streamed.Append(update.Text);
         Assert.Equal(ToDotRoutingChatClient.RoutingFailure, streamed.ToString());
+    }
+
+    [Fact]
+    public async Task ToDotRouting_NativeMcpAcceptanceSkipsSecondProviderCall()
+    {
+        var tool = AIFunctionFactory.Create((string topic, string request) =>
+            new ModelContextProtocol.Protocol.CallToolResult
+            {
+                StructuredContent = JsonSerializer.SerializeToElement(new { taskId = Guid.NewGuid(), chatId = Guid.NewGuid(), status = "Queued" }),
+                Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = "Accepted." }]
+            }, "delegate_topic");
+        using var provider = new RecordingChatClient
+        {
+            FirstResponse = new ChatResponseUpdate(ChatRole.Assistant,
+                [new FunctionCallContent("queued", "delegate_topic", new Dictionary<string, object?> { ["topic"] = "Cedar", ["request"] = "inspect" })])
+            { FinishReason = ChatFinishReason.ToolCalls }
+        };
+        using var router = new ToDotRoutingChatClient(provider);
+        var agent = router.AsHarnessAgent(new HarnessAgentOptions
+        {
+            ChatOptions = new ChatOptions { Tools = [tool] },
+            DisableTodoProvider = true,
+            DisableAgentModeProvider = true,
+            DisableWebSearch = true,
+            DisableFileMemory = true,
+            DisableAgentSkillsProvider = true,
+            DisableCompaction = true
+        });
+        var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+        await RunHarnessAsync(agent, session);
+        var diagnostic = provider.Requests.Skip(1).SelectMany(request => request.Messages)
+            .SelectMany(message => message.Contents.OfType<FunctionResultContent>())
+            .Select(result => $"Result={result.Result?.GetType().FullName}; Raw={result.RawRepresentation?.GetType().FullName}; Kind={JsonSerializer.SerializeToElement(result.Result).ValueKind}; Id={result.CallId}");
+        Assert.True(provider.Requests.Count == 1, string.Join("\n", diagnostic));
     }
 
     [Fact]
@@ -2155,7 +2191,11 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var history = new ChatMessage(ChatRole.User, "Old request");
         history = Microsoft.Agents.AI.ChatMessageExtensions.WithAgentRequestMessageSource(history,
             Microsoft.Agents.AI.AgentRequestMessageSourceType.ChatHistory, "history");
-        var current = new ChatMessage(ChatRole.User, "Current request");
+        var current = Microsoft.Agents.AI.ChatMessageExtensions.WithAgentRequestMessageSource(
+            new ChatMessage(ChatRole.User, "Current request"),
+            Microsoft.Agents.AI.AgentRequestMessageSourceType.ChatHistory, "history");
+        ChatClient.Api.Services.ToDot.ToDotDeliveryText.Tag(current,
+            new ToDotDeliveryMetadata(Guid.NewGuid(), ToDotDeliveryKind.Request, "Memory"));
         var call = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call", "read")]);
         var result = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call", "file result")]);
         var memory = Microsoft.Agents.AI.ChatMessageExtensions.WithAgentRequestMessageSource(
@@ -2170,6 +2210,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         Assert.Equal(new[] { history, current, call, result, memory, unrelated }, input);
         Assert.Equal(ChatRole.User, memory.Role);
         Assert.Same(output, ToDotTopicContextChatClient.Project(output));
+        IReadOnlyList<ChatMessage> historyOnly = [history, call, result, memory];
+        Assert.Same(historyOnly, ToDotTopicContextChatClient.Project(historyOnly));
     }
 
     [Fact]
@@ -2204,6 +2246,30 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var current = Assert.Single(messages, message => message.Role == ChatRole.User && message.Text.Contains("CURRENT_TASK_ONLY"));
             Assert.True(messages.IndexOf(index) < messages.IndexOf(current));
             Assert.Same(current, messages.Last(message => message.Role == ChatRole.User));
+
+            var snapshot = await CreateNativeSavedChatSnapshotAsync(fixture);
+            var savedTopic = CreateSavedChat(fixture, snapshot);
+            savedTopic.Id = identity.Id!.Value;
+            savedTopic.StorageRoot = root.FullName;
+            await fixture.Service.RestoreSavedChatAsync(savedTopic, token);
+            var firstFollowUp = fixture.ChatClient.Requests.Count;
+            fixture.ChatClient.ScriptedResponses[firstFollowUp + 1] = new ChatResponseUpdate(ChatRole.Assistant,
+                [new FunctionCallContent("read-old", "file_memory_read", new Dictionary<string, object?> { ["fileName"] = "seed.md" })])
+            { FinishReason = ChatFinishReason.ToolCalls };
+            await fixture.Service.SendFromChatAsync("AFTER_RESTORE_TASK", Guid.NewGuid(), "Parent", token,
+                toDotDelivery: new ToDotDeliveryMetadata(Guid.NewGuid(), ToDotDeliveryKind.Request, "Memory"));
+            Assert.True(fixture.ChatClient.Requests.Count > firstFollowUp + 1);
+            Assert.Contains(fixture.ChatClient.Requests.Skip(firstFollowUp).SelectMany(observed => observed.Messages),
+                message => message.Role == ChatRole.User && message.Text.Contains("AFTER_RESTORE_TASK") &&
+                    Microsoft.Agents.AI.ChatMessageExtensions.GetAgentRequestMessageSourceType(message) == Microsoft.Agents.AI.AgentRequestMessageSourceType.ChatHistory &&
+                    ChatClient.Api.Services.ToDot.ToDotDeliveryText.IsRequest(message));
+            foreach (var observed in fixture.ChatClient.Requests.Skip(firstFollowUp))
+            {
+                var last = observed.Messages.Last(message => message.Role == ChatRole.User);
+                Assert.Contains("AFTER_RESTORE_TASK", last.Text);
+                Assert.NotEqual(Microsoft.Agents.AI.AgentRequestMessageSourceType.AIContextProvider,
+                    Microsoft.Agents.AI.ChatMessageExtensions.GetAgentRequestMessageSourceType(last));
+            }
             await fixture.Service.DisposeAsync();
         }
         finally { root.Delete(true); }
@@ -3258,6 +3324,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool FailFirstCall { get; set; }
         public ChatResponseUpdate? FirstResponse { get; set; }
+        public Dictionary<int, ChatResponseUpdate> ScriptedResponses { get; } = [];
         public ChatResponse? SingleResponse { get; set; }
         public string ResponsePrefix { get; set; } = "answer";
         public TaskCompletionSource FirstCallStarted { get; } =
@@ -3303,6 +3370,11 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                     yield return response;
                     yield break;
                 }
+            }
+            if (ScriptedResponses.TryGetValue(Requests.Count, out var scripted))
+            {
+                yield return scripted;
+                yield break;
             }
             if (Requests.Count == 2 && BlockSecondCall)
             {
