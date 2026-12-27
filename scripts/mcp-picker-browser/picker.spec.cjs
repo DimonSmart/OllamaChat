@@ -130,6 +130,9 @@ test('flat MCP picker with stable bounds, 20 servers, 50 tools, separate connect
 
   await panel(page).getByRole('button', { name: 'Done' }).click();
   await expect(panel(page)).not.toBeVisible();
+  const dynamicTools = dialog(page).getByRole('checkbox', { name: 'Select MCP tools dynamically' });
+  await expect(dynamicTools).not.toBeChecked();
+  await dynamicTools.check();
   await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog(page)).not.toBeVisible();
   await page.getByRole('textbox', { name: 'Search agent templates...' }).fill('MCP picker smoke template');
@@ -139,6 +142,7 @@ test('flat MCP picker with stable bounds, 20 servers, 50 tools, separate connect
   await saved.getByRole('button', { name: 'Edit template' }).click();
   await expect(dialog(page).getByLabel('Agent Name')).toHaveValue('MCP picker smoke template');
   await openPicker(page);
+  await expect(dialog(page).getByRole('checkbox', { name: 'Select MCP tools dynamically' })).toBeChecked();
   await panel(page).getByRole('textbox', { name: 'Search servers and tools' }).fill('Demo MCP 03');
   await expect(status(row(page, 'Demo MCP 03'))).toHaveText('All tools');
   await row(page, 'Demo MCP 03').getByRole('button', { name: 'Settings for Demo MCP 03' }).click();

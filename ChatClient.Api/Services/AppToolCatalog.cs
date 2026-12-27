@@ -23,7 +23,9 @@ public sealed record AppToolDescriptor(
     Guid? BindingId = null,
     string? BindingDisplayName = null,
     bool ManagesOwnWaitBudget = false,
-    bool RequiresInteractiveChat = false);
+    bool RequiresInteractiveChat = false,
+    string? PurposeDescription = null,
+    bool IsBuiltIn = false);
 
 public interface IAppToolCatalog
 {
@@ -90,7 +92,9 @@ public sealed class AppToolCatalog(IMcpClientService mcpClientService) : IAppToo
                         BindingId: bindingId,
                         BindingDisplayName: bindingDisplayName,
                         ManagesOwnWaitBudget: isHumanInput || isConnectionRequest || (clientHandle.ServerDescriptor.Id == BuiltIn.BuiltInChatManagementMcpServerTools.Descriptor.Id && toolName == "wait_for_response"),
-                        RequiresInteractiveChat: isHumanInput || isConnectionRequest));
+                        RequiresInteractiveChat: isHumanInput || isConnectionRequest,
+                        PurposeDescription: tool.Description?.Trim() ?? string.Empty,
+                        IsBuiltIn: BuiltIn.BuiltInMcpServerCatalog.IsBuiltInId(clientHandle.ServerDescriptor.Id)));
                 }
             }
 

@@ -239,6 +239,14 @@ public sealed class DemoAgentCatalogTests
         var agents = JsonSerializer.Deserialize<List<AgentTemplateDefinition>>(
             await File.ReadAllTextAsync(legacyPath, TestContext.Current.CancellationToken),
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var retired = agents.Single(a => a.Id == RustId);
+        Assert.True(DemoAgentCatalogMigration.IsRetired(retired));
+        var customized = retired.Clone();
+        customized.EnableDynamicToolSelection = true;
+        Assert.False(DemoAgentCatalogMigration.IsRetired(customized));
+        customized.EnableDynamicToolSelection = false;
+        customized.DynamicToolEmbeddingModel = "bge-m3";
+        Assert.False(DemoAgentCatalogMigration.IsRetired(customized));
         var code = agents.Single(a => a.Id == CodeId);
         code.BackgroundAgentIds.Add(ReadmeId);
         agents.Single(a => a.Id == ChefId).Content += "\nMy personal cooking notes.";

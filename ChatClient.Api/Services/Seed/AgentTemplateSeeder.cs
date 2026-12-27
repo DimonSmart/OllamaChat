@@ -785,6 +785,8 @@ public sealed class AgentTemplateSeeder(
                left.DefaultSandboxProfileId == right.DefaultSandboxProfileId &&
                left.EnableShell == right.EnableShell &&
                left.EnableFileMemory == right.EnableFileMemory &&
+               left.EnableDynamicToolSelection == right.EnableDynamicToolSelection &&
+               left.DynamicToolEmbeddingModel == right.DynamicToolEmbeddingModel &&
                left.ContinueUntilTodosComplete == right.ContinueUntilTodosComplete &&
                left.MaxTodoCompletionIterations == right.MaxTodoCompletionIterations &&
                left.BackgroundAgentIds.SequenceEqual(right.BackgroundAgentIds) &&

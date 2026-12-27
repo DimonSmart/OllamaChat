@@ -1,0 +1,23 @@
+# Real MCP catalog retrieval check
+
+The input contains the 141 standalone tools returned by FigVam Hosted's public `list_commands` discovery on 2026-12-27 (some descriptions are compact summaries), plus 158 unique public tool definitions from GitHub's official MIT-licensed [github-mcp-server tool snapshots](https://github.com/github/github-mcp-server/tree/abadc771cdadacb4de16dc59dd8faf748ee82ab6/pkg/github/__toolsnaps__) (duplicate alternate tool variants and output-only snapshots excluded). The GitHub project license is linked [here](https://github.com/github/github-mcp-server/blob/abadc771cdadacb4de16dc59dd8faf748ee82ab6/LICENSE). No documents, repository contents, accounts, credentials or invocation arguments were collected. The tools are never invoked by this retrieval test. The test runs the production selector on real E5 embeddings, measuring top-1/top-6 on 24 English and Russian paraphrases. Exact names are used only as scoring labels, not inserted into the embedding text. See the prior [experimental PR #300](https://github.com/DimonSmart/OllamaChat/pull/300) for the actual small-model inference evidence and controlled representation experiment.
+
+## Actual catalog results
+
+| Embedded model | top 1 | top 6 | English top 6 | Russian top 6 |
+|---|---:|---:|---:|---:|
+| Multilingual E5-small | 10/24 | 14/24 | 11/12 | 3/12 |
+| BGE-M3 | 10/24 | 17/24 | 12/12 | 5/12 |
+
+E5's initial native test ran in six seconds; BGE reported 11.39 seconds for model setup/probe and 45.09 seconds for catalog indexing and selection. These are observed CPU runner timings, not universal benchmarks. Both models vectorize only purpose descriptions. All 299 descriptions are nonempty and English. The English paired paraphrases recover most misses in Russian; a model can request additional typed tools with a concise English query when the initially visible tool set does not fit, without a separate translation stage. Preserve E5 as the fast default and BGE as an optional embedded model. Full traces: [catalog comparison](catalog-comparison.json), [E5 run](https://github.com/DimonSmart/OllamaChat/actions/runs/52093253832), [BGE run](https://github.com/DimonSmart/OllamaChat/actions/runs/52093578621). E5 failed the predeclared 60% retrieval gate. These are retrieval-only checks, not external MCP invocation scores.
+
+## Production-path model discovery check
+
+[Run 52094461539](https://github.com/DimonSmart/OllamaChat/actions/runs/52094461539), code revision `2db793ebc908fd3729b738a20fb8b948833627da`. Two real pinned CPU Qwen models used the production `DynamicToolContextProvider` and E5 selector over all 299 real catalog descriptions with deliberately no-argument synthetic functions. No external MCP operations took place. Six Russian tasks per model (four with target initially missing, two with target visible). Exact function invocation and exact returned confirmation token were independently checked:
+
+| Model | Correct execution | Strict response | Missing targets recovered |
+|---|---:|---:|---:|
+| Qwen3 1.7B Q8 | 2/6 | 1/6 | 0/4 |
+| Qwen2.5 1.5B Q8 | 2/6 | 0/6 | 0/4 |
+
+Qwen3 did translate several search queries to English; `get_job_logs` became available but the model stopped after announcing it would call the function. Qwen2.5 never invoked discovery in these six tasks. Both executed the two initially visible correct tools, but usually omitted or distorted the synthetic confirmation token. The production selector itself passed deterministic native tests for loading and invoking a previously hidden typed function, preserving pinned built-ins, rejecting unbound tools, and resetting the tool surface between runs. This real-model experiment is a **negative result** for the weak models at this catalog scale, not a demonstration of Qwen4 capability. Keep direct mode the default and label dynamic selection experimental; it is available for stronger models or to reduce context on larger catalogs, but not a proven replacement for direct mode with tiny models. Reassess after Qwen4 testing. [Complete model traces](english-discovery.json). The opt-in model workflow is retained in the tested revision's history, not part of routine CI. To repeat against an existing local Ollama endpoint, set `OLLAMACHAT_TOOL_CATALOG_TEST_FILE` to the catalog JSON, `OLLAMACHAT_TOOL_EVAL_URL=http://localhost:11434/v1/`, `OLLAMACHAT_TOOL_EVAL_MODEL=qwen4:35b-a3b`, `OLLAMACHAT_TOOL_EVAL_OUTPUT` to a new JSONL output file, and run `dotnet test ChatClient.Tests/ChatClient.Tests.csproj --configuration Release --filter FullyQualifiedName~DynamicToolSelectionTests.RealModelEnglishDiscovery`. Qwen4 has not been run: the local Ollama connection was unavailable and the cloud host had insufficient RAM/disk for the 37 GB Q4 model.

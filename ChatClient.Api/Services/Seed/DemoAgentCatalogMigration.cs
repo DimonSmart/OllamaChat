@@ -1,6 +1,7 @@
 using ChatClient.Domain.Models;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace ChatClient.Api.Services.Seed;
 
@@ -45,14 +46,37 @@ internal static class DemoAgentCatalogMigration
         "315E52E05571E6A516743087A93AB4E57FA2706A4B443B801FAF26D4C47C39BD", // Demos/Factory/Reviewer
     };
 
+    // Historical hashes describe the old serialized contract. New defaults must
+    // not invalidate them; an explicit opt-in or model choice is a customization.
+    private static readonly JsonSerializerOptions HistoricalJson = new()
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                type =>
+                {
+                    if (type.Type != typeof(AgentTemplateDefinition))
+                        return;
+                    foreach (var property in type.Properties.Where(p =>
+                                 p.Name is nameof(AgentModelBase.EnableDynamicToolSelection) or nameof(AgentModelBase.DynamicToolEmbeddingModel)).ToArray())
+                        type.Properties.Remove(property);
+                }
+            }
+        }
+    };
+
     internal static string Fingerprint(AgentTemplateDefinition value)
     {
         var copy = value.Clone();
         copy.CreatedAt = default;
         copy.UpdatedAt = default;
-        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(copy)));
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(copy, HistoricalJson)));
     }
 
-    internal static bool IsRetired(AgentTemplateDefinition value) => Retired.Contains(Fingerprint(value));
-    internal static bool IsRevised(AgentTemplateDefinition value) => Revised.Contains(Fingerprint(value));
+    private static bool HasDefaultToolSelection(AgentTemplateDefinition value) =>
+        !value.EnableDynamicToolSelection && value.DynamicToolEmbeddingModel == "multilingual-e5-small";
+
+    internal static bool IsRetired(AgentTemplateDefinition value) => HasDefaultToolSelection(value) && Retired.Contains(Fingerprint(value));
+    internal static bool IsRevised(AgentTemplateDefinition value) => HasDefaultToolSelection(value) && Revised.Contains(Fingerprint(value));
 }
