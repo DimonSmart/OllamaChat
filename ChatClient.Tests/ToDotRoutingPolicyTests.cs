@@ -119,6 +119,11 @@ public sealed class ToDotRoutingPolicyTests
             Assert.NotEqual(Path.GetDirectoryName(first.Workspace), Path.GetDirectoryName(third.Workspace));
             Assert.Equal(first, ToDotRoutingPolicy.PrepareResources(settings, descriptor,
                 first.Workspace, sandbox, reuse: true, toDotId: owner));
+            var filesOnly = descriptor with { LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true }, ConfiguredSandboxProfileId = null };
+            var fileTopic = ToDotRoutingPolicy.PrepareResources(settings, filesOnly, toDotId: owner);
+            Assert.Null(fileTopic.Sandbox);
+            Assert.Equal(Path.GetDirectoryName(first.Workspace), Path.GetDirectoryName(fileTopic.Workspace));
+            Assert.Equal(fileTopic, ToDotRoutingPolicy.PrepareResources(settings, filesOnly, fileTopic.Workspace, reuse: true, toDotId: owner));
             Assert.Throws<ChatManagementException>(() => ToDotRoutingPolicy.ValidateExistingWorkspace(Path.GetDirectoryName(third.Workspace)!, first.Workspace));
             Assert.Equal("TopicLaunchPolicyChanged", Assert.Throws<ChatManagementException>(() =>
                 ToDotRoutingPolicy.PrepareResources(settings, descriptor with { ConfiguredSandboxProfileId = Guid.NewGuid() },

@@ -12,11 +12,13 @@ public sealed class DockerSandbox : ISandbox
 
     public DockerSandbox(
         string workspacePath,
-        ShellExecutor executor, string containerWorkspacePath = "/workspace", Func<ValueTask>? release = null)
+        ShellExecutor executor, string containerWorkspacePath = "/workspace", Func<ValueTask>? release = null, string? workspaceRootPath = null, string? containerWorkspaceRootPath = null)
     {
         WorkspacePath = workspacePath;
         _executor = executor;
         ContainerWorkspacePath = containerWorkspacePath;
+        WorkspaceRootPath = workspaceRootPath ?? workspacePath;
+        ContainerWorkspaceRootPath = containerWorkspaceRootPath ?? containerWorkspacePath;
         _release = release;
     }
 
@@ -24,6 +26,8 @@ public sealed class DockerSandbox : ISandbox
 
     public string WorkspacePath { get; }
     public string ContainerWorkspacePath { get; }
+    public string WorkspaceRootPath { get; }
+    public string ContainerWorkspaceRootPath { get; }
 
     public SandboxState State { get; private set; } = SandboxState.Created;
 

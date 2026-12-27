@@ -63,6 +63,10 @@ public interface ISandbox : IAsyncDisposable
 
     string ContainerWorkspacePath => "/workspace";
 
+    // Shared sandboxes distinguish their mounted root from the topic's initial directory.
+    string WorkspaceRootPath => WorkspacePath;
+    string ContainerWorkspaceRootPath => ContainerWorkspacePath;
+
     SandboxState State { get; }
 
     Task InitializeAsync(CancellationToken cancellationToken = default);
@@ -160,6 +164,7 @@ public sealed record AgentSessionRuntimeResources
     public Guid? RootSavedAgentId { get; init; }
     public Guid? PersistentChatId { get; init; }
     public bool IsToDotTopic { get; init; }
+    public Guid? ToDotOwnerId { get; init; }
 
     // Cloned per-run preflight snapshots; never resolve mutable provider profiles twice.
     public FileAccessProviderProfile? HeadlessFileAccessProfile { get; init; }

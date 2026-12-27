@@ -1057,7 +1057,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         CancellationToken cancellationToken)
     {
         var build = await _runtimeBuilder.CreateDirectRuntimeAsync(request, Id, _toolApprovalCoordinator!,
-            _toolApprovalPolicy!, _sandboxSession, cancellationToken);
+            _toolApprovalPolicy!, _sandboxSession, cancellationToken, ParentChatId);
 
         AgentSession session;
         try
@@ -1080,7 +1080,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
 
     private AgentSessionRuntimeResources BuildRuntimeResources() =>
         ChatSessionRuntimeBuilder.BuildRuntimeResources(Id, _parameters?.Overrides.WorkspacePath,
-            _toolApprovalCoordinator!, _toolApprovalPolicy!, _sandboxSession, IsToDotTopic);
+            _toolApprovalCoordinator!, _toolApprovalPolicy!, _sandboxSession, IsToDotTopic, ParentChatId);
 
     public async ValueTask DisposeAsync()
     {
@@ -1840,7 +1840,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         ToolApprovalScopeResolver.GetScope(toolName);
 
     private string? GetApprovalWorkspace(string toolName) => ToolApprovalScopeResolver.GetWorkspace(
-        GetSessionScope(toolName), _directConversation?.Runtime.FileAccessStore?.WorkspacePath, _sandboxSession?.WorkspacePath);
+        GetSessionScope(toolName), _directConversation?.Runtime.FileAccessStore?.WorkspaceRootPath, _sandboxSession?.Instance.WorkspaceRootPath);
 
     private AIContent ApplyToolApprovalDecision(
         string toolName,

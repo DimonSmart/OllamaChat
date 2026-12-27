@@ -312,11 +312,31 @@ public sealed class AgenticRuntimeAgentFactory(
                     $"Model '{request.ResolvedModel.ModelName}' does not support function calling required by native Skills.");
             if (skillsProfile is not null)
                 logger.LogInformation("Agent {AgentName}: skills enabled, profile={ProfileName}, loaded={LoadedCount}, ignored={IgnoredCount}", request.Agent.AgentName, skillsProfile.Name, skills.Skills.Count, skills.Diagnostics.Count);
+            string? sharedWorkspaceRoot = null;
+            if (workspacePath is not null && request.RuntimeResources.IsToDotTopic)
+            {
+                var sandbox = request.RuntimeResources.Sandbox;
+                if (sandbox is not null && !ChatSessionRuntimeBuilder.HaveSameWorkspace(sandbox.WorkspaceRootPath, workspacePath))
+                    sharedWorkspaceRoot = sandbox.WorkspaceRootPath;
+                else if (sandbox is null && request.RuntimeResources.ToDotOwnerId is Guid owner &&
+                    ToDotRoutingPolicy.IsSharedWorkspace(workspacePath, owner))
+                {
+                    var settings = await (toDotSettings ?? throw new InvalidOperationException("ToDot settings are required.")).GetSettingsAsync(cancellationToken);
+                    if (settings.ToDotRouting.SharedSandboxProfileId is null)
+                        throw new InvalidOperationException("Restore ToDot's shared workspace configuration before reopening this topic.");
+                    sharedWorkspaceRoot = ToDotRoutingPolicy.SharedWorkspaceRoot(
+                        ToDotRoutingPolicy.WorkspacesRoot(settings.WorkspacesRoot, create: false), owner, create: false);
+                    ToDotRoutingPolicy.ValidateExistingWorkspace(sharedWorkspaceRoot, workspacePath);
+                }
+            }
             var workspaceStore = fileAccessProfile is null
                 ? null
                 : new SessionWorkspaceAgentFileStore(
                     workspacePath ?? throw new InvalidOperationException("A workspace directory is required for File Access."),
-                    strictWorkspaceBoundary: isCliExecution || request.RuntimeResources.IsToDotTopic);
+                    strictWorkspaceBoundary: isCliExecution || request.RuntimeResources.IsToDotTopic,
+                    sharedRoot: sharedWorkspaceRoot);
+            if (workspaceStore is not null)
+                request.RuntimeResources.ToolApprovalPolicy?.SetWorkspace(workspaceStore.WorkspaceRootPath);
             var memoryRoot = request.Agent.EnableFileMemory
                 ? StoragePathResolver.ResolveUserPath(
                     configuration ?? throw new InvalidOperationException("Application configuration is required for File Memory."),

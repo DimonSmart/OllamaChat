@@ -92,6 +92,29 @@ public sealed class SharedDockerSessionTests
             Assert.NotEqual(host, await Run(isolated, "hostname"));
             Assert.Equal(first.ContainerWorkspacePath, await Run(first, "pwd"));
             Assert.Equal(second.ContainerWorkspacePath, await Run(second, "pwd"));
+            Assert.Equal(root, first.WorkspaceRootPath);
+            Assert.Equal(root, second.WorkspaceRootPath);
+            Assert.Equal("/workspace", first.ContainerWorkspaceRootPath);
+            Assert.Equal(first.ContainerWorkspacePath, await Run(first, "echo $OLLAMACHAT_WORKING_DIRECTORY"));
+            Assert.Equal("/workspace", await Run(second, "echo $OLLAMACHAT_WORKSPACE_ROOT"));
+            var filesA = new SessionWorkspaceAgentFileStore(one, sharedRoot: first.WorkspaceRootPath);
+            var filesB = new SessionWorkspaceAgentFileStore(two, sharedRoot: second.WorkspaceRootPath);
+            var prompt = HarnessRuntimeAgentBuilder.ToDotWorkspaceInstructions(new AgentSessionRuntimeResources
+            {
+                IsToDotTopic = true,
+                WorkspacePath = one,
+                Sandbox = first
+            }, filesA);
+            Assert.Contains(first.ContainerWorkspacePath, prompt);
+            Assert.Contains("@workspace", prompt);
+            await filesA.WriteAsync("native.txt", "file access", token);
+            Assert.Equal("file access", (await Run(first, "cat native.txt")).TrimStart('\uFEFF'));
+            Assert.Equal("file access", (await Run(second, $"cat /workspace/{Path.GetFileName(one)}/native.txt")).TrimStart('\uFEFF'));
+            Assert.Null(await filesB.ReadAsync("native.txt", token));
+            Assert.Equal("file access", await filesB.ReadAsync($"@workspace/{Path.GetFileName(one)}/native.txt", token));
+            await Run(second, "echo shell > from-shell.txt");
+            Assert.Equal("shell", (await filesB.ReadAsync("from-shell.txt", token))?.Trim());
+            Assert.Equal("shell", (await filesA.ReadAsync($"@workspace/{Path.GetFileName(two)}/from-shell.txt", token))?.Trim());
             await Task.WhenAll(Run(first, "mkdir -p a; cd a; export TOPIC=alpha; echo shared > ../proof"),
                 Run(second, "mkdir -p b; cd b; export TOPIC=beta"));
             Assert.Equal("alpha", await Run(first, "echo $TOPIC"));

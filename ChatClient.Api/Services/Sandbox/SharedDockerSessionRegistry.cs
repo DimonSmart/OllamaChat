@@ -48,14 +48,18 @@ public sealed class SharedDockerSessionRegistry : IAsyncDisposable
             var executor = new LocalShellExecutor(new LocalShellExecutorOptions
             {
                 ShellArgv = [entry.Owner.DockerBinaryPath, "exec", "-i", "-w", workdir,
-                    "-e", $"OLLAMACHAT_SESSION_ID={context.SessionId}", entry.Owner.ContainerName, "bash", "--noprofile", "--norc"],
+                    "-e", $"OLLAMACHAT_SESSION_ID={context.SessionId}",
+                    "-e", "OLLAMACHAT_WORKSPACE_ROOT=/workspace",
+                    "-e", $"OLLAMACHAT_WORKING_DIRECTORY={workdir}",
+                    entry.Owner.ContainerName, "bash", "--noprofile", "--norc"],
                 Mode = ShellMode.Persistent,
                 DisableWorkingDirectoryResetOnEachCall = true,
                 Timeout = TimeSpan.FromSeconds(definition.CommandTimeoutSeconds),
                 MaxOutputBytes = definition.MaxOutputKb * 1024
             });
             entry.Leases++;
-            return new DockerSandbox(context.WorkspacePath, executor, workdir, () => ReleaseAsync(toDotId, entry));
+            return new DockerSandbox(context.WorkspacePath, executor, workdir, () => ReleaseAsync(toDotId, entry),
+                workspaceRootPath: root, containerWorkspaceRootPath: "/workspace");
         }
         finally { _gate.Release(); }
     }

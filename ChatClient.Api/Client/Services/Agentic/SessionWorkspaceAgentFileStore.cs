@@ -9,15 +9,23 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
 {
     private AgentFileStore _inner;
     private readonly bool _strictWorkspaceBoundary;
+    private readonly string? _sharedRoot;
+    internal const string SharedRootAlias = "@workspace";
 
-    public SessionWorkspaceAgentFileStore(string workspace, bool strictWorkspaceBoundary = false)
+    public SessionWorkspaceAgentFileStore(string workspace, bool strictWorkspaceBoundary = false, string? sharedRoot = null)
     {
         WorkspacePath = ValidateWorkspace(workspace);
-        _strictWorkspaceBoundary = strictWorkspaceBoundary;
-        _inner = new FileSystemAgentFileStore(WorkspacePath);
+        _sharedRoot = sharedRoot is null ? null : ValidateWorkspace(sharedRoot);
+        _strictWorkspaceBoundary = strictWorkspaceBoundary || _sharedRoot is not null;
+        if (_sharedRoot is not null)
+        {
+            CheckPath(Path.GetRelativePath(_sharedRoot, WorkspacePath));
+        }
+        _inner = new FileSystemAgentFileStore(WorkspaceRootPath);
     }
 
     public string WorkspacePath { get; private set; }
+    public string WorkspaceRootPath => _sharedRoot ?? WorkspacePath;
 
     public void SetWorkspace(string workspace)
     {
@@ -30,44 +38,62 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
 
     public override Task WriteAsync(string path, string content, CancellationToken cancellationToken = default)
     {
-        CheckPath(path);
+        path = ResolvePath(path);
         return Volatile.Read(ref _inner).WriteAsync(path, content, cancellationToken);
     }
 
     public override Task<string?> ReadAsync(string path, CancellationToken cancellationToken = default)
     {
-        CheckPath(path);
+        path = ResolvePath(path);
         return Volatile.Read(ref _inner).ReadAsync(path, cancellationToken);
     }
 
     public override Task<bool> DeleteAsync(string path, CancellationToken cancellationToken = default)
     {
-        CheckPath(path);
+        path = ResolvePath(path);
         return Volatile.Read(ref _inner).DeleteAsync(path, cancellationToken);
     }
 
     public override Task<IReadOnlyList<FileStoreEntry>> ListChildrenAsync(string directory, CancellationToken cancellationToken = default)
     {
-        CheckPath(directory);
+        directory = ResolvePath(directory);
         return Volatile.Read(ref _inner).ListChildrenAsync(directory, cancellationToken);
     }
 
     public override Task<bool> FileExistsAsync(string path, CancellationToken cancellationToken = default)
     {
-        CheckPath(path);
+        path = ResolvePath(path);
         return Volatile.Read(ref _inner).FileExistsAsync(path, cancellationToken);
     }
 
     public override Task<IReadOnlyList<FileSearchResult>> SearchAsync(string directory, string regexPattern, string? globPattern, bool recursive, CancellationToken cancellationToken = default)
     {
-        CheckPath(directory);
+        directory = ResolvePath(directory);
         return Volatile.Read(ref _inner).SearchAsync(directory, regexPattern, globPattern, recursive, cancellationToken);
     }
 
     public override Task CreateDirectoryAsync(string path, CancellationToken cancellationToken = default)
     {
-        CheckPath(path);
+        path = ResolvePath(path);
         return Volatile.Read(ref _inner).CreateDirectoryAsync(path, cancellationToken);
+    }
+
+    private string ResolvePath(string path)
+    {
+        if (_sharedRoot is not null)
+        {
+            // MAF accepts relative paths only (no absolute paths or parent segments).
+            // Use one explicit root-relative namespace, leaving unqualified names topic-relative.
+            var normalized = path.Replace('\\', '/');
+            if (Path.IsPathRooted(normalized) || normalized.StartsWith('/') ||
+                normalized.Split('/').Any(part => part is "." or "..") || normalized.Contains(':'))
+                throw new UnauthorizedAccessException("Use a relative topic path or @workspace/path.");
+            path = normalized == SharedRootAlias ? string.Empty
+                : normalized.StartsWith(SharedRootAlias + "/", StringComparison.Ordinal) ? normalized[(SharedRootAlias.Length + 1)..]
+                : Path.Combine(Path.GetRelativePath(_sharedRoot, WorkspacePath), normalized);
+        }
+        CheckPath(path);
+        return path;
     }
 
     private void CheckPath(string path)
@@ -75,7 +101,9 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
         if (!_strictWorkspaceBoundary)
             return;
 
-        var root = WorkspacePath;
+        var root = WorkspaceRootPath;
+        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+            throw new UnauthorizedAccessException("The workspace root cannot be a filesystem alias.");
         var full = Path.GetFullPath(Path.IsPathFullyQualified(path)
             ? path : Path.Combine(root, path));
         var relative = Path.GetRelativePath(root, full);
