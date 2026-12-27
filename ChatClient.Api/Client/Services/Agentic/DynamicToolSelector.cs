@@ -5,11 +5,12 @@ using System.Text.RegularExpressions;
 
 namespace ChatClient.Api.Client.Services.Agentic;
 
-/// <summary>Ranks only the already-authorized runtime catalog. Embeddings represent purpose, not call schemas or binding parameters.</summary>
+/// <summary>Ranks only the already-authorized runtime catalog. Embeddings represent the original tool name and purpose, not call schemas or binding parameters.</summary>
 internal sealed class DynamicToolSelector(
     IReadOnlyList<AgenticRegisteredTool> catalog,
     Func<IEmbeddingProvider> getEmbeddingProvider,
-    ILogger logger) : IDisposable
+    ILogger logger,
+    Func<AgenticRegisteredTool, string>? documentText = null) : IDisposable
 {
     private readonly SemaphoreSlim indexGate = new(1, 1);
     private IReadOnlyDictionary<string, float[]>? vectors;
@@ -73,8 +74,9 @@ internal sealed class DynamicToolSelector(
             if (vectors is not null)
                 return vectors;
 
-            var descriptions = catalog.Select(x => x.PurposeDescription.Trim())
-                .Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+            var documents = catalog.Select(tool => (tool.RegisteredName, Text: GetDocumentText(tool)))
+                .Where(x => x.Text.Length > 0).ToArray();
+            var descriptions = documents.Select(x => x.Text).Distinct(StringComparer.Ordinal).ToArray();
             var byDescription = new Dictionary<string, float[]>(StringComparer.Ordinal);
             foreach (var batch in descriptions.Chunk(16))
             {
@@ -85,8 +87,7 @@ internal sealed class DynamicToolSelector(
                     byDescription[batch[i]] = EmbeddingGeneratorResolver.Normalize(embeddings[i].Values);
             }
 
-            vectors = catalog.Where(x => byDescription.ContainsKey(x.PurposeDescription.Trim()))
-                .ToDictionary(x => x.RegisteredName, x => byDescription[x.PurposeDescription.Trim()], StringComparer.OrdinalIgnoreCase);
+            vectors = documents.ToDictionary(x => x.RegisteredName, x => byDescription[x.Text], StringComparer.OrdinalIgnoreCase);
             return vectors;
         }
         finally
@@ -94,6 +95,20 @@ internal sealed class DynamicToolSelector(
             indexGate.Release();
         }
     }
+
+    private string GetDocumentText(AgenticRegisteredTool tool) => (documentText?.Invoke(tool) ?? NameAndPurpose(tool)).Trim();
+
+    // Use the MCP name, never a qualified runtime name containing a binding or server label.
+    // Put the name first so it is still visible when a long purpose exceeds the model's token limit.
+    internal static string NameAndPurpose(AgenticRegisteredTool tool)
+    {
+        var name = NormalizeToolName(tool.ToolName);
+        var purpose = tool.PurposeDescription?.Trim() ?? string.Empty;
+        return name.Length == 0 ? purpose : purpose.Length == 0 ? name : $"{name}. {purpose}";
+    }
+
+    internal static string NormalizeToolName(string? name) => string.Join(" ", TermsPattern.Matches(name ?? string.Empty)
+        .Select(match => match.Value.ToLowerInvariant()));
 
     private static string[] Terms(string text) => TermsPattern.Matches(text.ToLowerInvariant())
         .Select(m => m.Value).Distinct(StringComparer.Ordinal).ToArray();

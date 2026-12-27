@@ -35,7 +35,7 @@ public sealed class DynamicToolSelectionTests
     }
 
     [Fact]
-    public async Task IndexUsesOnlyPurposeTextAndExactNamesStaySearchable()
+    public async Task IndexUsesOriginalNameAndPurposeAndExactNamesStaySearchable()
     {
         var toolSet = CreateCatalog();
         var embedding = new RecordingEmbedding();
@@ -43,8 +43,32 @@ public sealed class DynamicToolSelectionTests
         var selected = await selector.SelectAsync("hidden_target", 1, Ct);
         Assert.Equal("hidden_target", Assert.Single(selected).RegisteredName);
         await selector.SelectAsync("initial question", 6, Ct);
-        Assert.Equal(new[] { "General purpose", "Read the requested source file" }, embedding.Documents.Order().ToArray());
+        var expected = Enumerable.Range(0, 7).Select(i => $"general {i}. General purpose")
+            .Append("hidden target. Read the requested source file").Order().ToArray();
+        Assert.Equal(expected, embedding.Documents.Order().ToArray());
         Assert.DoesNotContain(embedding.Documents, text => text.Contains("properties", StringComparison.Ordinal) || text.Contains("private-root", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("request_pull_request_reviewers", "  Read the source file  ", "request pull request reviewers. Read the source file")]
+    [InlineData("get_file", " ", "get file")]
+    [InlineData("get_file", null, "get file")]
+    [InlineData("", "Read the source file", "Read the source file")]
+    public async Task IndexUsesRawToolNameInsteadOfQualifiedBindingName(string rawName, string? purpose, string expected)
+    {
+        var tool = DynamicToolContextProvider.Candidates(CreateCatalog()).First() with
+        {
+            RegisteredName = "private_root__qualified",
+            ServerName = "private-server",
+            BindingName = "private-root",
+            ToolName = rawName,
+            PurposeDescription = purpose!
+        };
+        var embedding = new RecordingEmbedding();
+        using var selector = new DynamicToolSelector([tool], () => embedding, NullLogger.Instance);
+        var selected = await selector.SelectAsync("private_root__qualified", 1, Ct);
+        Assert.Same(tool, Assert.Single(selected));
+        Assert.Equal(expected, Assert.Single(embedding.Documents));
     }
 
     [Fact]
@@ -107,33 +131,7 @@ public sealed class DynamicToolSelectionTests
         var setupSeconds = stopwatch.Elapsed.TotalSeconds;
         stopwatch.Restart();
         using var selector = new DynamicToolSelector(descriptors, () => provider, NullLogger.Instance);
-        (string Query, string Tool)[] queries =
-        [
-            ("Покажи список доступных дизайн-проектов", "list_documents"),
-            ("Enumerate the editable design documents", "list_documents"),
-            ("Установи существующую иллюстрацию как обложку дизайн-проекта", "set_document_cover"),
-            ("Replace the project thumbnail with an existing image", "set_document_cover"),
-            ("На каких слоях используется эта картинка?", "find_asset_usages"),
-            ("Find where this saved image is referenced", "find_asset_usages"),
-            ("Нарисуй экран прототипа в темной теме в PNG", "render_screen"),
-            ("Render a dark theme screenshot of this screen", "render_screen"),
-            ("Покажи вычисленные координаты и размеры элементов экрана", "get_screen_layout"),
-            ("Find the computed layout bounds of the screen nodes", "get_screen_layout"),
-            ("Проверь, где используется этот токен оформления", "get_token_usages"),
-            ("List design token dependencies across both themes", "get_token_usages"),
-            ("Покажи журналы ошибок упавших заданий GitHub Actions", "get_job_logs"),
-            ("Download failed workflow job logs", "get_job_logs"),
-            ("Покажи содержимое файла в репозитории GitHub", "get_file_contents"),
-            ("Read source file contents from a repository", "get_file_contents"),
-            ("Получить список прогонов автоматической сборки GitHub", "actions_list"),
-            ("List GitHub Actions workflow runs", "actions_list"),
-            ("История коммитов указанной ветки", "list_commits"),
-            ("List recent commits of a repository branch", "list_commits"),
-            ("Найди тикет на GitHub про падение авторизации", "search_issues"),
-            ("Find issues related to failed authentication", "search_issues"),
-            ("Найди определение конкретного класса в исходниках GitHub", "search_code"),
-            ("Search GitHub source code for a class definition", "search_code")
-        ];
+        var queries = RetrievalQueries;
         List<object> trace = [];
         int top1 = 0, top6 = 0;
         foreach (var (query, expected) in queries)
@@ -149,6 +147,88 @@ public sealed class DynamicToolSelectionTests
             await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { embeddingModel, dimensions = probe.Values.Length, setupSeconds, selectionSeconds = stopwatch.Elapsed.TotalSeconds, catalogSize = catalog.Length, top1, top6, count = queries.Length, trace },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }), Ct);
         Assert.True(top6 >= queries.Length * 0.6, $"Top-6 {top6}/{queries.Length}; top-1 {top1}/{queries.Length}.");
+    }
+
+    [Fact]
+    public async Task RealCatalogNameAndPurposeComparison()
+    {
+        var path = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_CATALOG_TEST_FILE");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(path), "Set OLLAMACHAT_TOOL_CATALOG_TEST_FILE to opt in.");
+        var catalog = JsonSerializer.Deserialize<CatalogEntry[]>(await File.ReadAllTextAsync(path!, Ct),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        AgenticRegisteredTool[] Make(IEnumerable<CatalogEntry> entries) => entries.Select(entry => new AgenticRegisteredTool(
+            entry.Name, entry.Server, entry.Name, "mcp", null, false,
+            AIFunctionFactory.Create(() => "not executed", entry.Name, entry.Description), entry.Description, false)).ToArray();
+        var embeddingModel = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_CATALOG_EMBEDDING_MODEL") ?? EmbeddedModels.DefaultName;
+        using var provider = EmbeddedEmbeddingProvider.Create(embeddingModel,
+            cacheDirectory: Environment.GetEnvironmentVariable("OLLAMA_TEST_EMBEDDED_MODEL_CACHE"), allowDownload: true);
+        var probe = await provider.EmbedQueryAsync("embedding verification", Ct);
+        Assert.NotEmpty(probe.Values.ToArray());
+        var queries = RetrievalQueries;
+        (string Query, string Tool)[] liveQueries =
+        [
+            ("GitHub MCP read-only list commits latest commit SHA public repository", "list_commits"),
+            ("GitHub MCP read file contents README.md from public repository", "get_file_contents"),
+            ("прочитать содержимое файла в удалённом репозитории", "get_file_contents")
+        ];
+        string[] liveTools = ["get_file_contents", "get_commit", "get_latest_release", "get_release_by_tag", "get_tag", "list_branches", "list_commits", "list_issues", "list_pull_requests", "list_releases", "list_tags", "search_repositories"];
+        var liveCatalog = catalog.Where(t => t.Server.Equals("GitHub", StringComparison.OrdinalIgnoreCase) && liveTools.Contains(t.Name)).ToArray();
+        Assert.Equal(liveTools.Length, liveCatalog.Length);
+        var results = new List<object>();
+        foreach (var (surface, descriptors, requests) in new[]
+        {
+            ("all", Make(catalog), queries.Concat(liveQueries).ToArray()),
+            ("live-12", Make(liveCatalog), liveQueries)
+        })
+        {
+            foreach (var (variant, text) in new (string, Func<AgenticRegisteredTool, string>?)[]
+            {
+                ("purpose", tool => tool.PurposeDescription?.Trim() ?? string.Empty),
+                ("name+purpose", null),
+                // Preserve the exploratory suffix experiment's distinct words for reproducibility.
+                ("purpose+name", tool => tool.PurposeDescription.Trim() + ". " + string.Join(" ",
+                    DynamicToolSelector.NormalizeToolName(tool.ToolName).Split(' ').Distinct(StringComparer.Ordinal)))
+            })
+            {
+                var requestedVariant = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_CATALOG_TEXT_VARIANT");
+                if (!string.IsNullOrWhiteSpace(requestedVariant) && variant != requestedVariant)
+                    continue;
+                using var selector = new DynamicToolSelector(descriptors, () => provider, NullLogger.Instance, text);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var trace = new List<object>();
+                var ranks = new List<int>();
+                foreach (var (query, expected) in requests)
+                {
+                    var selected = (await selector.SelectAsync(query, descriptors.Length, Ct)).Select(t => t.RegisteredName).ToArray();
+                    // A true semantic run should rank the complete catalog, not just lexical matches after an embedding error.
+                    Assert.Equal(descriptors.Length, selected.Length);
+                    var rank = Array.IndexOf(selected, expected) + 1;
+                    ranks.Add(rank);
+                    trace.Add(new { query, expected, rank, selected = selected.Take(Math.Min(12, selected.Length)).ToArray() });
+                }
+                int Top(int k) => ranks.Count(r => r > 0 && r <= k);
+                var result = new
+                {
+                    surface,
+                    variant,
+                    size = descriptors.Length,
+                    count = requests.Length,
+                    top1 = Top(1),
+                    top4 = Top(4),
+                    top6 = Top(6),
+                    top8 = Top(8),
+                    mrr = ranks.Average(r => r > 0 ? 1.0 / r : 0),
+                    seconds = sw.Elapsed.TotalSeconds,
+                    trace
+                };
+                results.Add(result);
+                Console.WriteLine(JsonSerializer.Serialize(result));
+            }
+        }
+        var output = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_CATALOG_TEST_OUTPUT");
+        if (!string.IsNullOrWhiteSpace(output))
+            await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { embeddingModel, dimensions = probe.Values.Length, results },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }), Ct);
     }
 
     [Fact]
@@ -250,6 +330,34 @@ public sealed class DynamicToolSelectionTests
         }
     }
 
+    private static readonly (string Query, string Tool)[] RetrievalQueries =
+    [
+        ("Покажи список доступных дизайн-проектов", "list_documents"),
+        ("Enumerate the editable design documents", "list_documents"),
+        ("Установи существующую иллюстрацию как обложку дизайн-проекта", "set_document_cover"),
+        ("Replace the project thumbnail with an existing image", "set_document_cover"),
+        ("На каких слоях используется эта картинка?", "find_asset_usages"),
+        ("Find where this saved image is referenced", "find_asset_usages"),
+        ("Нарисуй экран прототипа в темной теме в PNG", "render_screen"),
+        ("Render a dark theme screenshot of this screen", "render_screen"),
+        ("Покажи вычисленные координаты и размеры элементов экрана", "get_screen_layout"),
+        ("Find the computed layout bounds of the screen nodes", "get_screen_layout"),
+        ("Проверь, где используется этот токен оформления", "get_token_usages"),
+        ("List design token dependencies across both themes", "get_token_usages"),
+        ("Покажи журналы ошибок упавших заданий GitHub Actions", "get_job_logs"),
+        ("Download failed workflow job logs", "get_job_logs"),
+        ("Покажи содержимое файла в репозитории GitHub", "get_file_contents"),
+        ("Read source file contents from a repository", "get_file_contents"),
+        ("Получить список прогонов автоматической сборки GitHub", "actions_list"),
+        ("List GitHub Actions workflow runs", "actions_list"),
+        ("История коммитов указанной ветки", "list_commits"),
+        ("List recent commits of a repository branch", "list_commits"),
+        ("Найди тикет на GitHub про падение авторизации", "search_issues"),
+        ("Find issues related to failed authentication", "search_issues"),
+        ("Найди определение конкретного класса в исходниках GitHub", "search_code"),
+        ("Search GitHub source code for a class definition", "search_code")
+    ];
+
     private sealed record CatalogEntry(string Server, string Name, string Description);
 
     private static AgenticToolSet CreateCatalog(Action? invoked = null)
@@ -282,7 +390,7 @@ public sealed class DynamicToolSelectionTests
         {
             Documents.AddRange(texts);
             return Task.FromResult<IReadOnlyList<EmbeddingVector>>(texts.Select(t =>
-                new EmbeddingVector(t == "General purpose" ? [1f, 0f] : [0f, 1f])).ToArray());
+                new EmbeddingVector(t.Contains("General purpose", StringComparison.Ordinal) ? [1f, 0f] : [0f, 1f])).ToArray());
         }
 
         public Task<EmbeddingVector> EmbedQueryAsync(string text, CancellationToken cancellationToken) =>
@@ -320,6 +428,9 @@ public sealed class DynamicToolSelectionTests
             }
             else if (Steps == 2)
             {
+                var searchResult = Assert.Single(messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>(), result => result.CallId == "search");
+                var searchJson = JsonSerializer.SerializeToElement(searchResult.Result);
+                Assert.Equal(6, searchJson.GetProperty("availableTools").GetArrayLength());
                 var function = Assert.IsAssignableFrom<AIFunctionDeclaration>(Assert.Single(tools, t => t.Name == "hidden_target"));
                 Assert.True(function.JsonSchema.GetProperty("properties").TryGetProperty("path", out _));
                 yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("execute", "hidden_target",
