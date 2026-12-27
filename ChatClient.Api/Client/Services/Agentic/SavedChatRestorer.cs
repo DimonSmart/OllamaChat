@@ -115,7 +115,7 @@ internal sealed class SavedChatRestorer(
                 var policy = new SessionToolApprovalPolicy();
                 policy.SetWorkspace(sandbox?.WorkspacePath ?? request.Overrides.WorkspacePath);
                 coordinator = new SessionToolApprovalCoordinator();
-                runtime = await runtimeBuilder.CreateDirectRuntimeAsync(request, chat.Id, coordinator, policy, sandbox, cancellationToken);
+                runtime = await runtimeBuilder.CreateDirectRuntimeAsync(request, chat.Id, coordinator, policy, sandbox, cancellationToken, chat.ParentChatId);
                 var session = await runtime.Agent.DeserializeSessionAsync(nativeSnapshot!.Session, cancellationToken: cancellationToken);
                 logger.LogInformation("Saved chat agent session restored. ChatId={ChatId}, ElapsedMs={ElapsedMs}", chat.Id, Stopwatch.GetElapsedTime(restoreStartedAt).TotalMilliseconds);
                 if (await agentTemplateService.GetByIdAsync(nativeSnapshot.SavedAgentId) is null)

@@ -193,6 +193,9 @@ internal static class HarnessRuntimeAgentBuilder
 
         var chatOptions = AgentChatOptions.Create(request.ResolvedModel, request.Agent, serverType);
         chatOptions.Instructions = NormalizeOptionalText(request.Agent.Content);
+        var workspaceInstructions = ToDotWorkspaceInstructions(request.RuntimeResources, workspaceStore);
+        if (workspaceInstructions is not null)
+            chatOptions.Instructions = string.Join("\n\n", chatOptions.Instructions, workspaceInstructions).Trim();
         chatOptions.Tools = toolSet.Tools.ToList();
 
         return new HarnessAgentOptions
@@ -293,10 +296,36 @@ internal static class HarnessRuntimeAgentBuilder
 
         if (shellExecutor is not null)
         {
-            providers.Add(new ShellEnvironmentProvider(shellExecutor));
+            // The executor always runs Bash in the Linux sandbox, even on a Windows host.
+            providers.Add(new ShellEnvironmentProvider(shellExecutor, new ShellEnvironmentProviderOptions
+            {
+                OverrideFamily = ShellFamily.Posix,
+                InstructionsFormatter = snapshot => ShellEnvironmentProvider.DefaultInstructionsFormatter(snapshot with { OSDescription = "a Linux sandbox" })
+            }));
         }
 
         return providers;
+    }
+
+    internal static string? ToDotWorkspaceInstructions(AgentSessionRuntimeResources resources, SessionWorkspaceAgentFileStore? store)
+    {
+        if (!resources.IsToDotTopic || resources.WorkspacePath is null)
+            return null;
+        var sandbox = resources.Sandbox;
+        var instructions = new List<string> { "## Assigned topic workspace (runtime configuration)" };
+        if (sandbox is not null)
+        {
+            instructions.Add($"Shell workspace root: {sandbox.ContainerWorkspaceRootPath}; assigned working directory: {sandbox.ContainerWorkspacePath}. The shell starts in the assigned directory. Keep this topic's project there; use its absolute path if a previous command changed the current directory.");
+            if (sandbox.ContainerWorkspaceRootPath != sandbox.ContainerWorkspacePath)
+                instructions.Add("The shared root also contains sibling topics. Access those folders only when the task requires it. The shell's OLLAMACHAT_WORKSPACE_ROOT and OLLAMACHAT_WORKING_DIRECTORY variables identify these stable paths.");
+        }
+        if (store is not null)
+        {
+            instructions.Add($"File Access working directory: {Path.GetFileName(store.WorkspacePath)}. Relative file names and an omitted directory address this topic's folder, independently of shell cd commands.");
+            if (store.WorkspaceRootPath != store.WorkspacePath)
+                instructions.Add("File Access uses the same shared workspace root. Use @workspace to list it and @workspace/<topic-folder>/<file> to address a sibling. Do not pass host paths or shell absolute paths.");
+        }
+        return instructions.Count > 1 ? string.Join("\n", instructions) : null;
     }
 
     internal static InMemoryChatHistoryProvider BuildChatHistoryProvider(

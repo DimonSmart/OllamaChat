@@ -39,6 +39,56 @@ public sealed class SessionWorkspaceAgentFileStoreTests
     }
 
     [Fact]
+    public async Task SharedRootUsesTopicDefaultsAndExplicitSiblingPaths()
+    {
+        var baseDirectory = Directory.CreateTempSubdirectory("todot-file-access-");
+        try
+        {
+            var root = Directory.CreateDirectory(Path.Combine(baseDirectory.FullName, "root")).FullName;
+            var first = Directory.CreateDirectory(Path.Combine(root, "alpha")).FullName;
+            var second = Directory.CreateDirectory(Path.Combine(root, "beta")).FullName;
+            var outside = Directory.CreateDirectory(Path.Combine(baseDirectory.FullName, "other-dot")).FullName;
+            var a = new SessionWorkspaceAgentFileStore(first, sharedRoot: root);
+            var b = new SessionWorkspaceAgentFileStore(second, sharedRoot: root);
+            var ct = TestContext.Current.CancellationToken;
+            Assert.Equal(root, a.WorkspaceRootPath);
+            Assert.Equal(first, a.WorkspacePath);
+            await a.WriteAsync("notes.txt", "alpha evidence", ct);
+            await b.WriteAsync("notes.txt", "beta evidence", ct);
+            Assert.Equal("alpha evidence", await a.ReadAsync("notes.txt", ct));
+            Assert.Equal("beta evidence", await b.ReadAsync("notes.txt", ct));
+            Assert.Equal("beta evidence", await a.ReadAsync("@workspace/beta/notes.txt", ct));
+            Assert.Equal("alpha evidence", await b.ReadAsync("@workspace/alpha/notes.txt", ct));
+            Assert.Single(await a.ListChildrenAsync("", ct));
+            Assert.Equal(new[] { "alpha", "beta" }, (await a.ListChildrenAsync("@workspace", ct)).Select(e => e.Name).Order().ToArray());
+            Assert.Single(await a.SearchAsync("", "evidence", null, true, ct));
+            Assert.Equal(2, (await a.SearchAsync("@workspace", "evidence", null, true, ct)).Count);
+            await a.WriteAsync("@workspace/beta/shared.txt", "from alpha", ct);
+            Assert.True(await b.FileExistsAsync("shared.txt", ct));
+            Assert.True(await b.DeleteAsync("shared.txt", ct));
+            await a.CreateDirectoryAsync("@workspace/beta/nested", ct);
+            Assert.True(Directory.Exists(Path.Combine(second, "nested")));
+            Assert.Throws<InvalidOperationException>(() => a.SetWorkspace(outside));
+            Assert.Throws<UnauthorizedAccessException>(() => new SessionWorkspaceAgentFileStore(outside, sharedRoot: root));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => a.WriteAsync("@workspace/../other-dot/escape.txt", "bad", ct));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => a.WriteAsync(Path.Combine(outside, "escape.txt"), "bad", ct));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => a.WriteAsync("@workspace/../../escape.txt", "bad", ct));
+            var link = Path.Combine(root, "alias");
+            try
+            {
+                Directory.CreateSymbolicLink(link, outside);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or PlatformNotSupportedException or IOException)
+            {
+                return; // Windows runners may not support creating links.
+            }
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => a.WriteAsync("@workspace/alias/escape.txt", "bad", ct));
+            Assert.False(File.Exists(Path.Combine(outside, "escape.txt")));
+        }
+        finally { baseDirectory.Delete(true); }
+    }
+
+    [Fact]
     public async Task SwitchingWorkspace_UsesNextRootWithoutChangingExistingOperationRoot()
     {
         var root = Path.Combine(Path.GetTempPath(), $"ollama-chat-file-access-{Guid.NewGuid():N}");

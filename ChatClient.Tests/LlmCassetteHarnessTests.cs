@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using ChatClient.Tests.LlmCassettes;
+using ChatClient.Api.Client.Services.Agentic;
 using Microsoft.Extensions.AI;
 #pragma warning disable MAAI001
 using Microsoft.Agents.AI;
@@ -56,13 +57,35 @@ public sealed class LlmCassetteHarnessTests
         }
     }
 
-    private static async Task RunHarnessAsync(IChatClient client, string root)
+    [Fact]
+    public async Task Harness_FileAccessUsesAssignedTopicAndCanReadSiblingInSharedRoot()
+    {
+        var root = Directory.CreateTempSubdirectory("todot-native-files-");
+        try
+        {
+            var alpha = Directory.CreateDirectory(Path.Combine(root.FullName, "alpha")).FullName;
+            var beta = Directory.CreateDirectory(Path.Combine(root.FullName, "beta")).FullName;
+            var store = new SessionWorkspaceAgentFileStore(alpha, sharedRoot: root.FullName);
+            var token = TestContext.Current.CancellationToken;
+            await File.WriteAllTextAsync(Path.Combine(alpha, "README.md"), "Alpha topic", token);
+            await File.WriteAllTextAsync(Path.Combine(beta, "README.md"), "Beta topic", token);
+            using var own = new ScriptedLlm("README.md", "Alpha topic");
+            await RunHarnessAsync(own, alpha, store);
+            Assert.True(own.SawRealToolResult);
+            using var sibling = new ScriptedLlm("@workspace/beta/README.md", "Beta topic");
+            await RunHarnessAsync(sibling, alpha, store);
+            Assert.True(sibling.SawRealToolResult);
+        }
+        finally { root.Delete(true); }
+    }
+
+    private static async Task RunHarnessAsync(IChatClient client, string root, AgentFileStore? store = null)
     {
         var agent = client.AsHarnessAgent(new HarnessAgentOptions
         {
             Name = "Cassette Test Agent",
             ChatOptions = new ChatOptions { ModelId = "cassette-model", Temperature = 0 },
-            FileAccessStore = new FileSystemAgentFileStore(root),
+            FileAccessStore = store ?? new FileSystemAgentFileStore(root),
             FileAccessProviderOptions = new FileAccessProviderOptions
             {
                 DisableWriteTools = true,
@@ -83,7 +106,7 @@ public sealed class LlmCassetteHarnessTests
         }
     }
 
-    private sealed class ScriptedLlm : IChatClient
+    private sealed class ScriptedLlm(string path = "README.md", string expected = Readme) : IChatClient
     {
         private int _calls;
         public bool SawRealToolResult { get; private set; }
@@ -109,14 +132,14 @@ public sealed class LlmCassetteHarnessTests
                 Assert.Contains(options?.Tools ?? [], t => t is AIFunctionDeclaration fn && fn.Name == "file_access_read");
                 yield return new ChatResponseUpdate(ChatRole.Assistant,
                     [new FunctionCallContent("read-call", "file_access_read",
-                        new Dictionary<string, object?> { ["fileName"] = "README.md" })])
+                        new Dictionary<string, object?> { ["fileName"] = path })])
                 { MessageId = "assistant-call", FinishReason = ChatFinishReason.ToolCalls };
             }
             else if (step == 2)
             {
                 var result = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
                     .Single(r => r.CallId == "read-call");
-                SawRealToolResult = result.Result?.ToString()?.Contains(Readme, StringComparison.Ordinal) == true;
+                SawRealToolResult = result.Result?.ToString()?.Contains(expected, StringComparison.Ordinal) == true;
                 Assert.True(SawRealToolResult, "The Harness must execute the actual file-access read tool.");
                 yield return new ChatResponseUpdate(ChatRole.Assistant, "Blue Parrot")
                 { MessageId = "assistant-answer", FinishReason = ChatFinishReason.Stop };

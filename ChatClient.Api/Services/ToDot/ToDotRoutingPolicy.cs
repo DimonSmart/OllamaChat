@@ -106,7 +106,13 @@ internal static class ToDotRoutingPolicy
             return (null, sandbox?.ToString("D"));
         }
         var basePath = WorkspacesRoot(configuration.WorkspacesRoot, create: !reuse);
-        if (shared)
+        // Shared mode also places file-only topics in the same root. Existing independent
+        // file-only topics keep their previous isolated path; never move files implicitly.
+        var existingSharedWorkspace = reuse && existingWorkspace is not null && toDotId is Guid existingOwner &&
+            IsSharedWorkspace(existingWorkspace, existingOwner);
+        var sharedFileOnly = !capabilities.SupportsSandboxProfile && policy.SharedSandboxProfileId is not null &&
+            (!reuse || existingSharedWorkspace);
+        if (shared || sharedFileOnly)
         {
             if (toDotId is not Guid owner || owner == Guid.Empty)
                 throw new ChatManagementException("TopicLaunchPolicyRequired", "A saved ToDot identity is required for a shared sandbox.");

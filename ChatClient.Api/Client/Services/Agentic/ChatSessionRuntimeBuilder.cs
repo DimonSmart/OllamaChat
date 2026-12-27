@@ -19,7 +19,7 @@ internal sealed class ChatSessionRuntimeBuilder(
         ISessionToolApprovalCoordinator approvalCoordinator,
         SessionToolApprovalPolicy approvalPolicy,
         SandboxSessionHandle? sandboxSession,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Guid? parentChatId = null)
     {
         if (!Guid.TryParse(request.RuntimeReference!.Id, out var templateId) || request.RuntimeDefaultModel is null)
             throw new InvalidOperationException("The saved agent and model must be resolved before starting a conversation.");
@@ -46,7 +46,7 @@ internal sealed class ChatSessionRuntimeBuilder(
             Configuration = request.Configuration,
             Conversation = [],
             UserMessage = string.Empty,
-            RuntimeResources = BuildRuntimeResources(persistentChatId, request.Overrides.WorkspacePath, approvalCoordinator, approvalPolicy, sandboxSession, request.Overrides.IsToDotTopic)
+            RuntimeResources = BuildRuntimeResources(persistentChatId, request.Overrides.WorkspacePath, approvalCoordinator, approvalPolicy, sandboxSession, request.Overrides.IsToDotTopic, parentChatId)
         }, cancellationToken: cancellationToken);
         return build;
     }
@@ -56,10 +56,11 @@ internal sealed class ChatSessionRuntimeBuilder(
         string? workspacePath,
         ISessionToolApprovalCoordinator approvalCoordinator,
         SessionToolApprovalPolicy approvalPolicy,
-        SandboxSessionHandle? sandboxSession, bool isToDotTopic = false) => new()
+        SandboxSessionHandle? sandboxSession, bool isToDotTopic = false, Guid? parentChatId = null) => new()
         {
             PersistentChatId = persistentChatId,
             IsToDotTopic = isToDotTopic,
+            ToDotOwnerId = isToDotTopic ? parentChatId : null,
             WorkspacePath = sandboxSession?.WorkspacePath ?? workspacePath,
             Sandbox = sandboxSession?.Instance,
             AutoApproveSandboxShellCommands = sandboxSession?.AutoApproveShellCommands == true,
