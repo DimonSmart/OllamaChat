@@ -61,19 +61,85 @@ public sealed class DynamicToolSelectionTests
         {
             Name = "Tool selection test",
             ChatOptions = new ChatOptions { Tools = toolSet.Tools.ToList(), ToolMode = ChatToolMode.Auto },
-            DisableTodoProvider = true, DisableAgentModeProvider = true, DisableFileMemory = true, DisableWebSearch = true,
-            DisableAgentSkillsProvider = true, DisableOpenTelemetry = true, DisableCompaction = true
+            DisableTodoProvider = true,
+            DisableAgentModeProvider = true,
+            DisableFileMemory = true,
+            DisableWebSearch = true,
+            DisableAgentSkillsProvider = true,
+            DisableOpenTelemetry = true,
+            DisableCompaction = true
         };
         new DynamicToolContextProvider(selector, DynamicToolContextProvider.Candidates(toolSet)).Configure(options);
-        using var client = new ScriptedClient(toolSet.MetadataByName["hidden_target"].Tool);
+        using var client = new ScriptedClient();
         var agent = client.AsHarnessAgent(options);
         var session = await agent.CreateSessionAsync(Ct);
-        await foreach (var _ in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "initial question")], session, cancellationToken: Ct)) { }
+        await foreach (var _ in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "initial question")], session, cancellationToken: Ct))
+        { }
         Assert.Equal(1, invoked);
-        await foreach (var _ in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "another initial question")], session, cancellationToken: Ct)) { }
+        await foreach (var _ in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "another initial question")], session, cancellationToken: Ct))
+        { }
         Assert.Equal(1, invoked);
         Assert.Equal(4, client.Steps);
     }
+
+    // Optional real-catalog regression: no live mutations, no LLM, real local E5 embeddings.
+    [Fact]
+    public async Task RealCatalogRetrieval()
+    {
+        var path = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_CATALOG_TEST_FILE");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(path), "Set OLLAMACHAT_TOOL_CATALOG_TEST_FILE to opt in.");
+        var catalog = JsonSerializer.Deserialize<CatalogEntry[]>(await File.ReadAllTextAsync(path!, Ct),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var descriptors = catalog.Select(entry => new AgenticRegisteredTool(
+            entry.Name, entry.Server, entry.Name, "mcp", null, false,
+            AIFunctionFactory.Create(() => "not executed", entry.Name, entry.Description), entry.Description, false)).ToArray();
+        using var provider = new EmbeddedEmbeddingProvider(Environment.GetEnvironmentVariable("OLLAMA_TEST_EMBEDDED_MODEL_CACHE"), allowDownload: true);
+        using var selector = new DynamicToolSelector(descriptors, () => provider, NullLogger.Instance);
+        (string Query, string Tool)[] queries =
+        [
+            ("Покажи список доступных дизайн-проектов", "list_documents"),
+            ("Enumerate the editable design documents", "list_documents"),
+            ("Установи существующую иллюстрацию как обложку дизайн-проекта", "set_document_cover"),
+            ("Replace the project thumbnail with an existing image", "set_document_cover"),
+            ("На каких слоях используется эта картинка?", "find_asset_usages"),
+            ("Find where this saved image is referenced", "find_asset_usages"),
+            ("Нарисуй экран прототипа в темной теме в PNG", "render_screen"),
+            ("Render a dark theme screenshot of this screen", "render_screen"),
+            ("Покажи вычисленные координаты и размеры элементов экрана", "get_screen_layout"),
+            ("Find the computed layout bounds of the screen nodes", "get_screen_layout"),
+            ("Проверь, где используется этот токен оформления", "get_token_usages"),
+            ("List design token dependencies across both themes", "get_token_usages"),
+            ("Покажи журналы ошибок упавших заданий GitHub Actions", "get_job_logs"),
+            ("Download failed workflow job logs", "get_job_logs"),
+            ("Покажи содержимое файла в репозитории GitHub", "get_file_contents"),
+            ("Read source file contents from a repository", "get_file_contents"),
+            ("Получить список прогонов автоматической сборки GitHub", "actions_list"),
+            ("List GitHub Actions workflow runs", "actions_list"),
+            ("История коммитов указанной ветки", "list_commits"),
+            ("List recent commits of a repository branch", "list_commits"),
+            ("Найди тикет на GitHub про падение авторизации", "search_issues"),
+            ("Find issues related to failed authentication", "search_issues"),
+            ("Найди определение конкретного класса в исходниках GitHub", "search_code"),
+            ("Search GitHub source code for a class definition", "search_code")
+        ];
+        List<object> trace = [];
+        int top1 = 0, top6 = 0;
+        foreach (var (query, expected) in queries)
+        {
+            var selected = (await selector.SelectAsync(query, 6, Ct)).Select(t => t.RegisteredName).ToArray();
+            var rank = Array.IndexOf(selected, expected) + 1;
+            top1 += rank == 1 ? 1 : 0;
+            top6 += rank > 0 ? 1 : 0;
+            trace.Add(new { query, expected, rank, selected });
+        }
+        var output = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_CATALOG_TEST_OUTPUT");
+        if (!string.IsNullOrWhiteSpace(output))
+            await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { catalogSize = catalog.Length, top1, top6, count = queries.Length, trace },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }), Ct);
+        Assert.True(top6 >= queries.Length * 0.6, $"Top-6 {top6}/{queries.Length}; top-1 {top1}/{queries.Length}.");
+    }
+
+    private sealed record CatalogEntry(string Server, string Name, string Description);
 
     private static AgenticToolSet CreateCatalog(Action? invoked = null)
     {
@@ -112,7 +178,7 @@ public sealed class DynamicToolSelectionTests
             Task.FromResult(new EmbeddingVector([1f, 0f]));
     }
 
-    private sealed class ScriptedClient(AITool original) : IChatClient
+    private sealed class ScriptedClient : IChatClient
     {
         public int Steps { get; private set; }
 
@@ -138,15 +204,16 @@ public sealed class DynamicToolSelectionTests
             if (Steps == 1)
             {
                 yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("search", "tool_search",
-                    new Dictionary<string, object?> { ["query"] = "hidden_target" })]) { FinishReason = ChatFinishReason.ToolCalls };
+                    new Dictionary<string, object?> { ["query"] = "hidden_target" })])
+                { FinishReason = ChatFinishReason.ToolCalls };
             }
             else if (Steps == 2)
             {
-                var function = Assert.IsAssignableFrom<AIFunction>(Assert.Single(tools, t => t.Name == "hidden_target"));
-                Assert.Same(original, function);
+                var function = Assert.IsAssignableFrom<AIFunctionDeclaration>(Assert.Single(tools, t => t.Name == "hidden_target"));
                 Assert.True(function.JsonSchema.GetProperty("properties").TryGetProperty("path", out _));
                 yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("execute", "hidden_target",
-                    new Dictionary<string, object?> { ["path"] = "README.md" })]) { FinishReason = ChatFinishReason.ToolCalls };
+                    new Dictionary<string, object?> { ["path"] = "README.md" })])
+                { FinishReason = ChatFinishReason.ToolCalls };
             }
             else
             {

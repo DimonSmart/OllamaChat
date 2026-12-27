@@ -18,8 +18,8 @@ internal sealed record AgenticRegisteredTool(
     string? BindingName,
     bool MayRequireUserInput,
     AITool Tool,
-    string PurposeDescription,
-    bool IsBuiltIn);
+    string PurposeDescription = "",
+    bool IsBuiltIn = false);
 
 internal sealed record AgenticToolSet(
     IReadOnlyList<AITool> Tools,

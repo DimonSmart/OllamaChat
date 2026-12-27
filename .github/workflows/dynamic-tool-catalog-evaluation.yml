@@ -1,0 +1,36 @@
+name: Dynamic MCP catalog evaluation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ChatClient.Tests/DynamicToolSelectionTests.cs'
+      - 'ChatClient.Api/Client/Services/Agentic/DynamicTool*'
+      - 'docs/evaluations/dynamic-tool-selection/catalog.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-catalog:
+    if: github.head_ref == 'feature/dynamic-mcp-tool-selection' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Native Harness and retrieval evaluation
+        env:
+          OLLAMACHAT_TOOL_CATALOG_TEST_FILE: ${{ github.workspace }}/docs/evaluations/dynamic-tool-selection/catalog.json
+          OLLAMACHAT_TOOL_CATALOG_TEST_OUTPUT: ${{ runner.temp }}/tool-catalog-results.json
+          OLLAMA_TEST_EMBEDDED_MODEL_CACHE: ${{ runner.temp }}/e5
+        run: dotnet test ChatClient.Tests/ChatClient.Tests.csproj --configuration Release --filter FullyQualifiedName~DynamicToolSelectionTests
+      - name: Report scores
+        if: always()
+        run: cat "$RUNNER_TEMP/tool-catalog-results.json"
+      - name: Preserve retrieval trace
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tool-catalog-results
+          path: ${{ runner.temp }}/tool-catalog-results.json
