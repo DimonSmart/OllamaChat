@@ -82,7 +82,7 @@ public sealed class DynamicToolSelectionTests
         Assert.Equal(4, client.Steps);
     }
 
-    // Optional real-catalog regression: no live mutations, no LLM, real local E5 embeddings.
+    // Optional real-catalog regression: no live mutations, no LLM, real local embeddings.
     [Fact]
     public async Task RealCatalogRetrieval()
     {
@@ -93,7 +93,14 @@ public sealed class DynamicToolSelectionTests
         var descriptors = catalog.Select(entry => new AgenticRegisteredTool(
             entry.Name, entry.Server, entry.Name, "mcp", null, false,
             AIFunctionFactory.Create(() => "not executed", entry.Name, entry.Description), entry.Description, false)).ToArray();
-        using var provider = new EmbeddedEmbeddingProvider(Environment.GetEnvironmentVariable("OLLAMA_TEST_EMBEDDED_MODEL_CACHE"), allowDownload: true);
+        var embeddingModel = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_CATALOG_EMBEDDING_MODEL") ?? EmbeddedModels.DefaultName;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        using var provider = EmbeddedEmbeddingProvider.Create(embeddingModel,
+            cacheDirectory: Environment.GetEnvironmentVariable("OLLAMA_TEST_EMBEDDED_MODEL_CACHE"), allowDownload: true);
+        var probe = await provider.EmbedQueryAsync("embedding verification", Ct);
+        Assert.NotEmpty(probe.Values.ToArray());
+        var setupSeconds = stopwatch.Elapsed.TotalSeconds;
+        stopwatch.Restart();
         using var selector = new DynamicToolSelector(descriptors, () => provider, NullLogger.Instance);
         (string Query, string Tool)[] queries =
         [
@@ -134,7 +141,7 @@ public sealed class DynamicToolSelectionTests
         }
         var output = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_CATALOG_TEST_OUTPUT");
         if (!string.IsNullOrWhiteSpace(output))
-            await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { catalogSize = catalog.Length, top1, top6, count = queries.Length, trace },
+            await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new { embeddingModel, dimensions = probe.Values.Length, setupSeconds, selectionSeconds = stopwatch.Elapsed.TotalSeconds, catalogSize = catalog.Length, top1, top6, count = queries.Length, trace },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }), Ct);
         Assert.True(top6 >= queries.Length * 0.6, $"Top-6 {top6}/{queries.Length}; top-1 {top1}/{queries.Length}.");
     }
