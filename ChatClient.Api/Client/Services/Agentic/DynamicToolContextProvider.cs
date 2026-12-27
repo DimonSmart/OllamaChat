@@ -11,7 +11,7 @@ internal sealed class DynamicToolContextProvider(
     IReadOnlyList<AgenticRegisteredTool> candidates) : AIContextProvider
 {
     internal const int InitialLimit = 6;
-    internal const int SearchLimit = 4;
+    internal const int SearchLimit = 6;
     internal const int RunLimit = 24;
     internal const string SearchName = "tool_search";
 
