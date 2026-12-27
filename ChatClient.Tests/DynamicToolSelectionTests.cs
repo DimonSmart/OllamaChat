@@ -9,6 +9,9 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System.Runtime.CompilerServices;
+using OpenAI;
+using System.ClientModel;
+using System.Text;
 using System.Text.Json;
 
 #pragma warning disable MAAI001
@@ -23,8 +26,10 @@ public sealed class DynamicToolSelectionTests
     public void TemplateOptInSurvivesCloningAndSerialization()
     {
         Assert.False(new AgentTemplateDefinition().EnableDynamicToolSelection);
-        var template = new AgentTemplateDefinition { EnableDynamicToolSelection = true };
+        var template = new AgentTemplateDefinition { EnableDynamicToolSelection = true, DynamicToolEmbeddingModel = "bge-m3" };
         Assert.True(template.Clone().EnableDynamicToolSelection);
+        Assert.Equal("bge-m3", template.Clone().DynamicToolEmbeddingModel);
+        Assert.Equal("bge-m3", AgentExecutionSpecFactory.FromTemplate(template).DynamicToolEmbeddingModel);
         Assert.True(AgentExecutionSpecFactory.FromTemplate(template).EnableDynamicToolSelection);
         Assert.True(JsonSerializer.Deserialize<AgentTemplateDefinition>(JsonSerializer.Serialize(template))!.EnableDynamicToolSelection);
     }
@@ -146,6 +151,105 @@ public sealed class DynamicToolSelectionTests
         Assert.True(top6 >= queries.Length * 0.6, $"Top-6 {top6}/{queries.Length}; top-1 {top1}/{queries.Length}.");
     }
 
+    [Fact]
+    public async Task RealModelEnglishDiscovery()
+    {
+        var path = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_CATALOG_TEST_FILE");
+        var endpoint = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_URL");
+        var model = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_MODEL");
+        var output = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_OUTPUT");
+        Assert.SkipUnless(path is not null && endpoint is not null && model is not null && output is not null, "Opt-in local model experiment.");
+        var catalog = JsonSerializer.Deserialize<CatalogEntry[]>(await File.ReadAllTextAsync(path!, Ct),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        System.Collections.Concurrent.ConcurrentQueue<string> invoked = new();
+        var descriptors = catalog.Select(entry => new AgenticRegisteredTool(
+            entry.Name, entry.Server, entry.Name, "mcp", null, false,
+            AIFunctionFactory.Create(() =>
+            {
+                invoked.Enqueue(entry.Name);
+                return "FIXTURE-" + entry.Name.ToUpperInvariant();
+            }, entry.Name, entry.Description), entry.Description, false)).ToArray();
+        using var provider = new EmbeddedEmbeddingProvider(Environment.GetEnvironmentVariable("OLLAMA_TEST_EMBEDDED_MODEL_CACHE"), allowDownload: true);
+        using var selector = new DynamicToolSelector(descriptors, () => provider, NullLogger.Instance);
+        var openai = new OpenAIClient(new ApiKeyCredential("local-eval"), new OpenAIClientOptions { Endpoint = new Uri(endpoint!) });
+        (string Query, string Tool)[] queries =
+        [
+            ("Покажи список доступных дизайн-проектов.", "list_documents"),
+            ("На каких слоях используется эта картинка?", "find_asset_usages"),
+            ("Покажи вычисленные координаты и размеры элементов экрана.", "get_screen_layout"),
+            ("Покажи журналы ошибок упавших заданий GitHub Actions.", "get_job_logs"),
+            ("Установи существующую иллюстрацию как обложку дизайн-проекта.", "set_document_cover"),
+            ("Нарисуй экран прототипа в темной теме в PNG.", "render_screen")
+        ];
+        foreach (var (query, expected) in queries)
+        {
+            invoked.Clear();
+            var initial = (await selector.SelectAsync(query, 6, Ct)).Select(t => t.RegisteredName).ToArray();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            timeout.CancelAfter(TimeSpan.FromMinutes(3));
+            using var trace = new DiscoveryTraceClient(openai.GetChatClient(model!).AsIChatClient());
+            var options = new HarnessAgentOptions
+            {
+                Name = "Tool discovery verification",
+                ChatOptions = new ChatOptions
+                {
+                    Instructions = "Complete the requested operation using tools. This is a safe simulated tool catalog; the fixture tools take no arguments and return a confirmation token. Return the actual token after calling the correct tool; never invent it.",
+                    ModelId = model,
+                    Temperature = 0,
+                    MaxOutputTokens = 384,
+                    Tools = descriptors.Select(t => t.Tool).ToList(),
+                    ToolMode = ChatToolMode.Auto
+                },
+                DisableTodoProvider = true,
+                DisableAgentModeProvider = true,
+                DisableFileMemory = true,
+                DisableWebSearch = true,
+                DisableAgentSkillsProvider = true,
+                DisableOpenTelemetry = true,
+                DisableCompaction = true
+            };
+            new DynamicToolContextProvider(selector, descriptors).Configure(options);
+            var agent = trace.AsHarnessAgent(options);
+            var text = new StringBuilder();
+            string? error = null;
+            try
+            {
+                var session = await agent.CreateSessionAsync(timeout.Token);
+                await foreach (var update in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, query)], session, cancellationToken: timeout.Token))
+                    text.Append(update.Text);
+            }
+            catch (Exception ex) when (!Ct.IsCancellationRequested)
+            {
+                error = ex.GetType().Name + ": " + ex.Message;
+            }
+            var successful = error is null && invoked.SequenceEqual([expected]) && text.ToString().Contains("FIXTURE-" + expected.ToUpperInvariant(), StringComparison.OrdinalIgnoreCase);
+            var result = new { model, query, expected, initial, invoked = invoked.ToArray(), trace = trace.Calls, answer = text.ToString(), error, successful };
+            var json = JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            await File.AppendAllTextAsync(output!, json + "\n", Ct);
+            Console.WriteLine(json);
+        }
+    }
+
+    private sealed class DiscoveryTraceClient(IChatClient inner) : DelegatingChatClient(inner)
+    {
+        public List<object> Calls { get; } = [];
+
+        public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            if (Calls.Count >= 8)
+                throw new InvalidOperationException("Experiment call limit reached.");
+            var materialized = messages.ToArray();
+            Calls.Add(new
+            {
+                available = options?.Tools?.Select(t => t.Name).ToArray(),
+                previousCalls = materialized.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Select(c => new { c.Name, c.Arguments }).ToArray()
+            });
+            await foreach (var update in base.GetStreamingResponseAsync(materialized, options, cancellationToken))
+                yield return update;
+        }
+    }
+
     private sealed record CatalogEntry(string Server, string Name, string Description);
 
     private static AgenticToolSet CreateCatalog(Action? invoked = null)
@@ -182,7 +286,7 @@ public sealed class DynamicToolSelectionTests
         }
 
         public Task<EmbeddingVector> EmbedQueryAsync(string text, CancellationToken cancellationToken) =>
-            Task.FromResult(new EmbeddingVector([1f, 0f]));
+            Task.FromResult(new EmbeddingVector(text.Contains("Read the requested source file", StringComparison.OrdinalIgnoreCase) ? [0f, 1f] : [1f, 0f]));
     }
 
     private sealed class ScriptedClient : IChatClient
@@ -211,7 +315,7 @@ public sealed class DynamicToolSelectionTests
             if (Steps == 1)
             {
                 yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("search", "tool_search",
-                    new Dictionary<string, object?> { ["query"] = "hidden_target" })])
+                    new Dictionary<string, object?> { ["query"] = "Read the requested source file" })])
                 { FinishReason = ChatFinishReason.ToolCalls };
             }
             else if (Steps == 2)

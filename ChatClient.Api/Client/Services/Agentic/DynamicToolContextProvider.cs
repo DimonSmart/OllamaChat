@@ -29,7 +29,9 @@ internal sealed class DynamicToolContextProvider(
         options.ChatOptions!.Tools = tools.Where(t => !candidateNames.Contains(t.Name)).ToList();
         options.ChatOptions.Tools.Add(AIFunctionFactory.Create(
             (string query, CancellationToken token) => SearchAsync(query, token), SearchName,
-            "Find authorized MCP tools by natural-language purpose or exact name. The matching typed tools become available for normal calls. Search in any language."));
+            "Find authorized MCP tools by purpose or exact name. Use concise English capability terms for English tool descriptions. Matching typed tools become available for normal calls."));
+        options.ChatOptions.Instructions = (options.ChatOptions.Instructions ?? string.Empty) +
+            "\nIf no available tool clearly matches the task, use tool_search with a concise capability query, not an unrelated tool. For English tool descriptions, search in English even if the user writes in another language. Use the newly available typed tool normally.";
         options.AIContextProviders = [.. (options.AIContextProviders ?? []), this];
     }
 

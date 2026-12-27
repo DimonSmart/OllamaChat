@@ -394,7 +394,8 @@ public sealed class AgenticRuntimeAgentFactory(
             if (request.Agent.EnableDynamicToolSelection && DynamicToolContextProvider.Candidates(toolSet) is { Length: > DynamicToolContextProvider.InitialLimit } candidates)
             {
                 toolSelector = new DynamicToolSelector(candidates,
-                    DynamicToolSelector.EmbeddedProvider(embeddingPool ?? throw new InvalidOperationException("Local embedding provider is unavailable.")), logger);
+                    DynamicToolSelector.EmbeddedProvider(embeddingPool ?? throw new InvalidOperationException("Local embedding provider is unavailable."),
+                        request.Agent.DynamicToolEmbeddingModel), logger);
                 resources.Own(toolSelector);
             }
 

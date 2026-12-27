@@ -15,8 +15,8 @@ internal sealed class DynamicToolSelector(
     private IReadOnlyDictionary<string, float[]>? vectors;
     private static readonly Regex TermsPattern = new(@"[\p{L}\p{Nd}]+", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    internal static Func<IEmbeddingProvider> EmbeddedProvider(EmbeddedEmbeddingProviderPool pool) =>
-        () => pool.Get(EmbeddedModels.DefaultName);
+    internal static Func<IEmbeddingProvider> EmbeddedProvider(EmbeddedEmbeddingProviderPool pool, string modelName) =>
+        () => pool.Get(string.IsNullOrWhiteSpace(modelName) ? EmbeddedModels.DefaultName : modelName);
 
     internal async Task<IReadOnlyList<AgenticRegisteredTool>> SelectAsync(
         string query, int limit, CancellationToken cancellationToken)

@@ -160,7 +160,11 @@
                         { <MudAlert Severity="Severity.Warning" Dense="true">The selected sandbox profile is unavailable. Choose a valid profile for ToDot delegation.</MudAlert> }
                         <McpServerBindingsPicker Bindings="@editingAgent.McpServerBindings" BindingsChanged="OnMcpBindingsChanged" />
                         <MudCheckBox T="bool" @bind-Value="editingAgent.EnableDynamicToolSelection" Label="Select MCP tools dynamically" />
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">For large external MCP catalogs: select relevant tools using local embeddings and load more through tool_search. Built-in tools stay available.</MudText>
+                        @if (editingAgent.EnableDynamicToolSelection)
+                        {
+                            <EmbeddedModelPicker @bind-Value="editingAgent.DynamicToolEmbeddingModel" />
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">For large external MCP catalogs: select relevant tools using local embeddings and load more through tool_search. Built-in tools stay available.</MudText>
+                        }
                     </MudStack>
                 </MudExpansionPanel>
 

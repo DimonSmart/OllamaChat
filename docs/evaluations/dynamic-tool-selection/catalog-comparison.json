@@ -1,0 +1,650 @@
+{
+  "e5": {
+    "run": 52093253832,
+    "commit": "ad6758bbc86a8db58da0233ed6533d96519dc818",
+    "catalogSize": 299,
+    "top1": 10,
+    "top6": 14,
+    "count": 24,
+    "trace": [
+      {
+        "query": "Покажи список доступных дизайн-проектов",
+        "expected": "list_documents",
+        "rank": 0,
+        "selected": [
+          "list_branches",
+          "list_releases",
+          "star_repository",
+          "list_screens",
+          "list_automations",
+          "get_dataset_usages"
+        ]
+      },
+      {
+        "query": "Enumerate the editable design documents",
+        "expected": "list_documents",
+        "rank": 1,
+        "selected": [
+          "list_documents",
+          "get_dataset_usages",
+          "get_component_instance",
+          "set_document_cover",
+          "validate_component_lifecycle",
+          "get_resource_folders"
+        ]
+      },
+      {
+        "query": "Установи существующую иллюстрацию как обложку дизайн-проекта",
+        "expected": "set_document_cover",
+        "rank": 4,
+        "selected": [
+          "render_screen",
+          "detach_component_instance",
+          "star_repository",
+          "set_document_cover",
+          "unstar_repository",
+          "update_gist"
+        ]
+      },
+      {
+        "query": "Replace the project thumbnail with an existing image",
+        "expected": "set_document_cover",
+        "rank": 1,
+        "selected": [
+          "set_document_cover",
+          "rename_screen",
+          "replace_asset",
+          "rename_page",
+          "replace_dataset_fixture_from_csv",
+          "get_asset_preview"
+        ]
+      },
+      {
+        "query": "На каких слоях используется эта картинка?",
+        "expected": "find_asset_usages",
+        "rank": 0,
+        "selected": [
+          "detach_component_instance",
+          "rename_screen",
+          "list_screens",
+          "get_asset_preview",
+          "list_scenarios",
+          "create_guide"
+        ]
+      },
+      {
+        "query": "Find where this saved image is referenced",
+        "expected": "find_asset_usages",
+        "rank": 1,
+        "selected": [
+          "find_asset_usages",
+          "evaluate_repeater",
+          "get_asset_preview",
+          "list_screen_variants",
+          "get_resource_folders",
+          "get_dataset_fixture"
+        ]
+      },
+      {
+        "query": "Нарисуй экран прототипа в темной теме в PNG",
+        "expected": "render_screen",
+        "rank": 1,
+        "selected": [
+          "render_screen",
+          "rename_screen",
+          "start_component_playground",
+          "star_repository",
+          "detach_component_instance",
+          "list_scenarios"
+        ]
+      },
+      {
+        "query": "Render a dark theme screenshot of this screen",
+        "expected": "render_screen",
+        "rank": 1,
+        "selected": [
+          "render_screen",
+          "rename_screen",
+          "list_scenarios",
+          "start_component_playground",
+          "create_token",
+          "remove_screen_variant_override"
+        ]
+      },
+      {
+        "query": "Покажи вычисленные координаты и размеры элементов экрана",
+        "expected": "get_screen_layout",
+        "rank": 0,
+        "selected": [
+          "get_screen",
+          "create_screen",
+          "list_screens",
+          "create_guide",
+          "list_scenarios",
+          "list_guides"
+        ]
+      },
+      {
+        "query": "Find the computed layout bounds of the screen nodes",
+        "expected": "get_screen_layout",
+        "rank": 1,
+        "selected": [
+          "get_screen_layout",
+          "get_screen",
+          "get_screen_tree",
+          "get_node",
+          "create_node",
+          "set_component_slot_content"
+        ]
+      },
+      {
+        "query": "Проверь, где используется этот токен оформления",
+        "expected": "get_token_usages",
+        "rank": 0,
+        "selected": [
+          "get_resource_folders",
+          "delete_token",
+          "get_token_schema",
+          "find_asset_usages",
+          "list_token_types",
+          "rename_token"
+        ]
+      },
+      {
+        "query": "List design token dependencies across both themes",
+        "expected": "get_token_usages",
+        "rank": 1,
+        "selected": [
+          "get_token_usages",
+          "list_token_types",
+          "set_token_value",
+          "get_token_schema",
+          "get_dataset_usages",
+          "create_token"
+        ]
+      },
+      {
+        "query": "Покажи журналы ошибок упавших заданий GitHub Actions",
+        "expected": "get_job_logs",
+        "rank": 0,
+        "selected": [
+          "list_dependabot_alerts",
+          "get_dependabot_alert",
+          "get_code_scanning_alert",
+          "delete_file",
+          "update_issue_status",
+          "list_branches"
+        ]
+      },
+      {
+        "query": "Download failed workflow job logs",
+        "expected": "get_job_logs",
+        "rank": 1,
+        "selected": [
+          "get_job_logs",
+          "actions_run_trigger",
+          "get_resource_folders",
+          "discard_component_package_upload",
+          "list_dependabot_alerts",
+          "search_issues"
+        ]
+      },
+      {
+        "query": "Покажи содержимое файла в репозитории GitHub",
+        "expected": "get_file_contents",
+        "rank": 2,
+        "selected": [
+          "get_repository_tree",
+          "get_file_contents",
+          "list_branches",
+          "get_tag",
+          "star_repository",
+          "issue_read"
+        ]
+      },
+      {
+        "query": "Read source file contents from a repository",
+        "expected": "get_file_contents",
+        "rank": 0,
+        "selected": [
+          "get_resource_folders",
+          "get_component_instance",
+          "list_label",
+          "custom_properties_read",
+          "get_dataset_usages",
+          "get_repository_tree"
+        ]
+      },
+      {
+        "query": "Получить список прогонов автоматической сборки GitHub",
+        "expected": "actions_list",
+        "rank": 0,
+        "selected": [
+          "list_branches",
+          "list_releases",
+          "list_tags",
+          "pull_request_read",
+          "get_release_by_tag",
+          "list_global_security_advisories"
+        ]
+      },
+      {
+        "query": "List GitHub Actions workflow runs",
+        "expected": "actions_list",
+        "rank": 2,
+        "selected": [
+          "actions_run_trigger",
+          "actions_list",
+          "actions_get",
+          "get_job_logs",
+          "list_notifications",
+          "pull_request_artifact_read"
+        ]
+      },
+      {
+        "query": "История коммитов указанной ветки",
+        "expected": "list_commits",
+        "rank": 0,
+        "selected": [
+          "list_branches",
+          "list_releases",
+          "star_repository",
+          "unstar_repository",
+          "list_starred_repositories",
+          "get_file_blame"
+        ]
+      },
+      {
+        "query": "List recent commits of a repository branch",
+        "expected": "list_commits",
+        "rank": 1,
+        "selected": [
+          "list_commits",
+          "list_branches",
+          "list_automations",
+          "create_branch",
+          "list_repository_security_advisories",
+          "list_available_automation_tools"
+        ]
+      },
+      {
+        "query": "Найди тикет на GitHub про падение авторизации",
+        "expected": "search_issues",
+        "rank": 0,
+        "selected": [
+          "get_release_by_tag",
+          "list_tags",
+          "list_branches",
+          "delete_file",
+          "get_tag",
+          "pull_request_read"
+        ]
+      },
+      {
+        "query": "Find issues related to failed authentication",
+        "expected": "search_issues",
+        "rank": 2,
+        "selected": [
+          "get_dataset_usages",
+          "search_issues",
+          "list_issues",
+          "get_resource_folders",
+          "undo_document",
+          "update_secret_scanning_alert"
+        ]
+      },
+      {
+        "query": "Найди определение конкретного класса в исходниках GitHub",
+        "expected": "search_code",
+        "rank": 0,
+        "selected": [
+          "get_code_quality_finding",
+          "list_code_quality_findings",
+          "list_branches",
+          "get_code_scanning_alert",
+          "get_release_by_tag",
+          "pull_request_read"
+        ]
+      },
+      {
+        "query": "Search GitHub source code for a class definition",
+        "expected": "search_code",
+        "rank": 1,
+        "selected": [
+          "search_code",
+          "get_repository_tree",
+          "get_code_quality_finding",
+          "get_code_scanning_alert",
+          "list_branches",
+          "search_pull_requests"
+        ]
+      }
+    ]
+  },
+  "bge": {
+    "run": 52093578621,
+    "commit": "ab981fbd36fc52286a18cee8b20285184a78a41d",
+    "embeddingModel": "bge-m3",
+    "dimensions": 1024,
+    "setupSeconds": 11.3916525,
+    "selectionSeconds": 45.0895528,
+    "catalogSize": 299,
+    "top1": 10,
+    "top6": 17,
+    "count": 24,
+    "trace": [
+      {
+        "query": "Покажи список доступных дизайн-проектов",
+        "expected": "list_documents",
+        "rank": 0,
+        "selected": [
+          "list_tokens",
+          "list_screens",
+          "list_scenarios",
+          "list_node_types",
+          "list_token_types",
+          "create_page"
+        ]
+      },
+      {
+        "query": "Enumerate the editable design documents",
+        "expected": "list_documents",
+        "rank": 2,
+        "selected": [
+          "list_pages",
+          "list_documents",
+          "get_style_usages",
+          "rename_document",
+          "upsert_style",
+          "get_dataset_usages"
+        ]
+      },
+      {
+        "query": "Установи существующую иллюстрацию как обложку дизайн-проекта",
+        "expected": "set_document_cover",
+        "rank": 1,
+        "selected": [
+          "set_document_cover",
+          "rename_node",
+          "create_component_instance",
+          "update_issue_title",
+          "update_issue_body",
+          "rename_page"
+        ]
+      },
+      {
+        "query": "Replace the project thumbnail with an existing image",
+        "expected": "set_document_cover",
+        "rank": 1,
+        "selected": [
+          "set_document_cover",
+          "rename_screen",
+          "rename_page",
+          "replace_asset",
+          "update_scenario",
+          "replace_dataset_fixture_from_csv"
+        ]
+      },
+      {
+        "query": "На каких слоях используется эта картинка?",
+        "expected": "find_asset_usages",
+        "rank": 0,
+        "selected": [
+          "get_variable_usages",
+          "list_screens",
+          "upsert_style",
+          "detach_component_instance",
+          "set_document_cover",
+          "list_scenarios"
+        ]
+      },
+      {
+        "query": "Find where this saved image is referenced",
+        "expected": "find_asset_usages",
+        "rank": 1,
+        "selected": [
+          "find_asset_usages",
+          "get_automation_revision",
+          "get_dataset",
+          "get_variable",
+          "get_style_usages",
+          "list_guides"
+        ]
+      },
+      {
+        "query": "Нарисуй экран прототипа в темной теме в PNG",
+        "expected": "render_screen",
+        "rank": 2,
+        "selected": [
+          "create_screen_variant",
+          "render_screen",
+          "create_guided_scenario",
+          "rename_screen",
+          "resize_screen",
+          "import_design_tokens"
+        ]
+      },
+      {
+        "query": "Render a dark theme screenshot of this screen",
+        "expected": "render_screen",
+        "rank": 1,
+        "selected": [
+          "render_screen",
+          "rename_screen",
+          "delete_guide",
+          "create_screen_variant",
+          "list_screens",
+          "import_design_tokens"
+        ]
+      },
+      {
+        "query": "Покажи вычисленные координаты и размеры элементов экрана",
+        "expected": "get_screen_layout",
+        "rank": 0,
+        "selected": [
+          "get_screen",
+          "list_screens",
+          "create_guide",
+          "list_scenarios",
+          "create_screen",
+          "list_guides"
+        ]
+      },
+      {
+        "query": "Find the computed layout bounds of the screen nodes",
+        "expected": "get_screen_layout",
+        "rank": 3,
+        "selected": [
+          "get_screen",
+          "list_screens",
+          "get_screen_layout",
+          "create_screen",
+          "create_guide",
+          "list_scenarios"
+        ]
+      },
+      {
+        "query": "Проверь, где используется этот токен оформления",
+        "expected": "get_token_usages",
+        "rank": 0,
+        "selected": [
+          "list_token_types",
+          "get_token_schema",
+          "delete_token",
+          "list_tokens",
+          "get_code_scanning_alert",
+          "update_pull_request_draft_state"
+        ]
+      },
+      {
+        "query": "List design token dependencies across both themes",
+        "expected": "get_token_usages",
+        "rank": 2,
+        "selected": [
+          "list_tokens",
+          "get_token_usages",
+          "set_token_value",
+          "list_token_types",
+          "get_token_schema",
+          "delete_token"
+        ]
+      },
+      {
+        "query": "Покажи журналы ошибок упавших заданий GitHub Actions",
+        "expected": "get_job_logs",
+        "rank": 1,
+        "selected": [
+          "get_job_logs",
+          "list_dependabot_alerts",
+          "list_secret_scanning_alerts",
+          "get_code_scanning_alert",
+          "list_code_scanning_alerts",
+          "list_code_quality_findings"
+        ]
+      },
+      {
+        "query": "Download failed workflow job logs",
+        "expected": "get_job_logs",
+        "rank": 1,
+        "selected": [
+          "get_job_logs",
+          "list_code_quality_findings",
+          "list_dependabot_alerts",
+          "get_code_scanning_alert",
+          "get_code_quality_finding",
+          "get_secret_scanning_alert"
+        ]
+      },
+      {
+        "query": "Покажи содержимое файла в репозитории GitHub",
+        "expected": "get_file_contents",
+        "rank": 1,
+        "selected": [
+          "get_file_contents",
+          "list_releases",
+          "get_latest_release",
+          "delete_file",
+          "list_code_quality_findings",
+          "get_repository_tree"
+        ]
+      },
+      {
+        "query": "Read source file contents from a repository",
+        "expected": "get_file_contents",
+        "rank": 1,
+        "selected": [
+          "get_file_contents",
+          "get_repository_tree",
+          "get_latest_release",
+          "get_code_quality_finding",
+          "issue_read",
+          "get_label"
+        ]
+      },
+      {
+        "query": "Получить список прогонов автоматической сборки GitHub",
+        "expected": "actions_list",
+        "rank": 0,
+        "selected": [
+          "list_secret_scanning_alerts",
+          "list_releases",
+          "list_code_scanning_alerts",
+          "get_secret_scanning_alert",
+          "get_latest_release",
+          "get_code_scanning_alert"
+        ]
+      },
+      {
+        "query": "List GitHub Actions workflow runs",
+        "expected": "actions_list",
+        "rank": 1,
+        "selected": [
+          "actions_list",
+          "actions_run_trigger",
+          "get_job_logs",
+          "actions_get",
+          "list_code_scanning_alerts",
+          "list_releases"
+        ]
+      },
+      {
+        "query": "История коммитов указанной ветки",
+        "expected": "list_commits",
+        "rank": 6,
+        "selected": [
+          "list_automation_revisions",
+          "get_automation_revision",
+          "list_branches",
+          "list_guides",
+          "update_issue_milestone",
+          "list_commits"
+        ]
+      },
+      {
+        "query": "List recent commits of a repository branch",
+        "expected": "list_commits",
+        "rank": 4,
+        "selected": [
+          "list_branches",
+          "get_latest_release",
+          "list_releases",
+          "list_commits",
+          "create_branch",
+          "list_dependabot_alerts"
+        ]
+      },
+      {
+        "query": "Найди тикет на GitHub про падение авторизации",
+        "expected": "search_issues",
+        "rank": 0,
+        "selected": [
+          "list_repository_security_advisories",
+          "get_secret_scanning_alert",
+          "list_secret_scanning_alerts",
+          "list_org_repository_security_advisories",
+          "list_dependabot_alerts",
+          "get_code_scanning_alert"
+        ]
+      },
+      {
+        "query": "Find issues related to failed authentication",
+        "expected": "search_issues",
+        "rank": 1,
+        "selected": [
+          "search_issues",
+          "issue_read",
+          "update_issue_body",
+          "get_copilot_task_status",
+          "get_secret_scanning_alert",
+          "list_issue_types"
+        ]
+      },
+      {
+        "query": "Найди определение конкретного класса в исходниках GitHub",
+        "expected": "search_code",
+        "rank": 0,
+        "selected": [
+          "get_tag",
+          "get_code_quality_finding",
+          "issue_read",
+          "get_release_by_tag",
+          "get_code_scanning_alert",
+          "get_dependabot_alert"
+        ]
+      },
+      {
+        "query": "Search GitHub source code for a class definition",
+        "expected": "search_code",
+        "rank": 5,
+        "selected": [
+          "get_code_quality_finding",
+          "list_code_quality_findings",
+          "get_tag",
+          "issue_read",
+          "search_code",
+          "get_file_contents"
+        ]
+      }
+    ]
+  }
+}
