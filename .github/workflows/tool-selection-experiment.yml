@@ -43,7 +43,7 @@ jobs:
     env:
       OLLAMACHAT_TOOL_EVAL_MODEL: ${{ matrix.model }}
       OLLAMACHAT_TOOL_EVAL_URL: http://127.0.0.1:8080/v1/
-      OLLAMACHAT_TOOL_EVAL_FOLLOWUP: '1'
+      OLLAMACHAT_TOOL_EVAL_REPRESENTATIONS: '1'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
@@ -59,7 +59,7 @@ jobs:
           tar xzf "$RUNNER_TEMP/llama.tgz" -C "$RUNNER_TEMP/llama"
           curl --fail --location --retry 4 --retry-all-errors --connect-timeout 20 'https://huggingface.co/${{ matrix.source }}/resolve/${{ matrix.revision }}/${{ matrix.file }}?download=true' -o "$RUNNER_TEMP/model/model.gguf"
           echo '${{ matrix.sha }}  '"$RUNNER_TEMP/model/model.gguf" | sha256sum --check
-      - name: Run real inference with native Harness and compare five strategies
+      - name: Run real inference with native Harness and compare three embedding representations
         run: |
           set -euo pipefail
           export OLLAMACHAT_TOOL_EVAL_OUTPUT="$RUNNER_TEMP/trials.jsonl"
@@ -78,6 +78,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json" -d '{"messages":[{"role":"user","content":"Say hello"}],"max_tokens":8,"temperature":0}' >/dev/null
           dotnet test ChatClient.Tests/ChatClient.Tests.csproj --no-build --configuration Release --filter FullyQualifiedName~ToolSelectionExperimentTests.RealModelComparison
           python3 docs/evaluations/tool-selection/summarize.py "$OLLAMACHAT_TOOL_EVAL_OUTPUT" | tee "$RUNNER_TEMP/summary.txt"
+          python3 docs/evaluations/tool-selection/summarize-ranking.py "$OLLAMACHAT_TOOL_EVAL_OUTPUT.ranking.jsonl" | tee "$RUNNER_TEMP/ranking.txt"
       - name: Preserve every trial and native wire metrics
         if: always()
         uses: actions/upload-artifact@v4
@@ -86,4 +87,6 @@ jobs:
           path: |
             ${{ runner.temp }}/trials.jsonl
             ${{ runner.temp }}/summary.txt
+            ${{ runner.temp }}/trials.jsonl.ranking.jsonl
+            ${{ runner.temp }}/ranking.txt
             ${{ runner.temp }}/llama-server.log

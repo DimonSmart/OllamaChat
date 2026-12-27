@@ -143,7 +143,7 @@ public sealed class ToolSelectionExperimentTests
         private readonly EmbeddedEmbeddingProvider _provider;
         private readonly float[][] _vectors;
         private SemanticRanker(EmbeddedEmbeddingProvider provider, float[][] vectors) { _provider = provider; _vectors = vectors; }
-        public static async Task<SemanticRanker> CreateAsync(string cache, CancellationToken token)
+        public static async Task<SemanticRanker> CreateAsync(string cache, CancellationToken token, string representation = "schema")
         {
             var provider = new EmbeddedEmbeddingProvider(cache, allowDownload: true);
             try
@@ -151,7 +151,7 @@ public sealed class ToolSelectionExperimentTests
                 var vectors = new List<float[]>();
                 foreach (var group in Catalog.Chunk(8))
                 {
-                    var embeddings = await provider.EmbedBatchAsync(group.Select(s => s.Group + " " + s.Name.Replace('_', ' ') + " " + s.Description + " " + s.Schema.GetRawText()).ToArray(), token);
+                    var embeddings = await provider.EmbedBatchAsync(group.Select(s => DocumentText(s, representation)).ToArray(), token);
                     vectors.AddRange(embeddings.Select(x => x.Values.ToArray()));
                 }
                 if (vectors.Count != Catalog.Length || vectors.Any(v => v.Length != 384)) throw new InvalidOperationException("E5 tool vectors were not actually generated.");
@@ -159,18 +159,30 @@ public sealed class ToolSelectionExperimentTests
             }
             catch { provider.Dispose(); throw; }
         }
+        private static string DocumentText(ToolSpec spec, string representation) => representation switch
+        {
+            "description" => spec.Description,
+            "capability" => spec.Group + " " + spec.Name.Replace('_', ' ') + " " + spec.Description,
+            "schema" => spec.Group + " " + spec.Name.Replace('_', ' ') + " " + spec.Description + " " + spec.Schema.GetRawText(),
+            _ => throw new ArgumentOutOfRangeException(nameof(representation))
+        };
+
         private static double Cosine(float[] a, float[] b)
         {
             double dot = 0, aa = 0, bb = 0;
             for (var i = 0; i < a.Length; i++) { dot += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; }
             return dot / Math.Sqrt(aa * bb);
         }
+        public async Task<string[]> SemanticNamesAsync(string query, CancellationToken token)
+        {
+            var vector = (await _provider.EmbedQueryAsync(query, token)).Values.ToArray();
+            return Catalog.Select((t, i) => (Tool: t, Score: Cosine(vector, _vectors[i])))
+                .OrderByDescending(x => x.Score).ThenBy(x => x.Tool.Name, StringComparer.Ordinal).Select(x => x.Tool.Name).ToArray();
+        }
         public async Task<IReadOnlyList<ToolSpec>> RankAsync(string query, int limit, CancellationToken token)
         {
             if (string.IsNullOrWhiteSpace(query)) return [];
-            var vector = (await _provider.EmbedQueryAsync(query, token)).Values.ToArray();
-            var semantic = Catalog.Select((t, i) => (Tool: t, Score: Cosine(vector, _vectors[i])))
-                .OrderByDescending(x => x.Score).ThenBy(x => x.Tool.Name, StringComparer.Ordinal).Take(12).Select(x => x.Tool.Name).ToArray();
+            var semantic = (await SemanticNamesAsync(query, token)).Take(12).ToArray();
             var lexical = Rank(query, 12).Select(x => x.Name).ToArray();
             // Reciprocal ranks fuse different score scales. No translation or LLM selector.
             return Catalog.Select(t => (Tool: t, S: Array.IndexOf(semantic, t.Name), L: Array.IndexOf(lexical, t.Name)))
@@ -407,6 +419,47 @@ public sealed class ToolSelectionExperimentTests
         }
     }
 
+    // Independent retrieval-only paraphrases; no examples or translations enter the index.
+    private static readonly (string Query, string Expected, string Language)[] RetrievalQueries =
+    [
+        ("Which build pipelines have recently gone red?", "github_list_failed_runs", "en"),
+        ("Какие сборки CI недавно завалились?", "github_list_failed_runs", "ru"),
+        ("Show the error output of the failed Actions job.", "github_get_job_logs", "en"),
+        ("Покажи текст ошибки из журнала упавшего задания GitHub.", "github_get_job_logs", "ru"),
+        ("Did the checks for this revision of the code pass?", "github_get_commit_status", "en"),
+        ("Успешно ли прошли проверки конкретного коммита?", "github_get_commit_status", "ru"),
+        ("Locate my design named Booking dashboard.", "figvam_find_document", "en"),
+        ("Найди проект дизайна с названием Панель бронирования.", "figvam_find_document", "ru"),
+        ("Use this existing picture as the design project's thumbnail.", "figvam_set_document_cover", "en"),
+        ("Поставь уже загруженную картинку на обложку проекта.", "figvam_set_document_cover", "ru"),
+        ("Which layers reference this graphic?", "figvam_find_asset_usages", "en"),
+        ("На каких слоях используется эта иллюстрация?", "figvam_find_asset_usages", "ru"),
+        ("Open the contents of the source file on disk.", "fs_read_file", "en"),
+        ("Прочитай исходник из рабочей папки.", "fs_read_file", "ru"),
+        ("Where does this phrase occur within the project files?", "fs_search_text", "en"),
+        ("В каких файлах проекта встречается эта строка?", "fs_search_text", "ru"),
+        ("Relocate the file to another directory.", "fs_move", "en"),
+        ("Перемести файл в другую папку.", "fs_move", "ru"),
+        ("Locate the appliance used to smooth clothing.", "scene_find_objects", "en"),
+        ("Найди устройство для разглаживания одежды.", "scene_find_objects", "ru"),
+        ("What items are resting on this rack shelf?", "scene_list_on_shelf", "en"),
+        ("Какие предметы стоят на этой полке стеллажа?", "scene_list_on_shelf", "ru"),
+        ("Tell me what is stored inside the cupboard.", "scene_list_in_cabinet", "en"),
+        ("Перечисли содержимое шкафа.", "scene_list_in_cabinet", "ru"),
+        ("Find the diagnosis in the internal project documentation.", "kb_search", "en"),
+        ("Найди в документации проекта объяснение ошибки.", "kb_search", "ru"),
+        ("Show me the headings in this archived note.", "kb_outline", "en"),
+        ("Покажи оглавление записи из базы знаний.", "kb_outline", "ru"),
+        ("Refresh the search index after editing the notes.", "kb_reindex", "en"),
+        ("Обнови индекс после редактирования заметок.", "kb_reindex", "ru"),
+        ("Download the finished report as a PDF.", "report_export", "en"),
+        ("Выгрузи готовый отчёт в PDF.", "report_export", "ru"),
+        ("Give this existing report a different name.", "report_set_title", "en"),
+        ("Переименуй существующий отчёт.", "report_set_title", "ru"),
+        ("Append a new paragraph to the report.", "report_add_section", "en"),
+        ("Добавь новый раздел в отчёт.", "report_add_section", "ru")
+    ];
+
     [Fact]
     public async Task RealModelComparison()
     {
@@ -416,7 +469,34 @@ public sealed class ToolSelectionExperimentTests
         Assert.SkipUnless(endpoint is not null && model is not null && output is not null, "Set the model endpoint, model name and output path to opt in.");
         var modeFilter = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_MODE");
         var followup = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_FOLLOWUP") == "1";
+        var representationComparison = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_REPRESENTATIONS") == "1";
         var token = TestContext.Current.CancellationToken;
+        if (representationComparison)
+        {
+            var cache = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_EMBEDDINGS") ?? Path.Combine(Path.GetTempPath(), "tool-eval-e5");
+            var rankingOutput = output + ".ranking.jsonl";
+            foreach (var representation in new[] { "schema", "description", "capability" })
+            {
+                using var ranker = await SemanticRanker.CreateAsync(cache, token, representation);
+                foreach (var (query, expected, language) in RetrievalQueries)
+                {
+                    var vector = await ranker.SemanticNamesAsync(query, token);
+                    var hybrid = (await ranker.RankAsync(query, 12, token)).Select(x => x.Name).ToArray();
+                    var lexical = Rank(query, 12).Select(x => x.Name).ToArray();
+                    await File.AppendAllTextAsync(rankingOutput, JsonSerializer.Serialize(new { representation, query, expected, language, vector, hybrid, lexical }, JsonOptions) + "\n", token);
+                }
+                foreach (var scenario in Cases)
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    timeout.CancelAfter(TimeSpan.FromMinutes(3));
+                    var mode = "hybrid-semantic-" + representation;
+                    var result = await RunAsync(endpoint!, model!, mode, scenario, timeout.Token, semantic: ranker);
+                    await File.AppendAllTextAsync(output!, JsonSerializer.Serialize(result, JsonOptions) + "\n", token);
+                    Console.WriteLine($"{model} {mode} {scenario.Id}: success={result.Success}, calls={result.ModelCalls.Count}, seconds={result.Seconds:F1}, error={result.Error}");
+                }
+            }
+            return;
+        }
         var setup = Stopwatch.StartNew();
         using var semantic = followup ? await SemanticRanker.CreateAsync(Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_EMBEDDINGS") ?? Path.Combine(Path.GetTempPath(), "tool-eval-e5"), token) : null;
         if (semantic is not null) Console.WriteLine($"E5 384-dimensional tool vectors: {Catalog.Length}, setup {setup.Elapsed.TotalSeconds:F2}s");
