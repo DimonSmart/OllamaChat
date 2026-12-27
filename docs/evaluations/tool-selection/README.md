@@ -53,10 +53,48 @@ Real embedded E5 returned 48 vectors, each 384-dimensional; cold setup was 4.06�
 
 For the twelve non-greeting model-cases, both automatic lexical and semantic hybrid exposed every necessary tool at the first call in 10/12 cases, versus full direct exposure 12/12. Actual correct first tool calls: direct 10/12, lexical hybrid 10/12, semantic hybrid 7/12, semantic sequential 8/12. Thus improving catalog coverage alone does not ensure the model chooses the right function. The native `AllowMultipleToolCalls=false` and general sequential prompt did not reliably enforce one call per model response: Qwen2.5 still emitted dependent batches in two model calls. This option is provider guidance, not an application-level guarantee. A host must validate dependencies/arguments and authorization, never trust a placeholder ID or a claimed action. Do not silently drop valid independent calls or fake outputs.
 
-## Recommendation for OllamaChat
+## Original recommendation for OllamaChat (before the representation experiment)
+
+The retrieval recommendation below predates the schema-removal experiment; see the new section at the end for the updated conclusion.
 
 Ship nothing from the experiment without review. Prefer **automatic lexical preselection + native typed on-demand fallback** as an optional mode for a large configured catalog. It was the best bounded variant (9/14 vs 8/14 direct and 2/14 universal call) and reduced initial serialized tool schemas by 83% and total prompt tokens by 73% across the two models. These numbers demonstrate a direction, not general reliability; all methods failed the synthetic cover chain, and the task set is small and deliberately challenging. Keep existing direct mode for small sets, and a user/template switch for larger catalogs. Start with approximately six relevant MCP functions plus always-visible coordination/interaction tools; tune based on actual projects rather than treating six as a universal threshold.
 
 Implementation should be small and reuse the native path: `AppToolCatalog` and existing bindings define the authorized catalog, `AgenticToolSetBuilder` creates original policy-wrapped functions, a run-scoped `AIContextProvider` preselects only authorized functions, and `tool_search` loads using `FunctionInvokingChatClient.CurrentContext.Options.Tools`, preserving the native typed schemas and original function objects. Keep a single authorized tool registry per runtime/session, not a second catalog or dispatcher; keep pinned tools such as `ask_user`, shell and ToDot coordination tools available where configured, and don't hide the minimum ToDot root toolset. Catalog entries should use clear action-specific names, parameter semantics, and source descriptions. Exposed sets must be per run, bounded, and independent across parallel agents; never allow a model to search globally or invoke an unbound MCP tool. Real `ApprovalRequiredAIFunction` propagation, permission changes during a run, session restoration, native file memory, root/child orchestration and logging all need explicit production integration tests. Restrict destructive tools via existing policy; a ranking score is not authority. If locale-aware descriptions/tags or embeddings are added, compare them on a larger multilingual fixture first; the tested E5 version did not improve overall quality, so don't require embeddings or Azure for v1. Avoid `call_tool` as the default since it adds another schema/argument interpretation stage, undermines the native approval pathway unless carefully integrated, and performed worst here. Avoid adding another LLM to choose tools by default.
 
 The raw fixture and both evidence bundles are versioned on this experimental branch. [MAF #3083](https://github.com/microsoft/agent-framework/issues/3083) and [Microsoft guide on controlling tool availability](https://learn.microsoft.com/agent-framework/agents/tools/controlling-tool-availability) explain the API distinction; actual native tests, not the documentation alone, establish the working in-run C# mechanism in our pinned stack. All model calls used llama.cpp's local OpenAI-compatible endpoint, CPU Q8 models, not the currently unreachable user Ollama server; no real user data or external writes were used.
+
+
+## Embedding document representation: remove schema noise (2026-12-27)
+
+[Exact workflow run 52090085613](https://github.com/DimonSmart/OllamaChat/actions/runs/52090085613), code commit `a4cf9201a66876f861471442df627b27be10f49f`. Native contract tests and both CPU model jobs succeeded. Same 48 synthetic tool descriptors, pinned Qwen models, multilingual E5-small (384-dimensional vectors) and seven task fixtures per model. The lexical ranker, rank fusion, tool descriptions supplied to the model, native function objects and schemas, prompts, temperatures, and validation are unchanged. Only the text used to compute tool document embeddings differs:
+
+- **Schema:** server/group + normalized function name + purpose description + full compact JSON input schema (exact control).
+- **Capability:** server/group + normalized function name + purpose description.
+- **Description:** purpose description alone. No parameter schema, identifier or server prefix.
+
+A separate retrieval-only check uses 18 English and 18 Russian paraphrases spanning all six tool groups, each paired with an expected tool name strictly for evaluation, not ranking. No LLM is used for these queries. The same query set ran on both runners; counts are not added together as independent samples. Slight rank differences across CPU runners occurred in the schema and capability control; the description results were identical.
+
+| Representation | Vector top1 | Vector top3 | Vector top6 | Vector MRR@12 | Fused top1 | Fused top3 | Fused top6 | Fused MRR@12 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Full schema | 10–11/36 | 20–21/36 | 23/36 | .431–.461 | 14/36 | 23/36 | 27/36 | .520–.529 |
+| Capability | 17/36 | 28/36 | 29/36 | .613 | 19/36 | 29/36 | 31/36 | .652–.653 |
+| **Purpose description only** | **25/36** | **33/36** | **35/36** | **.799** | **25/36** | **32/36** | **35/36** | **.785** |
+| Lexical only (unchanged) | 11/36 | 16/36 | 17/36 | .367 | — | — | — | — |
+
+Russian vector-only top6: full schema 10/18, capability 12/18, description 17/18; lexical-only 3/18. The one description-only top6 miss was a Russian source-file read paraphrase, confused with knowledge-base read. These results strongly support removing the schema and machine identifiers from the embedding text; they are not a claim that the fixture represents all MCP tools or languages.
+
+### Real end-to-end trials with the existing lexical + vector fusion and native tool loading
+
+| Embedding representation | Qwen2.5 1.5B | Qwen3 1.7B | Strict success | Model calls | Total prompt tokens |
+|---|---:|---:|---:|---:|---:|
+| Full schema | 4/7 | 3/7 | 7/14 | 32 | 32,244 |
+| Capability | 3/7 | 5/7 | 8/14 | 31 | 31,919 |
+| **Purpose description only** | 4/7 | 4/7 | 8/14 | 29 | 28,883 |
+
+All 42 trials executed actual inference; success requires the exact sequence and arguments plus the final returned token. Both models found the iron with `scene_find_objects` directly in the description-only variant; the schema control had not even exposed this tool in its first six, and both called `scene_list_catalog` instead. However, all modes still failed the dependent FigVam cover chain. Qwen2.5 chose the correct three CI functions with clean text but invented IDs 12345/67890 rather than waiting for the actual outputs. Qwen3 chose `kb_read` instead of `fs_read_file` even when the correct tool was exposed. Question/answer success regressed for Qwen2.5 in both stripped variants. Thus improved retrieval does not automatically give robust function calling.
+
+### Updated recommendation
+
+For a large, multilingual catalog, embed **only concise natural-language purpose descriptions**. Keep function names and server identities as separate matching fields (exact/lexical technical lookup), and keep all argument schemas solely for native invocation. The E5 experiment no longer justifies rejecting vector retrieval: the main defect was noisy document representation. Preserve the existing direct mode and pinned/core tools. If adopting a hybrid ranker, choose a vector-first approach with lexical support for exact names, and validate on real MCP catalogs including close read/write neighbours before making a default. In this fixture, pure description vectors slightly outperformed the tested fixed reciprocal fusion on retrieval; pure-vector-only end-to-end inference was not tested, so do not equate retrieval scores with full task success. The previous lexical hybrid remains one task ahead (9/14) on this small end-to-end suite. No product code is changed or approved by these results.
+
+[Full evidence](evidence-representations.json.gz) includes 42 trials and both 108-record ranking traces; [retrieval summary script](summarize-ranking.py) calculates top-k/MRR. Original CI artifacts: [Qwen2.5](https://github.com/DimonSmart/OllamaChat/actions/runs/52090085613/artifacts/17968381947), [Qwen3](https://github.com/DimonSmart/OllamaChat/actions/runs/52090085613/artifacts/17968827733). To reproduce, enable `OLLAMACHAT_TOOL_EVAL_REPRESENTATIONS=1` in the opt-in experiment workflow or run `RealModelComparison` with the same model endpoint and output variables. Baseline results remain intact in the prior evidence bundles.
