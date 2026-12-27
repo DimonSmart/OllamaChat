@@ -136,6 +136,18 @@ public class UserSettingsServiceTests
         finally { Directory.Delete(tempDir, true); }
     }
 
+    [Fact]
+    public void LegacyToDotWorkspaceIdDoesNotOverrideApplicationRoot()
+    {
+        const string json = """
+            {"workspacesRoot":"common-root","toDotRouting":{"workspaceId":"e3ba2683-ce31-4c57-a32d-25e8bfacc2cb","sharedSandboxAutoApprove":true}}
+            """;
+        var settings = System.Text.Json.JsonSerializer.Deserialize<UserSettings>(json)!;
+        Assert.Equal("common-root", settings.WorkspacesRoot);
+        Assert.True(settings.ToDotRouting.SharedSandboxAutoApprove);
+        Assert.DoesNotContain("workspaceId", System.Text.Json.JsonSerializer.Serialize(settings));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1441)]

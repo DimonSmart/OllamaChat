@@ -106,7 +106,7 @@ public sealed class AgenticRuntimeAgentFactory(
                 agentId = t.RuntimeReference?.Id,
                 agentName = t.AgentName
             }),
-            allowedAgents = catalog is null ? [] : await ToDotRoutingPolicy.DescribeAgentsAsync(configuration.ToDotRouting, catalog, token),
+            allowedAgents = catalog is null ? [] : await ToDotRoutingPolicy.DescribeAgentsAsync(configuration, catalog, token),
             hasMore = topics.Length > 32
         });
     }

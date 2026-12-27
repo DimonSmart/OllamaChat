@@ -34,8 +34,9 @@ internal static class ToDotRoutingPolicy
         return copy;
     }
 
-    internal static async Task<object[]> DescribeAgentsAsync(ToDotRoutingSettings policy, IAgentDefinitionCatalog catalog, CancellationToken token)
+    internal static async Task<object[]> DescribeAgentsAsync(UserSettings configuration, IAgentDefinitionCatalog catalog, CancellationToken token)
     {
+        var policy = configuration.ToDotRouting;
         var agents = new List<object>();
         foreach (var id in policy.AgentTemplateIds.Distinct().Where(policy.Allows).Where(id => id != ToDotAgentDefinitions.TopicId).Take(32))
         {
@@ -52,7 +53,7 @@ internal static class ToDotRoutingPolicy
                 sandboxRequired = capabilities.SupportsSandboxProfile,
                 mcpServers = descriptor.DefaultMcpServerBindings.Where(b => b.Enabled).Take(8).Select(b => new
                 { name = b.ServerName, tools = b.SelectAllTools ? ["all"] : b.SelectedTools.Take(16).ToArray() }),
-                configured = (!capabilities.SupportsWorkspace || policy.WorkspaceId is not null) &&
+                configured = (!capabilities.SupportsWorkspace || !string.IsNullOrWhiteSpace(configuration.WorkspacesRoot)) &&
                     (!capabilities.SupportsSandboxProfile || (policy.SharedSandboxProfileId ?? descriptor.ConfiguredSandboxProfileId) is Guid sandboxId && sandboxId != Guid.Empty &&
                         (policy.SharedSandboxProfileId is null || descriptor.ConfiguredSandboxProfileId is null || descriptor.ConfiguredSandboxProfileId == policy.SharedSandboxProfileId))
             });
@@ -82,10 +83,11 @@ internal static class ToDotRoutingPolicy
         return requested ?? ToDotAgentDefinitions.TopicId;
     }
 
-    internal static async Task<(string? Workspace, string? Sandbox)> PrepareResourcesAsync(ToDotRoutingSettings policy,
-        AgentDefinitionDescriptor descriptor, IWorkspaceResolver workspaceResolver, CancellationToken token, string? existingWorkspace = null,
+    internal static (string? Workspace, string? Sandbox) PrepareResources(UserSettings configuration,
+        AgentDefinitionDescriptor descriptor, string? existingWorkspace = null,
         Guid? existingSandbox = null, bool reuse = false, Guid? toDotId = null)
     {
+        var policy = configuration.ToDotRouting;
         if (!descriptor.IsDefinitionValid)
             throw new ChatManagementException("TopicAgentUnavailable", "The selected saved agent has an invalid configuration.");
         var capabilities = descriptor.LaunchCapabilities;
@@ -103,19 +105,7 @@ internal static class ToDotRoutingPolicy
                 throw new ChatManagementException("TopicLaunchPolicyChanged", "This topic has a different workspace requirement. Choose a new topic.");
             return (null, sandbox?.ToString("D"));
         }
-        if (policy.WorkspaceId is not Guid workspaceId || workspaceId == Guid.Empty)
-            throw new ChatManagementException("TopicLaunchPolicyRequired", "Select a saved base workspace in Application Settings → ToDot before delegating to this agent.");
-        ResolvedWorkspace baseWorkspace;
-        try
-        {
-            baseWorkspace = await workspaceResolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: workspaceId), token)
-                ?? throw new ChatManagementException("TopicLaunchPolicyRequired", "The selected base workspace is unavailable.");
-        }
-        catch (WorkspaceException ex)
-        {
-            throw new ChatManagementException("TopicWorkspaceUnavailable", ex.Message);
-        }
-        var basePath = Path.GetFullPath(baseWorkspace.Path);
+        var basePath = WorkspacesRoot(configuration.WorkspacesRoot, create: !reuse);
         if (shared)
         {
             if (toDotId is not Guid owner || owner == Guid.Empty)
@@ -124,6 +114,24 @@ internal static class ToDotRoutingPolicy
         }
         var workspace = reuse ? ValidateExistingWorkspace(basePath, existingWorkspace) : CreateWorkspace(basePath);
         return (workspace, sandbox?.ToString("D"));
+    }
+
+    internal static string WorkspacesRoot(string configuredRoot, bool create)
+    {
+        if (string.IsNullOrWhiteSpace(configuredRoot))
+            throw new ChatManagementException("TopicLaunchPolicyRequired", "Set Workspaces root in Application Settings → Workspaces.");
+        try
+        {
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configuredRoot.Trim()));
+            if (create && !Directory.Exists(root))
+                Directory.CreateDirectory(root);
+            RequirePlainDirectory(root);
+            return root;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new ChatManagementException("TopicWorkspaceUnavailable", "The configured Workspaces root is unavailable: " + ex.Message);
+        }
     }
 
     internal static string SharedWorkspaceRoot(string basePath, Guid toDotId, bool create)
@@ -171,7 +179,7 @@ internal static class ToDotRoutingPolicy
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (!string.Equals(Path.GetDirectoryName(path), root, comparison) || !name.StartsWith("todot-", StringComparison.Ordinal) ||
             !Guid.TryParseExact(name[6..], "N", out _))
-            throw new ChatManagementException("TopicLaunchPolicyChanged", "This topic's workspace is outside the approved base. Choose a new topic.");
+            throw new ChatManagementException("TopicLaunchPolicyChanged", "This topic's workspace is outside the configured Workspaces root. Restore the original root or choose a new topic.");
         RequirePlainDirectory(path);
         return path;
     }

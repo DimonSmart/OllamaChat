@@ -9,9 +9,7 @@
 @using System.Text.Json
 @inject IUserSettingsService UserSettingsService
 @inject IAgentTemplateService AgentService
-@inject IWorkspaceService WorkspaceService
 @inject ISandboxProfileService SandboxProfiles
-@inject IDialogService DialogService
 @inject IVoiceInputService VoiceInputService
 @inject ISnackbar Snackbar
 @inject ILogger<AppSettings> Logger
@@ -72,18 +70,6 @@
                             }
                         </MudChipSet>
                     }
-                    <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
-                        <MudSelect T="Guid?" @bind-Value="_settings.ToDotRouting.WorkspaceId" Label="Topic workspace base" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" ToStringFunc="TopicWorkspaceLabel">
-                            <MudSelectItem T="Guid?" Value="@((Guid?)null)">None</MudSelectItem>
-                            @foreach (var workspace in _topicWorkspaces)
-                            { <MudSelectItem T="Guid?" Value="@((Guid?)workspace.Id)">@workspace.Name</MudSelectItem> }
-                        </MudSelect>
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="ChooseTopicWorkspaceAsync">Browse...</MudButton>
-                    </MudStack>
-                    @if (SelectedTopicAgents().Any() && _settings.ToDotRouting.WorkspaceId is null)
-                    {
-                        <MudAlert Severity="Severity.Warning" Dense="true">Workspace-dependent topic agents are unavailable until a base workspace is selected.</MudAlert>
-                    }
                     <MudSelect T="Guid?" @bind-Value="_settings.ToDotRouting.SharedSandboxProfileId" Label="Shared ToDot Docker profile" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" ToStringFunc="SharedProfileLabel">
                         <MudSelectItem T="Guid?" Value="@((Guid?)null)">Isolated topic containers</MudSelectItem>
                         @foreach (var profile in _sharedProfiles)
@@ -95,7 +81,7 @@
                     {
                         <MudAlert Severity="Severity.Warning" Dense="true">Set Default sandbox profile in Agents for each shell-enabled topic agent before delegation.</MudAlert>
                     }
-                    <MudText Typo="Typo.caption">Each new workspace topic receives its own generated subdirectory. In shared mode, shell agents must use a compatible profile. In isolated mode each agent uses its configured default profile. A Git clone requires network access.</MudText>
+                    <MudText Typo="Typo.caption">Each new workspace topic receives its own generated subdirectory under the application Workspaces root. In shared mode, shell agents must use a compatible profile. In isolated mode each agent uses its configured default profile. A Git clone requires network access.</MudText>
                 </AppSection>
 
                 <AppSection Title="Voice Input">
@@ -178,7 +164,6 @@
 
     private UserSettings _settings = new();
     private IReadOnlyCollection<AgentTemplateDefinition> _topicAgents = [];
-    private IReadOnlyList<WorkspaceDefinition> _topicWorkspaces = [];
     private IReadOnlyList<SandboxProfile> _sharedProfiles = [];
     private string SharedProfileLabel(Guid? id) => id is null ? "Isolated topic containers" : _sharedProfiles.FirstOrDefault(p => p.Id == id)?.Name ?? "Unavailable Docker profile";
 
@@ -187,30 +172,6 @@
             !_settings.ToDotRouting.AgentTemplateIds.Contains(agent.Id));
     private IEnumerable<AgentTemplateDefinition> SelectedTopicAgents() => _topicAgents
         .Where(agent => _settings.ToDotRouting.AgentTemplateIds.Contains(agent.Id));
-    private async Task ChooseTopicWorkspaceAsync()
-    {
-        var initialPath = new[]
-        {
-            _topicWorkspaces.FirstOrDefault(workspace => workspace.Id == _settings.ToDotRouting.WorkspaceId)?.Path,
-            _settings.WorkspacesRoot, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-        }.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
-            ?? Path.GetPathRoot(Environment.CurrentDirectory) ?? Environment.CurrentDirectory;
-        var parameters = new DialogParameters<WorkspaceDirectoryPickerDialog> { { dialog => dialog.InitialPath, initialPath } };
-        var dialog = await DialogService.ShowAsync<WorkspaceDirectoryPickerDialog>("Select topic workspace base", parameters,
-            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true });
-        var result = await dialog.Result;
-        _topicWorkspaces = await WorkspaceService.GetAllAsync();
-        if (result?.Canceled != false || result.Data is not WorkspaceSelection selected) return;
-        if (selected.WorkspaceId is not Guid id)
-        {
-            Snackbar.Add("Save the selected directory as a named workspace before using it as a topic base.", Severity.Warning);
-            return;
-        }
-        _settings.ToDotRouting.WorkspaceId = id;
-    }
-
-    private string TopicWorkspaceLabel(Guid? id) => id is null ? "None" : _topicWorkspaces.FirstOrDefault(workspace => workspace.Id == id)?.Name ?? "Unavailable workspace";
-
     private void RemoveTopicAgent(Guid id) => _settings.ToDotRouting.AgentTemplateIds.Remove(id);
     private void AllowTopicAgent(AgentTemplateDefinition agent)
     {
@@ -280,7 +241,6 @@
         {
             _settings = await UserSettingsService.GetSettingsAsync();
             _topicAgents = await AgentService.GetAllAsync();
-            _topicWorkspaces = await WorkspaceService.GetAllAsync();
             _sharedProfiles = (await SandboxProfiles.GetAllAsync()).Where(p => p.ProviderType == "docker").ToArray();
             _settings.VoiceInput = await VoiceInputService.GetSettingsAsync();
             _voiceInputStorage = await VoiceInputService.GetStorageInfoAsync();
