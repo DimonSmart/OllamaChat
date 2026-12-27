@@ -1,7 +1,5 @@
 name: ToDot tool selection experiment
 on:
-  push:
-    branches: [experiment/tool-selection]
   pull_request:
     branches: [main]
     paths:
@@ -12,7 +10,7 @@ permissions:
   contents: read
 jobs:
   native-contract:
-    if: github.head_ref == 'experiment/tool-selection' || github.ref_name == 'experiment/tool-selection' || github.event_name == 'workflow_dispatch'
+    if: github.head_ref == 'experiment/tool-selection' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -45,6 +43,7 @@ jobs:
     env:
       OLLAMACHAT_TOOL_EVAL_MODEL: ${{ matrix.model }}
       OLLAMACHAT_TOOL_EVAL_URL: http://127.0.0.1:8080/v1/
+      OLLAMACHAT_TOOL_EVAL_FOLLOWUP: '1'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
@@ -64,6 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           export OLLAMACHAT_TOOL_EVAL_OUTPUT="$RUNNER_TEMP/trials.jsonl"
+          export OLLAMACHAT_TOOL_EVAL_EMBEDDINGS="$RUNNER_TEMP/e5"
           server=$(find "$RUNNER_TEMP/llama" -name llama-server -type f | head -1)
           test -x "$server"
           export LD_LIBRARY_PATH="$(dirname "$server"):${LD_LIBRARY_PATH:-}"
@@ -74,6 +74,8 @@ jobs:
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 120); do if curl -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi; if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/llama-server.log"; exit 1; fi; sleep 1; done
           curl --fail http://127.0.0.1:8080/health
+          # Same warm-up before the comparative run; keep CPU timing separate from correctness.
+          curl --fail --silent http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json" -d '{"messages":[{"role":"user","content":"Say hello"}],"max_tokens":8,"temperature":0}' >/dev/null
           dotnet test ChatClient.Tests/ChatClient.Tests.csproj --no-build --configuration Release --filter FullyQualifiedName~ToolSelectionExperimentTests.RealModelComparison
           python3 docs/evaluations/tool-selection/summarize.py "$OLLAMACHAT_TOOL_EVAL_OUTPUT" | tee "$RUNNER_TEMP/summary.txt"
       - name: Preserve every trial and native wire metrics

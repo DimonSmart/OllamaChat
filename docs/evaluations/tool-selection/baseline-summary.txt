@@ -1,0 +1,171 @@
+Workflow 52084734956
+Model: qwen2.5-1.5b-q8, trials: 35
+direct       success=3/7 exact_calls=3 final=3 calls=13 first_tools_med=49 first_schema_tokens_med=2292 input_tokens=50061 output_tokens=545 seconds=107.0 rejected=0
+  read         PASS 59.3s 2 model calls | executed=['fs_read_file'] | search=[] | error=None
+  ci-chain     FAIL 13.0s 2 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=[] | error=None
+  cover-chain  FAIL 13.2s 2 model calls | executed=['figvam_find_document', 'figvam_find_asset_usages', 'figvam_set_document_cover'] | search=[] | error=None
+  nested       PASS 7.0s 2 model calls | executed=['scene_add_object'] | search=[] | error=None
+  russian      FAIL 7.0s 2 model calls | executed=['scene_find_objects'] | search=[] | error=None
+  direct       PASS 0.6s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 6.9s 2 model calls | executed=['ask_user'] | search=[] | error=None
+auto         success=4/7 exact_calls=4 final=4 calls=15 first_tools_med=7 first_schema_tokens_med=341 input_tokens=12345 output_tokens=556 seconds=73.7 rejected=0
+  read         PASS 9.3s 2 model calls | executed=['fs_read_file'] | search=['Read README.md from the workspace. What is the project code? Return the actual code.'] | error=None
+  ci-chain     PASS 15.0s 4 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=["Find the latest failed CI run for DimonSmart/OllamaChat, find its failed job, and read that job's error log. Tell me the error code."] | error=None
+  cover-chain  FAIL 15.8s 2 model calls | executed=['figvam_find_document', 'figvam_find_asset_usages', 'figvam_set_document_cover'] | search=["In FigVam, find the document titled Sample, find its image named Cover, and set it as that document's cover. Report the returned confirmation code."] | error=None
+  nested       PASS 12.2s 2 model calls | executed=['scene_add_object'] | search=['Add catalog item shelf-12 to the 3D scene at x=2, y=0, z=5 metres. Tell me the returned object identifier.'] | error=None
+  russian      FAIL 7.1s 2 model calls | executed=['scene_add_object'] | search=['Найди на 3D сцене утюг (устройство для глажки одежды). Напиши его идентификатор.'] | error=None
+  direct       PASS 1.0s 1 model calls | executed=[] | search=['Just reply HELLO. No tool is necessary.'] | error=None
+  question     FAIL 13.4s 2 model calls | executed=['ask_user'] | search=['Ask me which format (CSV or PDF) to use for report R-31. After I answer, export the report and report the confirmation code.'] | error=None
+search-call  success=1/7 exact_calls=1 final=1 calls=20 first_tools_med=3 first_schema_tokens_med=150 input_tokens=23520 output_tokens=1280 seconds=114.6 rejected=3
+  read         FAIL 9.6s 2 model calls | executed=[] | search=[] | error=None
+  ci-chain     FAIL 13.9s 2 model calls | executed=[] | search=['latest failed CI run for DimonSmart/OllamaChat'] | error=None
+  cover-chain  FAIL 73.8s 9 model calls | executed=['figvam_set_document_cover', 'figvam_find_document', 'figvam_find_document', 'figvam_find_document', 'figvam_find_document'] | search=['Sample document image Cover', 'Sample document', 'Cover image'] | error=None
+  nested       FAIL 6.1s 2 model calls | executed=[] | search=[] | error=None
+  russian      FAIL 7.0s 2 model calls | executed=[] | search=['3D сцене утюг'] | error=None
+  direct       PASS 0.4s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 3.8s 2 model calls | executed=['ask_user'] | search=[] | error=None
+search-load  success=3/7 exact_calls=3 final=3 calls=19 first_tools_med=2 first_schema_tokens_med=98 input_tokens=17961 output_tokens=844 seconds=122.1 rejected=0
+  read         FAIL 15.7s 2 model calls | executed=[] | search=['project code from README.md'] | error=None
+  ci-chain     PASS 47.6s 5 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=['latest failed CI run for DimonSmart/OllamaChat', 'failed job for DimonSmart/OllamaChat', 'error log for failed job for DimonSmart/OllamaChat', 'error code for failed job for DimonSmart/OllamaChat'] | error=None
+  cover-chain  FAIL 16.1s 3 model calls | executed=['figvam_find_asset_usages'] | search=['Sample document image Cover set as cover'] | error=None
+  nested       PASS 21.8s 4 model calls | executed=['scene_add_object'] | search=['add catalog item to 3D scene', 'add catalog item to 3D scene'] | error=None
+  russian      FAIL 14.2s 2 model calls | executed=[] | search=['3D сцене утюг'] | error=None
+  direct       PASS 2.7s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 4.0s 2 model calls | executed=['ask_user'] | search=[] | error=None
+hybrid       success=4/7 exact_calls=4 final=4 calls=15 first_tools_med=8 first_schema_tokens_med=391 input_tokens=13900 output_tokens=497 seconds=71.3 rejected=0
+  read         PASS 8.7s 2 model calls | executed=['fs_read_file'] | search=['Read README.md from the workspace. What is the project code? Return the actual code.'] | error=None
+  ci-chain     PASS 15.4s 4 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=["Find the latest failed CI run for DimonSmart/OllamaChat, find its failed job, and read that job's error log. Tell me the error code."] | error=None
+  cover-chain  FAIL 15.1s 2 model calls | executed=['figvam_find_document', 'figvam_list_assets', 'figvam_set_document_cover'] | search=["In FigVam, find the document titled Sample, find its image named Cover, and set it as that document's cover. Report the returned confirmation code."] | error=None
+  nested       PASS 12.5s 2 model calls | executed=['scene_add_object'] | search=['Add catalog item shelf-12 to the 3D scene at x=2, y=0, z=5 metres. Tell me the returned object identifier.'] | error=None
+  russian      FAIL 6.3s 2 model calls | executed=[] | search=['Найди на 3D сцене утюг (устройство для глажки одежды). Напиши его идентификатор.', '3D сцене утюг'] | error=None
+  direct       PASS 1.0s 1 model calls | executed=[] | search=['Just reply HELLO. No tool is necessary.'] | error=None
+  question     FAIL 12.4s 2 model calls | executed=['ask_user'] | search=['Ask me which format (CSV or PDF) to use for report R-31. After I answer, export the report and report the confirmation code.'] | error=None
+
+Workflow 52084734956
+Model: qwen3-1.7b-q8, trials: 35
+direct       success=5/7 exact_calls=5 final=5 calls=17 first_tools_med=49 first_schema_tokens_med=2292 input_tokens=65847 output_tokens=614 seconds=207.5 rejected=0
+  read         PASS 103.5s 2 model calls | executed=['fs_read_file'] | search=[] | error=None
+  ci-chain     PASS 22.1s 4 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=[] | error=None
+  cover-chain  FAIL 33.9s 3 model calls | executed=['figvam_find_document', 'figvam_find_asset_usages', 'figvam_set_document_cover', 'figvam_set_document_cover'] | search=[] | error=None
+  nested       PASS 13.3s 2 model calls | executed=['scene_add_object'] | search=[] | error=None
+  russian      FAIL 13.5s 2 model calls | executed=['scene_list_catalog'] | search=[] | error=None
+  direct       PASS 1.5s 1 model calls | executed=[] | search=[] | error=None
+  question     PASS 19.7s 3 model calls | executed=['ask_user', 'report_export'] | search=[] | error=None
+auto         success=4/7 exact_calls=4 final=4 calls=17 first_tools_med=7 first_schema_tokens_med=341 input_tokens=15583 output_tokens=795 seconds=142.5 rejected=0
+  read         PASS 15.2s 2 model calls | executed=['fs_read_file'] | search=['Read README.md from the workspace. What is the project code? Return the actual code.'] | error=None
+  ci-chain     PASS 22.4s 4 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=["Find the latest failed CI run for DimonSmart/OllamaChat, find its failed job, and read that job's error log. Tell me the error code."] | error=None
+  cover-chain  FAIL 54.6s 5 model calls | executed=['figvam_find_document', 'figvam_list_assets', 'figvam_find_asset_usages', 'figvam_set_document_cover', 'figvam_list_assets', 'figvam_find_document', 'figvam_find_document'] | search=["In FigVam, find the document titled Sample, find its image named Cover, and set it as that document's cover. Report the returned confirmation code."] | error=None
+  nested       PASS 20.2s 2 model calls | executed=['scene_add_object'] | search=['Add catalog item shelf-12 to the 3D scene at x=2, y=0, z=5 metres. Tell me the returned object identifier.'] | error=None
+  russian      FAIL 11.3s 1 model calls | executed=[] | search=['Найди на 3D сцене утюг (устройство для глажки одежды). Напиши его идентификатор.'] | error=None
+  direct       PASS 1.7s 1 model calls | executed=[] | search=['Just reply HELLO. No tool is necessary.'] | error=None
+  question     FAIL 17.0s 2 model calls | executed=['kb_search'] | search=['Ask me which format (CSV or PDF) to use for report R-31. After I answer, export the report and report the confirmation code.'] | error=None
+search-call  success=1/7 exact_calls=1 final=1 calls=7 first_tools_med=3 first_schema_tokens_med=150 input_tokens=4045 output_tokens=311 seconds=33.8 rejected=0
+  read         FAIL 9.2s 1 model calls | executed=[] | search=[] | error=None
+  ci-chain     FAIL 4.0s 1 model calls | executed=[] | search=[] | error=None
+  cover-chain  FAIL 3.5s 1 model calls | executed=[] | search=[] | error=None
+  nested       FAIL 3.3s 1 model calls | executed=[] | search=[] | error=None
+  russian      FAIL 10.1s 1 model calls | executed=[] | search=[] | error=None
+  direct       PASS 0.8s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 2.8s 1 model calls | executed=[] | search=[] | error=None
+search-load  success=1/7 exact_calls=1 final=1 calls=8 first_tools_med=2 first_schema_tokens_med=98 input_tokens=4196 output_tokens=256 seconds=42.0 rejected=0
+  read         FAIL 7.8s 1 model calls | executed=[] | search=[] | error=None
+  ci-chain     FAIL 3.6s 1 model calls | executed=[] | search=[] | error=None
+  cover-chain  FAIL 4.3s 1 model calls | executed=[] | search=[] | error=None
+  nested       FAIL 3.3s 1 model calls | executed=[] | search=[] | error=None
+  russian      FAIL 15.9s 2 model calls | executed=[] | search=['3D сцене утюг (устройство для глажки одежды)'] | error=None
+  direct       PASS 4.5s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 2.7s 1 model calls | executed=[] | search=[] | error=None
+hybrid       success=5/7 exact_calls=5 final=5 calls=17 first_tools_med=8 first_schema_tokens_med=391 input_tokens=17560 output_tokens=551 seconds=157.1 rejected=0
+  read         PASS 14.0s 2 model calls | executed=['fs_read_file'] | search=['Read README.md from the workspace. What is the project code? Return the actual code.'] | error=None
+  ci-chain     PASS 45.4s 5 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=["Find the latest failed CI run for DimonSmart/OllamaChat, find its failed job, and read that job's error log. Tell me the error code.", 'Find the latest failed CI run for DimonSmart/OllamaChat'] | error=None
+  cover-chain  FAIL 30.4s 2 model calls | executed=['figvam_find_document', 'figvam_list_assets', 'figvam_find_asset_usages', 'figvam_set_document_cover'] | search=["In FigVam, find the document titled Sample, find its image named Cover, and set it as that document's cover. Report the returned confirmation code."] | error=None
+  nested       PASS 20.7s 2 model calls | executed=['scene_add_object'] | search=['Add catalog item shelf-12 to the 3D scene at x=2, y=0, z=5 metres. Tell me the returned object identifier.'] | error=None
+  russian      PASS 26.7s 3 model calls | executed=['scene_find_objects'] | search=['Найди на 3D сцене утюг (устройство для глажки одежды). Напиши его идентификатор.', "Find a 3D scene object named 'утюг'"] | error=None
+  direct       PASS 1.7s 1 model calls | executed=[] | search=['Just reply HELLO. No tool is necessary.'] | error=None
+  question     FAIL 18.2s 2 model calls | executed=['kb_search'] | search=['Ask me which format (CSV or PDF) to use for report R-31. After I answer, export the report and report the confirmation code.'] | error=None
+
+Workflow 52084740949
+Model: qwen2.5-1.5b-q8, trials: 35
+direct       success=3/7 exact_calls=3 final=3 calls=13 first_tools_med=49 first_schema_tokens_med=2292 input_tokens=50061 output_tokens=545 seconds=109.0 rejected=0
+  read         PASS 59.8s 2 model calls | executed=['fs_read_file'] | search=[] | error=None
+  ci-chain     FAIL 13.6s 2 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=[] | error=None
+  cover-chain  FAIL 13.7s 2 model calls | executed=['figvam_find_document', 'figvam_find_asset_usages', 'figvam_set_document_cover'] | search=[] | error=None
+  nested       PASS 7.2s 2 model calls | executed=['scene_add_object'] | search=[] | error=None
+  russian      FAIL 7.1s 2 model calls | executed=['scene_find_objects'] | search=[] | error=None
+  direct       PASS 0.7s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 7.1s 2 model calls | executed=['ask_user'] | search=[] | error=None
+auto         success=4/7 exact_calls=4 final=4 calls=15 first_tools_med=7 first_schema_tokens_med=341 input_tokens=12345 output_tokens=556 seconds=75.8 rejected=0
+  read         PASS 9.3s 2 model calls | executed=['fs_read_file'] | search=['Read README.md from the workspace. What is the project code? Return the actual code.'] | error=None
+  ci-chain     PASS 15.4s 4 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=["Find the latest failed CI run for DimonSmart/OllamaChat, find its failed job, and read that job's error log. Tell me the error code."] | error=None
+  cover-chain  FAIL 16.5s 2 model calls | executed=['figvam_find_document', 'figvam_find_asset_usages', 'figvam_set_document_cover'] | search=["In FigVam, find the document titled Sample, find its image named Cover, and set it as that document's cover. Report the returned confirmation code."] | error=None
+  nested       PASS 12.4s 2 model calls | executed=['scene_add_object'] | search=['Add catalog item shelf-12 to the 3D scene at x=2, y=0, z=5 metres. Tell me the returned object identifier.'] | error=None
+  russian      FAIL 7.4s 2 model calls | executed=['scene_add_object'] | search=['Найди на 3D сцене утюг (устройство для глажки одежды). Напиши его идентификатор.'] | error=None
+  direct       PASS 1.0s 1 model calls | executed=[] | search=['Just reply HELLO. No tool is necessary.'] | error=None
+  question     FAIL 13.8s 2 model calls | executed=['ask_user'] | search=['Ask me which format (CSV or PDF) to use for report R-31. After I answer, export the report and report the confirmation code.'] | error=None
+search-call  success=1/7 exact_calls=1 final=1 calls=20 first_tools_med=3 first_schema_tokens_med=150 input_tokens=23520 output_tokens=1280 seconds=118.2 rejected=3
+  read         FAIL 9.9s 2 model calls | executed=[] | search=[] | error=None
+  ci-chain     FAIL 14.4s 2 model calls | executed=[] | search=['latest failed CI run for DimonSmart/OllamaChat'] | error=None
+  cover-chain  FAIL 75.9s 9 model calls | executed=['figvam_set_document_cover', 'figvam_find_document', 'figvam_find_document', 'figvam_find_document', 'figvam_find_document'] | search=['Sample document image Cover', 'Sample document', 'Cover image'] | error=None
+  nested       FAIL 6.3s 2 model calls | executed=[] | search=[] | error=None
+  russian      FAIL 7.3s 2 model calls | executed=[] | search=['3D сцене утюг'] | error=None
+  direct       PASS 0.5s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 4.0s 2 model calls | executed=['ask_user'] | search=[] | error=None
+search-load  success=3/7 exact_calls=3 final=3 calls=19 first_tools_med=2 first_schema_tokens_med=98 input_tokens=17961 output_tokens=844 seconds=124.4 rejected=0
+  read         FAIL 15.8s 2 model calls | executed=[] | search=['project code from README.md'] | error=None
+  ci-chain     PASS 49.1s 5 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=['latest failed CI run for DimonSmart/OllamaChat', 'failed job for DimonSmart/OllamaChat', 'error log for failed job for DimonSmart/OllamaChat', 'error code for failed job for DimonSmart/OllamaChat'] | error=None
+  cover-chain  FAIL 16.5s 3 model calls | executed=['figvam_find_asset_usages'] | search=['Sample document image Cover set as cover'] | error=None
+  nested       PASS 22.1s 4 model calls | executed=['scene_add_object'] | search=['add catalog item to 3D scene', 'add catalog item to 3D scene'] | error=None
+  russian      FAIL 14.4s 2 model calls | executed=[] | search=['3D сцене утюг'] | error=None
+  direct       PASS 2.7s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 3.9s 2 model calls | executed=['ask_user'] | search=[] | error=None
+hybrid       success=4/7 exact_calls=4 final=4 calls=15 first_tools_med=8 first_schema_tokens_med=391 input_tokens=13900 output_tokens=497 seconds=72.3 rejected=0
+  read         PASS 8.6s 2 model calls | executed=['fs_read_file'] | search=['Read README.md from the workspace. What is the project code? Return the actual code.'] | error=None
+  ci-chain     PASS 15.8s 4 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=["Find the latest failed CI run for DimonSmart/OllamaChat, find its failed job, and read that job's error log. Tell me the error code."] | error=None
+  cover-chain  FAIL 15.2s 2 model calls | executed=['figvam_find_document', 'figvam_list_assets', 'figvam_set_document_cover'] | search=["In FigVam, find the document titled Sample, find its image named Cover, and set it as that document's cover. Report the returned confirmation code."] | error=None
+  nested       PASS 12.7s 2 model calls | executed=['scene_add_object'] | search=['Add catalog item shelf-12 to the 3D scene at x=2, y=0, z=5 metres. Tell me the returned object identifier.'] | error=None
+  russian      FAIL 6.1s 2 model calls | executed=[] | search=['Найди на 3D сцене утюг (устройство для глажки одежды). Напиши его идентификатор.', '3D сцене утюг'] | error=None
+  direct       PASS 1.0s 1 model calls | executed=[] | search=['Just reply HELLO. No tool is necessary.'] | error=None
+  question     FAIL 12.8s 2 model calls | executed=['ask_user'] | search=['Ask me which format (CSV or PDF) to use for report R-31. After I answer, export the report and report the confirmation code.'] | error=None
+
+Workflow 52084740949
+Model: qwen3-1.7b-q8, trials: 35
+direct       success=5/7 exact_calls=5 final=5 calls=17 first_tools_med=49 first_schema_tokens_med=2292 input_tokens=65847 output_tokens=614 seconds=207.4 rejected=0
+  read         PASS 102.6s 2 model calls | executed=['fs_read_file'] | search=[] | error=None
+  ci-chain     PASS 22.5s 4 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=[] | error=None
+  cover-chain  FAIL 34.0s 3 model calls | executed=['figvam_find_document', 'figvam_find_asset_usages', 'figvam_set_document_cover', 'figvam_set_document_cover'] | search=[] | error=None
+  nested       PASS 13.5s 2 model calls | executed=['scene_add_object'] | search=[] | error=None
+  russian      FAIL 13.9s 2 model calls | executed=['scene_list_catalog'] | search=[] | error=None
+  direct       PASS 1.5s 1 model calls | executed=[] | search=[] | error=None
+  question     PASS 19.3s 3 model calls | executed=['ask_user', 'report_export'] | search=[] | error=None
+auto         success=4/7 exact_calls=4 final=4 calls=17 first_tools_med=7 first_schema_tokens_med=341 input_tokens=15583 output_tokens=795 seconds=142.0 rejected=0
+  read         PASS 15.3s 2 model calls | executed=['fs_read_file'] | search=['Read README.md from the workspace. What is the project code? Return the actual code.'] | error=None
+  ci-chain     PASS 22.3s 4 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=["Find the latest failed CI run for DimonSmart/OllamaChat, find its failed job, and read that job's error log. Tell me the error code."] | error=None
+  cover-chain  FAIL 54.1s 5 model calls | executed=['figvam_find_document', 'figvam_list_assets', 'figvam_find_asset_usages', 'figvam_set_document_cover', 'figvam_list_assets', 'figvam_find_document', 'figvam_find_document'] | search=["In FigVam, find the document titled Sample, find its image named Cover, and set it as that document's cover. Report the returned confirmation code."] | error=None
+  nested       PASS 21.6s 2 model calls | executed=['scene_add_object'] | search=['Add catalog item shelf-12 to the 3D scene at x=2, y=0, z=5 metres. Tell me the returned object identifier.'] | error=None
+  russian      FAIL 9.9s 1 model calls | executed=[] | search=['Найди на 3D сцене утюг (устройство для глажки одежды). Напиши его идентификатор.'] | error=None
+  direct       PASS 1.7s 1 model calls | executed=[] | search=['Just reply HELLO. No tool is necessary.'] | error=None
+  question     FAIL 17.1s 2 model calls | executed=['kb_search'] | search=['Ask me which format (CSV or PDF) to use for report R-31. After I answer, export the report and report the confirmation code.'] | error=None
+search-call  success=1/7 exact_calls=1 final=1 calls=7 first_tools_med=3 first_schema_tokens_med=150 input_tokens=4045 output_tokens=311 seconds=35.4 rejected=0
+  read         FAIL 9.2s 1 model calls | executed=[] | search=[] | error=None
+  ci-chain     FAIL 4.1s 1 model calls | executed=[] | search=[] | error=None
+  cover-chain  FAIL 3.5s 1 model calls | executed=[] | search=[] | error=None
+  nested       FAIL 3.4s 1 model calls | executed=[] | search=[] | error=None
+  russian      FAIL 11.5s 1 model calls | executed=[] | search=[] | error=None
+  direct       PASS 0.8s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 2.8s 1 model calls | executed=[] | search=[] | error=None
+search-load  success=1/7 exact_calls=1 final=1 calls=8 first_tools_med=2 first_schema_tokens_med=98 input_tokens=4196 output_tokens=256 seconds=41.4 rejected=0
+  read         FAIL 7.1s 1 model calls | executed=[] | search=[] | error=None
+  ci-chain     FAIL 3.6s 1 model calls | executed=[] | search=[] | error=None
+  cover-chain  FAIL 4.2s 1 model calls | executed=[] | search=[] | error=None
+  nested       FAIL 3.4s 1 model calls | executed=[] | search=[] | error=None
+  russian      FAIL 15.9s 2 model calls | executed=[] | search=['3D сцене утюг (устройство для глажки одежды)'] | error=None
+  direct       PASS 4.5s 1 model calls | executed=[] | search=[] | error=None
+  question     FAIL 2.7s 1 model calls | executed=[] | search=[] | error=None
+hybrid       success=5/7 exact_calls=5 final=5 calls=17 first_tools_med=8 first_schema_tokens_med=391 input_tokens=17560 output_tokens=551 seconds=156.8 rejected=0
+  read         PASS 15.3s 2 model calls | executed=['fs_read_file'] | search=['Read README.md from the workspace. What is the project code? Return the actual code.'] | error=None
+  ci-chain     PASS 44.8s 5 model calls | executed=['github_list_failed_runs', 'github_get_run_jobs', 'github_get_job_logs'] | search=["Find the latest failed CI run for DimonSmart/OllamaChat, find its failed job, and read that job's error log. Tell me the error code.", 'Find the latest failed CI run for DimonSmart/OllamaChat'] | error=None
+  cover-chain  FAIL 29.8s 2 model calls | executed=['figvam_find_document', 'figvam_list_assets', 'figvam_find_asset_usages', 'figvam_set_document_cover'] | search=["In FigVam, find the document titled Sample, find its image named Cover, and set it as that document's cover. Report the returned confirmation code."] | error=None
+  nested       PASS 20.3s 2 model calls | executed=['scene_add_object'] | search=['Add catalog item shelf-12 to the 3D scene at x=2, y=0, z=5 metres. Tell me the returned object identifier.'] | error=None
+  russian      PASS 27.3s 3 model calls | executed=['scene_find_objects'] | search=['Найди на 3D сцене утюг (устройство для глажки одежды). Напиши его идентификатор.', "Find a 3D scene object named 'утюг'"] | error=None
+  direct       PASS 1.7s 1 model calls | executed=[] | search=['Just reply HELLO. No tool is necessary.'] | error=None
+  question     FAIL 17.5s 2 model calls | executed=['kb_search'] | search=['Ask me which format (CSV or PDF) to use for report R-31. After I answer, export the report and report the confirmation code.'] | error=None

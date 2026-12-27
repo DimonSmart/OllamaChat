@@ -1,6 +1,8 @@
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services;
 using ChatClient.Application.Services.Agentic;
+using DimonSmart.LocalVectorSearch.Embeddings;
+using DimonSmart.LocalVectorSearchMcp.Core.Embeddings;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -28,7 +30,7 @@ public sealed class ToolSelectionExperimentTests
     private sealed record Case(string Id, string Prompt, Expected[] Steps, string FinalToken);
     private sealed record Call(string Name, JsonElement Args, bool Correct, string? Error);
     private sealed record ModelCall(int Tools, int SchemaBytes, int? SchemaTokens, string[] Names, long? InputTokens, long? OutputTokens, double Seconds);
-    private sealed record Search(string Query, string[] Selected);
+    private sealed record Search(string Query, string[] Selected, double? Seconds = null);
     private sealed record Trial(string Model, string Mode, string Scenario, bool Success, bool CallsCorrect, bool AnswerCorrect,
         double Seconds, string Answer, string? Error, IReadOnlyList<Call> Calls, IReadOnlyList<Call> Rejected, IReadOnlyList<Search> Searches, IReadOnlyList<ModelCall> ModelCalls);
 
@@ -136,7 +138,50 @@ public sealed class ToolSelectionExperimentTests
         }))).Where(x => x.Score > 0).OrderByDescending(x => x.Score).ThenBy(x => x.Spec.Name, StringComparer.Ordinal).Take(limit).Select(x => x.Spec).ToArray();
     }
 
-    private sealed class State(Case scenario)
+    private sealed class SemanticRanker : IDisposable
+    {
+        private readonly EmbeddedEmbeddingProvider _provider;
+        private readonly float[][] _vectors;
+        private SemanticRanker(EmbeddedEmbeddingProvider provider, float[][] vectors) { _provider = provider; _vectors = vectors; }
+        public static async Task<SemanticRanker> CreateAsync(string cache, CancellationToken token)
+        {
+            var provider = new EmbeddedEmbeddingProvider(cache, allowDownload: true);
+            try
+            {
+                var vectors = new List<float[]>();
+                foreach (var group in Catalog.Chunk(8))
+                {
+                    var embeddings = await provider.EmbedBatchAsync(group.Select(s => s.Group + " " + s.Name.Replace('_', ' ') + " " + s.Description + " " + s.Schema.GetRawText()).ToArray(), token);
+                    vectors.AddRange(embeddings.Select(x => x.Values.ToArray()));
+                }
+                if (vectors.Count != Catalog.Length || vectors.Any(v => v.Length != 384)) throw new InvalidOperationException("E5 tool vectors were not actually generated.");
+                return new(provider, vectors.ToArray());
+            }
+            catch { provider.Dispose(); throw; }
+        }
+        private static double Cosine(float[] a, float[] b)
+        {
+            double dot = 0, aa = 0, bb = 0;
+            for (var i = 0; i < a.Length; i++) { dot += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; }
+            return dot / Math.Sqrt(aa * bb);
+        }
+        public async Task<IReadOnlyList<ToolSpec>> RankAsync(string query, int limit, CancellationToken token)
+        {
+            if (string.IsNullOrWhiteSpace(query)) return [];
+            var vector = (await _provider.EmbedQueryAsync(query, token)).Values.ToArray();
+            var semantic = Catalog.Select((t, i) => (Tool: t, Score: Cosine(vector, _vectors[i])))
+                .OrderByDescending(x => x.Score).ThenBy(x => x.Tool.Name, StringComparer.Ordinal).Take(12).Select(x => x.Tool.Name).ToArray();
+            var lexical = Rank(query, 12).Select(x => x.Name).ToArray();
+            // Reciprocal ranks fuse different score scales. No translation or LLM selector.
+            return Catalog.Select(t => (Tool: t, S: Array.IndexOf(semantic, t.Name), L: Array.IndexOf(lexical, t.Name)))
+                .Where(x => x.S >= 0 || x.L >= 0)
+                .OrderByDescending(x => (x.S < 0 ? 0 : 1.0 / (60 + x.S)) + (x.L < 0 ? 0 : .6 / (60 + x.L)))
+                .ThenBy(x => x.Tool.Name, StringComparer.Ordinal).Take(limit).Select(x => x.Tool).ToArray();
+        }
+        public void Dispose() => _provider.Dispose();
+    }
+
+    private sealed class State(Case scenario, SemanticRanker? semantic = null)
     {
         public readonly List<Call> Calls = [];
         public readonly List<Call> Rejected = [];
@@ -158,12 +203,15 @@ public sealed class ToolSelectionExperimentTests
                 return correct ? expected!.Result : new { error = "Unexpected tool or invalid arguments" };
             }
         }
-        public object Search(string query, bool load)
+        public Task<IReadOnlyList<ToolSpec>> RankAsync(string query, int limit, CancellationToken token) => semantic is null
+            ? Task.FromResult(Rank(query, limit)) : semantic.RankAsync(query, limit, token);
+        public async Task<object> SearchAsync(string query, bool load, CancellationToken token)
         {
+            var watch = Stopwatch.StartNew();
+            var matches = await RankAsync(query, 4, token);
             lock (_gate)
             {
-                var matches = Rank(query, 4);
-                Searches.Add(new(query, matches.Select(x => x.Name).ToArray()));
+                Searches.Add(new(query, matches.Select(x => x.Name).ToArray(), watch.Elapsed.TotalSeconds));
                 foreach (var spec in matches) Exposed.Add(spec.Name);
                 if (load)
                 {
@@ -223,16 +271,17 @@ public sealed class ToolSelectionExperimentTests
     private sealed class SelectProvider(State state, bool hybrid) : AIContextProvider
     {
         // Unlike the static catalog, only selected original functions become available for the run.
-        protected override ValueTask<AIContext> InvokingCoreAsync(InvokingContext context, CancellationToken cancellationToken = default)
+        protected override async ValueTask<AIContext> InvokingCoreAsync(InvokingContext context, CancellationToken cancellationToken = default)
         {
             var input = context.AIContext;
             var user = input.Messages?.LastOrDefault(m => m.Role == ChatRole.User)?.Text ?? "";
-            var selected = Rank(user, 6);
-            state.Searches.Add(new(user, selected.Select(s => s.Name).ToArray()));
+            var watch = Stopwatch.StartNew();
+            var selected = await state.RankAsync(user, 6, cancellationToken);
+            state.Searches.Add(new(user, selected.Select(s => s.Name).ToArray(), watch.Elapsed.TotalSeconds));
             foreach (var spec in selected) state.Exposed.Add(spec.Name);
             var tools = (input.Tools ?? []).Concat(selected.Select(s => (AITool)state.Functions[s.Name])).GroupBy(t => t.Name).Select(g => g.First()).ToList();
             if (hybrid && state.SearchTool is not null && tools.All(t => t.Name != state.SearchTool.Name)) tools.Add(state.SearchTool);
-            return ValueTask.FromResult(new AIContext { Instructions = input.Instructions, Messages = input.Messages, Tools = tools });
+            return new AIContext { Instructions = input.Instructions, Messages = input.Messages, Tools = tools };
         }
     }
 
@@ -366,44 +415,55 @@ public sealed class ToolSelectionExperimentTests
         var output = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_OUTPUT");
         Assert.SkipUnless(endpoint is not null && model is not null && output is not null, "Set the model endpoint, model name and output path to opt in.");
         var modeFilter = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_MODE");
+        var followup = Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_FOLLOWUP") == "1";
         var token = TestContext.Current.CancellationToken;
-        foreach (var mode in new[] { "direct", "auto", "search-call", "search-load", "hybrid" }.Where(m => modeFilter is null || m == modeFilter))
+        var setup = Stopwatch.StartNew();
+        using var semantic = followup ? await SemanticRanker.CreateAsync(Environment.GetEnvironmentVariable("OLLAMACHAT_TOOL_EVAL_EMBEDDINGS") ?? Path.Combine(Path.GetTempPath(), "tool-eval-e5"), token) : null;
+        if (semantic is not null) Console.WriteLine($"E5 384-dimensional tool vectors: {Catalog.Length}, setup {setup.Elapsed.TotalSeconds:F2}s");
+        string[] modes = followup ? ["direct-sequential", "hybrid-lexical-sequential", "hybrid-semantic", "hybrid-semantic-sequential"] : ["direct", "auto", "search-call", "search-load", "hybrid"];
+        foreach (var mode in modes.Where(m => modeFilter is null || m == modeFilter))
         {
             foreach (var scenario in Cases)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromMinutes(3));
-                var result = await RunAsync(endpoint!, model!, mode, scenario, timeout.Token);
+                var result = await RunAsync(endpoint!, model!, mode, scenario, timeout.Token, semantic: mode.Contains("semantic", StringComparison.Ordinal) ? semantic : null);
                 await File.AppendAllTextAsync(output!, JsonSerializer.Serialize(result, JsonOptions) + "\n", token);
                 Console.WriteLine($"{model} {mode} {scenario.Id}: success={result.Success}, calls={result.ModelCalls.Count}, seconds={result.Seconds:F1}, error={result.Error}");
             }
         }
     }
 
-    private static async Task<Trial> RunAsync(string endpoint, string model, string mode, Case scenario, CancellationToken token, IChatClient? supplied = null)
+    private static async Task<Trial> RunAsync(string endpoint, string model, string mode, Case scenario, CancellationToken token, IChatClient? supplied = null, SemanticRanker? semantic = null)
     {
-        var state = new State(scenario);
+        var state = new State(scenario, semantic);
         state.Functions = BuildFunctions(state);
-        var searchLoad = mode is "search-load" or "hybrid";
-        state.SearchTool = AIFunctionFactory.Create((string query) => state.Search(query, searchLoad), "tool_search",
-            "Search authorized tools by English natural-language capability, name, source, or parameter. Find a tool before giving up.");
+        var isHybrid = mode.StartsWith("hybrid", StringComparison.Ordinal);
+        var sequential = mode.EndsWith("-sequential", StringComparison.Ordinal);
+        var searchLoad = mode == "search-load" || isHybrid;
+        state.SearchTool = AIFunctionFactory.Create((string query, CancellationToken ct) => state.SearchAsync(query, searchLoad, ct), "tool_search",
+            semantic is null ? "Search authorized tools by English natural-language capability, name, source, or parameter. Find a tool before giving up."
+            : "Search authorized tools by natural-language capability, name, source, or parameter in any language. Find a tool before giving up.");
         state.CallTool = AIFunctionFactory.Create((string name, JsonElement arguments, CancellationToken ct) => state.CallAsync(name, arguments, ct),
             "call_tool", "Invoke an authorized discovered tool by exact name with a JSON object of its arguments. Match its schema.");
         List<AITool> initial = [state.Functions["ask_user"]];
-        if (mode == "direct") initial = state.Functions.Values.Cast<AITool>().ToList();
-        if (mode is "search-call" or "search-load" or "hybrid") initial.Add(state.SearchTool);
+        if (mode.StartsWith("direct", StringComparison.Ordinal)) initial = state.Functions.Values.Cast<AITool>().ToList();
+        if (mode is "search-call" or "search-load" || isHybrid) initial.Add(state.SearchTool);
         if (mode == "search-call") initial.Add(state.CallTool);
         var guide = "Complete the user task using tools when needed. Never invent tool results, IDs or success. Use exact identifiers returned by tools. Ordinary replies require no tool. Ask the user only when genuinely blocked. Return a short answer after the work.";
         if (mode == "search-call") guide += " If the necessary capability is not listed, use tool_search with an English query, then call_tool with its exact name and argument object.";
-        if (searchLoad) guide += " If the necessary capability is not listed, use tool_search with an English query. Then use the newly available typed tool normally.";
+        if (searchLoad) guide += semantic is null
+            ? " If the necessary capability is not listed, use tool_search with an English query. Then use the newly available typed tool normally."
+            : " If the necessary capability is not listed, use tool_search in the user's language or English. Then use the newly available typed tool normally.";
+        if (sequential) guide += " Call one tool at a time. Wait for the result before constructing the next call, especially IDs. If a tool is needed, call it now; do not stop after describing your plan. When the user explicitly asks for a decision, use ask_user; after it returns, continue the task.";
         var openai = new OpenAIClient(new ApiKeyCredential("local-eval"), new OpenAIClientOptions { Endpoint = new Uri(endpoint) });
         using var trace = new TraceClient(supplied ?? openai.GetChatClient(model).AsIChatClient(), supplied is null ? new Uri(new Uri(endpoint), "../tokenize") : null);
         List<AIContextProvider> providers = [];
-        if (mode is "auto" or "hybrid") providers.Add(new SelectProvider(state, mode == "hybrid"));
+        if (mode == "auto" || isHybrid) providers.Add(new SelectProvider(state, isHybrid));
         var agent = trace.AsHarnessAgent(new HarnessAgentOptions
         {
             Name = "Tool selection evaluation",
-            ChatOptions = new ChatOptions { ModelId = model, Temperature = 0, MaxOutputTokens = 512, Instructions = guide, Tools = initial, ToolMode = ChatToolMode.Auto },
+            ChatOptions = new ChatOptions { ModelId = model, Temperature = 0, MaxOutputTokens = 512, Instructions = guide, Tools = initial, ToolMode = ChatToolMode.Auto, AllowMultipleToolCalls = sequential ? false : null },
             AIContextProviders = providers,
             DisableTodoProvider = true, DisableAgentModeProvider = true, DisableFileMemory = true, DisableWebSearch = true,
             DisableAgentSkillsProvider = true, DisableOpenTelemetry = true, DisableCompaction = true
