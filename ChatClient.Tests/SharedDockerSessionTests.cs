@@ -54,23 +54,20 @@ public sealed class SharedDockerSessionTests
                 AutoApproveShellCommands = true,
                 Configuration = "image: ubuntu:24.04\nnetwork: none\ncommandTimeoutSeconds: 20"
             };
-            var workspaceId = Guid.NewGuid();
             var settings = new UserSettings
             {
-                ToDotRouting = new ToDotRoutingSettings { WorkspaceId = workspaceId, SharedSandboxProfileId = profile.Id }
+                WorkspacesRoot = directory.FullName,
+                ToDotRouting = new ToDotRoutingSettings { SharedSandboxProfileId = profile.Id }
             };
             var profiles = new Mock<ISandboxProfileService>();
             profiles.Setup(p => p.GetByIdAsync(profile.Id)).ReturnsAsync(profile);
             var userSettings = new Mock<IUserSettingsService>();
             userSettings.Setup(p => p.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(settings);
-            var workspaces = new Mock<IWorkspaceResolver>();
-            workspaces.Setup(p => p.ResolveAsync(new WorkspaceSelection(WorkspaceId: workspaceId), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new ResolvedWorkspace(workspaceId, directory.FullName));
             var token = TestContext.Current.CancellationToken;
             await using var registry = new SharedDockerSessionRegistry();
             var provider = new DockerSandboxProvider(NullLogger<DockerSandboxProvider>.Instance);
             var factory = new SandboxSessionFactory(profiles.Object, new SandboxProviderRegistry([provider]),
-                NullLogger<SandboxSessionFactory>.Instance, registry, userSettings.Object, workspaces.Object);
+                NullLogger<SandboxSessionFactory>.Instance, registry, userSettings.Object);
             Task<SandboxSessionHandle> Open(Guid id, string workspace) => factory.StartSharedAsync(profile.Id, workspace,
                 Guid.NewGuid().ToString("N"), id, token);
             await Assert.ThrowsAsync<ChatManagementException>(() => Open(otherOwner, one));

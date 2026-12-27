@@ -65,7 +65,7 @@ internal sealed class BuiltInToDotMcpServerTools
     [Description("Queues a request for the topic with this title (case-insensitive), creating a new topic if needed. For new work requiring specialist tools, choose an allowed agentId from the routing catalog; omit it for the default topic agent or to reuse the existing topic agent. Set recallMemory=true only for explicit memory recall. Returns immediately; ToDot receives the result automatically.")]
     public static Task<object> DelegateTopicAsync(ChatManager manager, ChatSessionIdentity identity,
         ISavedChatRepository repository, IAgentDefinitionCatalog catalog, IAgentSessionDefinitionResolver resolver,
-        IUserSettingsService settings, ToDotTaskDispatcher dispatcher, IWorkspaceResolver workspaceResolver,
+        IUserSettingsService settings, ToDotTaskDispatcher dispatcher,
         [Description("Exact existing topic title, or a short title for a new subject.")] string topic,
         [Description("Self-contained task for the chosen agent: include exact project names, repository owner/name or URL, file references and all relevant constraints from the conversation. The latest human input is attached automatically, not earlier exchanges.")] string request,
         CancellationToken cancellationToken = default,
@@ -109,7 +109,7 @@ internal sealed class BuiltInToDotMcpServerTools
                             throw new ChatManagementException("TopicAgentMismatch", "This chat is not a persistent ToDot topic; choose another title.");
                         var descriptor = await catalog.FindAsync(ToDotRoutingPolicy.Reference(selected), cancellationToken)
                             ?? throw new ChatManagementException("AgentNotFound", "The saved topic agent is unavailable.");
-                        await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, workspaceResolver, cancellationToken,
+                        ToDotRoutingPolicy.PrepareResources(configuration, descriptor,
                             document.Launch.Overrides.WorkspacePath, document.Launch.Overrides.SandboxProfileId, reuse: true, toDotId: root.Id);
                     }
                     id = saved.Id;
@@ -123,7 +123,7 @@ internal sealed class BuiltInToDotMcpServerTools
                     var selected = ToDotRoutingPolicy.ChooseAgent(policy, agentId);
                     var descriptor = await catalog.FindAsync(ToDotRoutingPolicy.Reference(selected), cancellationToken)
                         ?? throw new ChatManagementException("AgentNotFound", "The selected saved agent was not found.");
-                    var (workspace, sandbox) = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, workspaceResolver, cancellationToken, toDotId: root.Id);
+                    var (workspace, sandbox) = ToDotRoutingPolicy.PrepareResources(configuration, descriptor, toDotId: root.Id);
                     var child = await BuiltInChatManagementMcpServerTools.CreateManagedChildAsync(manager, catalog, resolver,
                         settings, root.Id, selected.ToString("D"), topic, workspace, sandbox, cancellationToken, isToDotTopic: true);
                     id = child.Id;

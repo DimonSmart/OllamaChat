@@ -6,7 +6,6 @@ namespace ChatClient.Domain.Models;
 public sealed class ToDotRoutingSettings
 {
     [JsonPropertyName("agentTemplateIds")] public List<Guid> AgentTemplateIds { get; set; } = [];
-    [JsonPropertyName("workspaceId")] public Guid? WorkspaceId { get; set; }
     [JsonPropertyName("sharedSandboxProfileId")] public Guid? SharedSandboxProfileId { get; set; }
 
     [JsonPropertyName("sharedSandboxAutoApprove")] public bool SharedSandboxAutoApprove { get; set; }

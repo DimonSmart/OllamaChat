@@ -20,6 +20,7 @@ public sealed class AppSettingsUxTests
         var loaded = new UserSettings
         {
             UserName = "Before",
+            WorkspacesRoot = "existing-workspaces-root",
             SavedChats = new SavedChatsSettings
             {
                 TitleGeneration = new ChatTitleGenerationSettings
@@ -42,13 +43,10 @@ public sealed class AppSettingsUxTests
 
         var agents = new Mock<IAgentTemplateService>();
         agents.Setup(s => s.GetAllAsync()).ReturnsAsync(Array.Empty<AgentTemplateDefinition>());
-        var workspaces = new Mock<IWorkspaceService>();
-        workspaces.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<WorkspaceDefinition>());
         var profiles = new Mock<ISandboxProfileService>();
         profiles.Setup(s => s.GetAllAsync()).ReturnsAsync(Array.Empty<SandboxProfile>());
         var page = new AppSettings();
         SetService(page, "AgentService", agents.Object);
-        SetService(page, "WorkspaceService", workspaces.Object);
         SetService(page, "SandboxProfiles", profiles.Object);
         SetService(page, "UserSettingsService", settings.Object);
         SetService(page, "VoiceInputService", voice.Object);
@@ -63,6 +61,7 @@ public sealed class AppSettingsUxTests
         Assert.True(success);
         Assert.NotNull(saved);
         Assert.Equal("Edited name", saved.UserName);
+        Assert.Equal("existing-workspaces-root", saved.WorkspacesRoot);
         Assert.Equal(titleServerId, saved.SavedChats.TitleGeneration.ServerId);
         Assert.Equal("existing-title-model", saved.SavedChats.TitleGeneration.ModelName);
         Assert.Equal("existing prompt", saved.SavedChats.TitleGeneration.Prompt);

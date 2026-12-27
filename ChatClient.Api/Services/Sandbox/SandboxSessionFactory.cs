@@ -10,7 +10,7 @@ public sealed class SandboxSessionFactory(
     ISandboxProfileService sandboxProfileService,
     ISandboxProviderRegistry sandboxProviderRegistry,
     ILogger<SandboxSessionFactory> logger,
-    SharedDockerSessionRegistry sharedRegistry, IUserSettingsService userSettings, IWorkspaceResolver workspaceResolver) : ISandboxSessionFactory
+    SharedDockerSessionRegistry sharedRegistry, IUserSettingsService userSettings) : ISandboxSessionFactory
 {
     public Task<SandboxSessionHandle> StartAsync(
         Guid profileId,
@@ -39,14 +39,14 @@ public sealed class SandboxSessionFactory(
         var sharedAutoApprove = false;
         if (toDotId is Guid owner)
         {
-            var policy = (await userSettings.GetSettingsAsync(cancellationToken)).ToDotRouting;
-            if (policy.SharedSandboxProfileId != profileId || policy.WorkspaceId is not Guid baseId ||
+            var configuration = await userSettings.GetSettingsAsync(cancellationToken);
+            var policy = configuration.ToDotRouting;
+            if (policy.SharedSandboxProfileId != profileId ||
                 !string.Equals(profile.ProviderType, DockerSandboxProvider.ProviderType, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Select this shared Docker profile and its base workspace in ToDot settings before opening the topic.");
-            var approved = await workspaceResolver.ResolveAsync(new WorkspaceSelection(WorkspaceId: baseId), cancellationToken)
-                ?? throw new InvalidOperationException("The approved ToDot workspace is unavailable.");
+                throw new InvalidOperationException("Select this shared Docker profile in ToDot settings before opening the topic.");
             sharedAutoApprove = policy.SharedSandboxAutoApprove;
-            sharedRoot = ToDotRoutingPolicy.SharedWorkspaceRoot(approved.Path, owner, create: false);
+            sharedRoot = ToDotRoutingPolicy.SharedWorkspaceRoot(
+                ToDotRoutingPolicy.WorkspacesRoot(configuration.WorkspacesRoot, create: false), owner, create: false);
             normalizedWorkspacePath = ToDotRoutingPolicy.ValidateExistingWorkspace(sharedRoot, normalizedWorkspacePath);
         }
         var provider = sandboxProviderRegistry.GetRequired(profile.ProviderType);

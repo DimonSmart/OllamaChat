@@ -183,8 +183,6 @@ public sealed class ToDotLiveTests
                 new ModelRuntimeLimits { ServerId = serverId, ModelName = model!, ContextWindowTokens = 8192, MaxOutputTokens = 1024 }
             ], token);
             var sandbox = Assert.Single(await services.GetRequiredService<ISandboxProfileService>().GetAllAsync());
-            var workspace = await services.GetRequiredService<IWorkspaceService>().CreateAsync(new WorkspaceDefinition
-            { Name = "Isolated live test workspace", Path = workspaceRoot }, token);
             var coder = new AgentTemplateDefinition
             {
                 AgentName = "Coding test agent",
@@ -198,7 +196,8 @@ public sealed class ToDotLiveTests
             {
                 DefaultModel = new ServerModelSelection(serverId, model),
                 SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = chatRoot },
-                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder.Id], WorkspaceId = workspace.Id }
+                WorkspacesRoot = workspaceRoot,
+                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder.Id] }
             }, token);
             var resolver = services.GetRequiredService<IAgentSessionDefinitionResolver>();
             var resolved = await resolver.ResolveAsync(new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, ToDotAgentDefinitions.ToDotId.ToString("D")),

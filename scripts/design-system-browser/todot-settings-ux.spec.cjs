@@ -19,18 +19,19 @@ async function selectOption(page, trigger, optionText) {
   await expect(list).not.toBeVisible();
 }
 
-test('ToDot allows saved agents, each with its own sandbox, and persists the approved workspace', async ({ page }, testInfo) => {
+test('ToDot allows saved agents, each with its own sandbox, and uses the common Workspaces root', async ({ page }, testInfo) => {
   test.skip(process.env.VISUAL_REVISION !== 'after' || !storage, 'Requires the isolated after-revision visual fixture.');
   test.setTimeout(120000);
-  const workspaceName = 'ToDot visual fixture base';
+  const workspaceRoot = path.join(storage, 'Workspaces');
   const agentName = 'Programming/C# Code Assistant';
   const settingsFile = path.join(storage, 'UserData', 'user_settings.json');
   const agentsFile = path.join(storage, 'UserData', 'agent_templates.json');
-  const policy = () => JSON.parse(fs.readFileSync(settingsFile, 'utf8')).toDotRouting;
+  const settings = () => JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+  const policy = () => settings().toDotRouting;
   const savedAgent = () => JSON.parse(fs.readFileSync(agentsFile, 'utf8')).find(agent => (agent.AgentName ?? agent.agentName) === agentName);
-  fs.mkdirSync(path.join(storage, 'Workspaces'), { recursive: true });
+  fs.mkdirSync(workspaceRoot, { recursive: true });
   const save = page.getByRole('button', { name: 'Save application settings' });
-  const missingWorkspace = page.getByText('Workspace-dependent topic agents are unavailable until a base workspace is selected.', { exact: true });
+  const rootField = page.getByRole('textbox', { name: 'Workspaces root', exact: true });
   const missingSandbox = page.getByText('Set Default sandbox profile in Agents for each shell-enabled topic agent before delegation.', { exact: true });
   const modal = page.locator('.mud-dialog:visible');
 
@@ -40,17 +41,17 @@ test('ToDot allows saved agents, each with its own sandbox, and persists the app
   await page.getByRole('textbox', { name: 'Search agents' }).fill('C# Code Assistant');
   await page.locator(`button[title="${agentName}"]`).click();
   await expect(page.getByText(agentName, { exact: true })).toBeVisible();
-  await expect(missingWorkspace).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Topic workspace base', exact: true })).toHaveCount(0);
   await expect(missingSandbox).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Topic sandbox profile', exact: true })).toHaveCount(0);
   // Incomplete policy is retained for configuration, but launch remains unavailable until resources exist.
   await save.click();
   await expect(page.getByText('Application settings saved successfully', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(missingWorkspace).toBeVisible({ timeout: 30000 });
+  await expect(rootField).toBeVisible({ timeout: 30000 });
   await expect(missingSandbox).toBeVisible();
   expect(policy().agentTemplateIds).toHaveLength(1);
-  expect(policy().workspaceId).toBeNull();
+  expect(policy()).not.toHaveProperty('workspaceId');
   expect(policy()).not.toHaveProperty('sandboxProfileId');
 
   await page.goto(base + '/agent-templates');
@@ -78,29 +79,23 @@ test('ToDot allows saved agents, each with its own sandbox, and persists the app
   await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   await page.goto(base + '/app-settings');
-  await expect(missingWorkspace).toBeVisible({ timeout: 30000 });
+  await expect(rootField).toBeVisible({ timeout: 30000 });
   await expect(missingSandbox).toHaveCount(0);
-  await page.getByRole('button', { name: 'Browse...', exact: true }).click();
-  await expect(modal).toBeVisible();
-  const name = modal.getByLabel('Save current as...', { exact: true });
-  await name.fill(workspaceName);
-  await name.press('Tab');
-  await modal.getByRole('button', { name: 'Save Current', exact: true }).click();
-  await expect(modal.getByRole('button').filter({ hasText: workspaceName }).first()).toBeVisible();
-  await modal.getByRole('button', { name: 'Select', exact: true }).click();
-  await expect(modal).not.toBeVisible();
-  await expect(missingWorkspace).toHaveCount(0);
+  await expect(rootField).toHaveCount(1);
+  await rootField.fill(workspaceRoot);
   await save.click();
   await expect(page.getByText('Application settings saved successfully', { exact: true })).toBeVisible();
   const complete = policy();
   expect(complete.agentTemplateIds).toHaveLength(1);
-  expect(complete.workspaceId).toBeTruthy();
+  expect(complete).not.toHaveProperty('workspaceId');
+  expect(settings().workspacesRoot).toBe(workspaceRoot);
   expect(complete).not.toHaveProperty('sandboxProfileId');
   await page.reload();
   await expect(page.getByText(agentName, { exact: true })).toBeVisible({ timeout: 30000 });
-  await expect(missingWorkspace).toHaveCount(0);
+
   await expect(missingSandbox).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Topic workspace base', exact: true })).toHaveValue(workspaceName);
+  await expect(rootField).toHaveValue(workspaceRoot);
+  await expect(page.getByRole('combobox', { name: 'Topic workspace base', exact: true })).toHaveCount(0);
   expect(policy()).toEqual(complete);
   expect(savedAgent().DefaultSandboxProfileId ?? savedAgent().defaultSandboxProfileId).toBe(configuredSandboxId);
   await page.getByText('Allow saved agents to handle persistent topics.', { exact: false }).scrollIntoViewIfNeeded();

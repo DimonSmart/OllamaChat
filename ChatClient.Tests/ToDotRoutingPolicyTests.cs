@@ -1,9 +1,7 @@
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Api.Services.ToDot;
-using ChatClient.Application.Services;
 using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
-using Moq;
 
 namespace ChatClient.Tests;
 
@@ -42,16 +40,12 @@ public sealed class ToDotRoutingPolicyTests
     }
 
     [Fact]
-    public async Task RequiredResourcesMustBeApprovedAndEachTopicGetsItsOwnWorkspace()
+    public void RequiredResourcesUseApplicationRootAndEachTopicGetsItsOwnWorkspace()
     {
         var root = Directory.CreateTempSubdirectory("todot-policy-");
         try
         {
-            var workspace = Guid.NewGuid();
             var sandbox = Guid.NewGuid();
-            var resolver = new Mock<IWorkspaceResolver>(MockBehavior.Strict);
-            resolver.Setup(x => x.ResolveAsync(new WorkspaceSelection(WorkspaceId: workspace), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new ResolvedWorkspace(workspace, root.FullName));
             var descriptor = new AgentDefinitionDescriptor
             {
                 Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()),
@@ -59,49 +53,51 @@ public sealed class ToDotRoutingPolicyTests
                 RuntimeKind = AgentRuntimeKind.LlmAgent,
                 LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true }
             };
-            var token = TestContext.Current.CancellationToken;
-            var policy = new ToDotRoutingSettings();
-            Assert.Equal("TopicLaunchPolicyRequired", (await Assert.ThrowsAsync<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token))).Code);
+            var settings = new UserSettings { WorkspacesRoot = "" };
+            Assert.Equal("TopicLaunchPolicyRequired", Assert.Throws<ChatManagementException>(() =>
+                ToDotRoutingPolicy.PrepareResources(settings, descriptor)).Code);
             descriptor = descriptor with { ConfiguredSandboxProfileId = sandbox };
-            Assert.Equal("TopicLaunchPolicyRequired", (await Assert.ThrowsAsync<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token))).Code);
+            Assert.Equal("TopicLaunchPolicyRequired", Assert.Throws<ChatManagementException>(() =>
+                ToDotRoutingPolicy.PrepareResources(settings, descriptor)).Code);
             Assert.Empty(root.EnumerateFileSystemInfos());
-            policy.WorkspaceId = workspace;
-            var first = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token);
-            var second = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token);
+            settings.WorkspacesRoot = Path.Combine(root.FullName, "Workspaces");
+            var first = ToDotRoutingPolicy.PrepareResources(settings, descriptor);
+            var second = ToDotRoutingPolicy.PrepareResources(settings, descriptor);
             Assert.Equal(sandbox.ToString("D"), first.Sandbox);
             Assert.NotEqual(first.Workspace, second.Workspace);
             var otherSandbox = Guid.NewGuid();
             var otherAgent = descriptor with { Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()), ConfiguredSandboxProfileId = otherSandbox };
-            var other = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, otherAgent, resolver.Object, token);
+            var other = ToDotRoutingPolicy.PrepareResources(settings, otherAgent);
             Assert.Equal(otherSandbox.ToString("D"), other.Sandbox);
             Assert.NotEqual(first.Workspace, other.Workspace);
-            Assert.Equal(root.FullName, Path.GetDirectoryName(first.Workspace));
+            Assert.Equal(settings.WorkspacesRoot, Path.GetDirectoryName(first.Workspace));
             Assert.True(Directory.Exists(first.Workspace));
             if (!OperatingSystem.IsWindows())
-                Assert.Equal(File.GetUnixFileMode(root.FullName), File.GetUnixFileMode(first.Workspace!));
-            Assert.Equal(first, await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token, first.Workspace, sandbox, reuse: true));
-            Assert.Equal("TopicLaunchPolicyChanged", (await Assert.ThrowsAsync<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token, root.FullName, sandbox, reuse: true))).Code);
-            Assert.Equal("TopicLaunchPolicyChanged", (await Assert.ThrowsAsync<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token, first.Workspace, Guid.NewGuid(), reuse: true))).Code);
+                Assert.Equal(File.GetUnixFileMode(settings.WorkspacesRoot), File.GetUnixFileMode(first.Workspace!));
+            Assert.Equal(first, ToDotRoutingPolicy.PrepareResources(settings, descriptor, first.Workspace, sandbox, reuse: true));
+            Assert.Equal("TopicLaunchPolicyChanged", Assert.Throws<ChatManagementException>(() =>
+                ToDotRoutingPolicy.PrepareResources(settings, descriptor, root.FullName, sandbox, reuse: true)).Code);
+            Assert.Equal("TopicLaunchPolicyChanged", Assert.Throws<ChatManagementException>(() =>
+                ToDotRoutingPolicy.PrepareResources(settings, descriptor, first.Workspace, Guid.NewGuid(), reuse: true)).Code);
+
+            // A root change affects new topics, not the existing files or persisted path.
+            settings.WorkspacesRoot = Directory.CreateDirectory(Path.Combine(root.FullName, "NewRoot")).FullName;
+            Assert.Equal("TopicLaunchPolicyChanged", Assert.Throws<ChatManagementException>(() =>
+                ToDotRoutingPolicy.PrepareResources(settings, descriptor, first.Workspace, sandbox, reuse: true)).Code);
+            Assert.True(Directory.Exists(first.Workspace));
+            Assert.Equal(settings.WorkspacesRoot, Path.GetDirectoryName(ToDotRoutingPolicy.PrepareResources(settings, descriptor).Workspace));
         }
         finally { root.Delete(true); }
     }
 
     [Fact]
-    public async Task SharedProfileUsesOneRootPerToDotAndRejectsIncompatibleSpecialists()
+    public void SharedProfileUsesOneRootPerToDotAndRejectsIncompatibleSpecialists()
     {
         var root = Directory.CreateTempSubdirectory("todot-shared-policy-");
         try
         {
-            var workspace = Guid.NewGuid();
             var sandbox = Guid.NewGuid();
             var owner = Guid.NewGuid();
-            var resolver = new Mock<IWorkspaceResolver>();
-            resolver.Setup(x => x.ResolveAsync(new WorkspaceSelection(WorkspaceId: workspace), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new ResolvedWorkspace(workspace, root.FullName));
             var descriptor = new AgentDefinitionDescriptor
             {
                 Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()),
@@ -109,21 +105,24 @@ public sealed class ToDotRoutingPolicyTests
                 RuntimeKind = AgentRuntimeKind.LlmAgent,
                 LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true }
             };
-            var policy = new ToDotRoutingSettings { WorkspaceId = workspace, SharedSandboxProfileId = sandbox };
-            var token = TestContext.Current.CancellationToken;
-            var first = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token, toDotId: owner);
-            var second = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token, toDotId: owner);
-            var third = await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token, toDotId: Guid.NewGuid());
+            var settings = new UserSettings
+            {
+                WorkspacesRoot = root.FullName,
+                ToDotRouting = new ToDotRoutingSettings { SharedSandboxProfileId = sandbox }
+            };
+            var first = ToDotRoutingPolicy.PrepareResources(settings, descriptor, toDotId: owner);
+            var second = ToDotRoutingPolicy.PrepareResources(settings, descriptor, toDotId: owner);
+            var third = ToDotRoutingPolicy.PrepareResources(settings, descriptor, toDotId: Guid.NewGuid());
             Assert.Equal(sandbox.ToString("D"), first.Sandbox);
             Assert.NotEqual(first.Workspace, second.Workspace);
             Assert.Equal(Path.GetDirectoryName(first.Workspace), Path.GetDirectoryName(second.Workspace));
             Assert.NotEqual(Path.GetDirectoryName(first.Workspace), Path.GetDirectoryName(third.Workspace));
-            Assert.Equal(first, await ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor, resolver.Object, token,
+            Assert.Equal(first, ToDotRoutingPolicy.PrepareResources(settings, descriptor,
                 first.Workspace, sandbox, reuse: true, toDotId: owner));
             Assert.Throws<ChatManagementException>(() => ToDotRoutingPolicy.ValidateExistingWorkspace(Path.GetDirectoryName(third.Workspace)!, first.Workspace));
-            Assert.Equal("TopicLaunchPolicyChanged", (await Assert.ThrowsAsync<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResourcesAsync(policy, descriptor with { ConfiguredSandboxProfileId = Guid.NewGuid() },
-                    resolver.Object, token, toDotId: owner))).Code);
+            Assert.Equal("TopicLaunchPolicyChanged", Assert.Throws<ChatManagementException>(() =>
+                ToDotRoutingPolicy.PrepareResources(settings, descriptor with { ConfiguredSandboxProfileId = Guid.NewGuid() },
+                    toDotId: owner)).Code);
         }
         finally { root.Delete(true); }
     }

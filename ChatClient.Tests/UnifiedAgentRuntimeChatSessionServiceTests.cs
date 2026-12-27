@@ -1896,13 +1896,13 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             await manager.SendAsync(parent.Id, "first user request", cancellationToken: token);
             await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
-                dispatcher, Mock.Of<IWorkspaceResolver>(), "figvam", "Check build", token);
+                dispatcher, "figvam", "Check build", token);
             await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
-                dispatcher, Mock.Of<IWorkspaceResolver>(), "Spanish", "Practice thirty", token);
+                dispatcher, "Spanish", "Practice thirty", token);
             await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, rootIdentity, repository,
                 Mock.Of<IAgentDefinitionCatalog>(), Mock.Of<IAgentSessionDefinitionResolver>(), settings.Object,
-                dispatcher, Mock.Of<IWorkspaceResolver>(), "FIGVAM", "Check build", token);
+                dispatcher, "FIGVAM", "Check build", token);
             var tasks = (await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(root, token)).ToArray();
             Assert.Equal(2, tasks.Length);
             Assert.Equal(childA.Id, tasks[0].TopicChatId);
@@ -2068,7 +2068,6 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var chatRoot = Path.Combine(root.FullName, "Chats");
             var workspaceRoot = Directory.CreateDirectory(Path.Combine(root.FullName, "Workspaces")).FullName;
             var coder = Guid.NewGuid();
-            var workspaceId = Guid.NewGuid();
             var serverId = Guid.NewGuid();
             var sandboxProfile = Guid.NewGuid();
             var sandboxes = new TrackingSandboxSessionFactory();
@@ -2077,13 +2076,11 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var userSettings = new UserSettings
             {
                 SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = chatRoot },
-                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder], WorkspaceId = workspaceId }
+                WorkspacesRoot = workspaceRoot,
+                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder] }
             };
             var settings = new Mock<IUserSettingsService>();
             settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(userSettings);
-            var workspaceResolver = new Mock<IWorkspaceResolver>(MockBehavior.Strict);
-            workspaceResolver.Setup(x => x.ResolveAsync(new WorkspaceSelection(WorkspaceId: workspaceId), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new ResolvedWorkspace(workspaceId, workspaceRoot));
             var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
             var saved = new SavedChatService(settings.Object, repository);
             var title = new FirstMessageChatTitleGenerator();
@@ -2114,13 +2111,13 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var request = "Clone https://github.com/DimonSmart/DslKit.git and inspect README.md.";
             await manager.SendAsync(parent.Id, "Please inspect the repository we discussed.", cancellationToken: token);
             var queued = await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, parentIdentity, repository,
-                catalog.Object, childFixture.Resolver.Object, settings.Object, dispatcher, workspaceResolver.Object,
+                catalog.Object, childFixture.Resolver.Object, settings.Object, dispatcher,
                 "DslKit coding", request, token, agentId: coder.ToString("D"));
             var result = JsonSerializer.SerializeToElement(queued);
             Assert.Equal("Queued", result.GetProperty("status").GetString());
             var duplicate = JsonSerializer.SerializeToElement(await BuiltInToDotMcpServerTools.DelegateTopicAsync(
                 manager, parentIdentity, repository, catalog.Object, childFixture.Resolver.Object, settings.Object,
-                dispatcher, workspaceResolver.Object, "DslKit coding", request, token, agentId: coder.ToString("D")));
+                dispatcher, "DslKit coding", request, token, agentId: coder.ToString("D")));
             Assert.Equal(result.GetProperty("taskId").GetGuid(), duplicate.GetProperty("taskId").GetGuid());
             var childId = result.GetProperty("chatId").GetGuid();
             var document = (await saved.GetAsync(childId, token))!;
@@ -2159,7 +2156,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 var retryRequest = "Check README only, do not repeat the earlier failed action.";
                 var retry = JsonSerializer.SerializeToElement(await BuiltInToDotMcpServerTools.DelegateTopicAsync(
                     manager, parentIdentity, repository, catalog.Object, childFixture.Resolver.Object, settings.Object,
-                    dispatcher, workspaceResolver.Object, "DslKit coding", retryRequest, token, agentId: coder.ToString("D")));
+                    dispatcher, "DslKit coding", retryRequest, token, agentId: coder.ToString("D")));
                 Assert.Equal(childId, retry.GetProperty("chatId").GetGuid());
                 await Deliver(retry.GetProperty("taskId").GetGuid());
                 Assert.False(manager.GetSession(childId)!.Runtime.RequiresReset);
@@ -2178,7 +2175,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.Contains(parent.View.Messages, message => message.RawContent.Contains(task.Id.ToString("D")));
             Assert.True((await saved.GetAsync(childId, token))!.Launch.Overrides.IsToDotTopic);
             var denied = await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, parentIdentity, repository,
-                catalog.Object, childFixture.Resolver.Object, settings.Object, dispatcher, workspaceResolver.Object,
+                catalog.Object, childFixture.Resolver.Object, settings.Object, dispatcher,
                 "DslKit coding", request, token, agentId: ToDotAgentDefinitions.TopicId.ToString("D"));
             Assert.Equal("TopicAgentMismatch", Assert.IsType<ModelContextProtocol.Protocol.CallToolResult>(denied).StructuredContent!.Value.GetProperty("code").GetString());
         }
