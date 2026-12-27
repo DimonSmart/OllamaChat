@@ -1,5 +1,7 @@
 name: ToDot tool selection experiment
 on:
+  push:
+    branches: [experiment/tool-selection]
   pull_request:
     branches: [main]
     paths:
@@ -10,7 +12,7 @@ permissions:
   contents: read
 jobs:
   native-contract:
-    if: github.head_ref == 'experiment/tool-selection' || github.event_name == 'workflow_dispatch'
+    if: github.head_ref == 'experiment/tool-selection' || github.ref_name == 'experiment/tool-selection' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -43,7 +45,6 @@ jobs:
     env:
       OLLAMACHAT_TOOL_EVAL_MODEL: ${{ matrix.model }}
       OLLAMACHAT_TOOL_EVAL_URL: http://127.0.0.1:8080/v1/
-      OLLAMACHAT_TOOL_EVAL_OUTPUT: ${{ runner.temp }}/trials.jsonl
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
@@ -62,6 +63,7 @@ jobs:
       - name: Run real inference with native Harness and compare five strategies
         run: |
           set -euo pipefail
+          export OLLAMACHAT_TOOL_EVAL_OUTPUT="$RUNNER_TEMP/trials.jsonl"
           server=$(find "$RUNNER_TEMP/llama" -name llama-server -type f | head -1)
           test -x "$server"
           export LD_LIBRARY_PATH="$(dirname "$server"):${LD_LIBRARY_PATH:-}"
