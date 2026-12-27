@@ -25,6 +25,7 @@ public abstract class AgentModelBase
     public List<Guid> BackgroundAgentIds { get; set; } = [];
     public bool EnableShell { get; set; }
     public bool EnableFileMemory { get; set; }
+    public bool EnableDynamicToolSelection { get; set; }
     public bool ContinueUntilTodosComplete { get; set; }
     public int MaxTodoCompletionIterations { get; set; } = 10;
     public List<McpServerSessionBinding> McpServerBindings { get; set; } = [];
@@ -69,6 +70,7 @@ public abstract class AgentModelBase
         BackgroundAgentIds = source.BackgroundAgentIds.ToList();
         EnableShell = source.EnableShell;
         EnableFileMemory = source.EnableFileMemory;
+        EnableDynamicToolSelection = source.EnableDynamicToolSelection;
         ContinueUntilTodosComplete = source.ContinueUntilTodosComplete;
         MaxTodoCompletionIterations = source.MaxTodoCompletionIterations;
         RuntimeAgentId = source.RuntimeAgentId;

@@ -1,6 +1,7 @@
 using ChatClient.Application.Repositories;
 using ChatClient.Api.Services;
 using ChatClient.Api.Services.Sandbox;
+using ChatClient.Api.Services.Rag;
 using ChatClient.Api.Services.Dreaming;
 using ChatClient.Api.Services.ToDot;
 using ChatClient.Application.Services;
@@ -85,7 +86,8 @@ public sealed class AgenticRuntimeAgentFactory(
     IUserSettingsService? toDotSettings = null,
     DreamingService? dreaming = null,
     ChatSessionIdentity? sessionIdentity = null,
-    IAgentDefinitionCatalog? definitionCatalog = null)
+    IAgentDefinitionCatalog? definitionCatalog = null,
+    EmbeddedEmbeddingProviderPool? embeddingPool = null)
 {
     internal static async Task<string> ReadToDotTopicCatalogAsync(ISavedChatRepository repository,
         IUserSettingsService settings, ChatSessionIdentity? identity, Guid toDotId, CancellationToken token,
@@ -388,12 +390,20 @@ public sealed class AgenticRuntimeAgentFactory(
                 (request.RuntimeResources.IsToDotTopic || request.Agent.Id == ToDotAgentDefinitions.TopicId))
                 rootChatClient = new ToDotTopicContextChatClient(rootChatClient);
 
+            DynamicToolSelector? toolSelector = null;
+            if (request.Agent.EnableDynamicToolSelection && DynamicToolContextProvider.Candidates(toolSet) is { Length: > DynamicToolContextProvider.InitialLimit } candidates)
+            {
+                toolSelector = new DynamicToolSelector(candidates,
+                    DynamicToolSelector.EmbeddedProvider(embeddingPool ?? throw new InvalidOperationException("Local embedding provider is unavailable.")), logger);
+                resources.Own(toolSelector);
+            }
+
             var runtimeAgent = HarnessRuntimeAgentBuilder.Create(
                 rootChatClient, request, server, toolSet, knowledgeSearchService, hasConfiguredKnowledge,
                 ragConfiguration, todoProfile, agentModeProfile, fileAccessProfile,
                 workspaceStore, fileMemoryStore, shellExecutor, loggerFactory, compaction, ragTraceSink, skills.Source,
                 backgroundDefinitions.Select(static definition => definition.Agent).ToList(),
-                isBackgroundAgent: !includeBackgroundAgents, dreaming: dreamingContext);
+                isBackgroundAgent: !includeBackgroundAgents, dreaming: dreamingContext, toolSelector: toolSelector);
             return new HarnessAgentRuntimeDefinition(
                 runtimeAgent,
                 server,

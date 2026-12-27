@@ -17,7 +17,9 @@ internal sealed record AgenticRegisteredTool(
     string Source,
     string? BindingName,
     bool MayRequireUserInput,
-    AITool Tool);
+    AITool Tool,
+    string PurposeDescription,
+    bool IsBuiltIn);
 
 internal sealed record AgenticToolSet(
     IReadOnlyList<AITool> Tools,
@@ -97,7 +99,9 @@ internal static class AgenticToolSetBuilder
                 spec.Source,
                 spec.BindingName,
                 spec.MayRequireUserInput,
-                tool);
+                tool,
+                spec.PurposeDescription,
+                spec.IsBuiltIn);
         }
 
         return new AgenticToolSet(tools, metadataByName);
@@ -262,7 +266,9 @@ internal static class AgenticToolSetBuilder
         JsonElement? OutputSchema,
         bool MayRequireUserInput,
         Func<Dictionary<string, object?>, CancellationToken, Task<object>> ExecuteAsync,
-        bool ManagesOwnWaitBudget)
+        bool ManagesOwnWaitBudget,
+        string PurposeDescription,
+        bool IsBuiltIn)
     {
         public static AgenticToolSpec FromAppTool(AppToolDescriptor tool)
         {
@@ -283,7 +289,9 @@ internal static class AgenticToolSetBuilder
                 outputSchema,
                 tool.MayRequireUserInput,
                 tool.ExecuteAsync,
-                tool.ManagesOwnWaitBudget);
+                tool.ManagesOwnWaitBudget,
+                tool.PurposeDescription ?? tool.Description,
+                tool.IsBuiltIn);
         }
     }
 }

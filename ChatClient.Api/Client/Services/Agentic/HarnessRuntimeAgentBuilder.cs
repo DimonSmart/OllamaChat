@@ -39,7 +39,8 @@ internal static class HarnessRuntimeAgentBuilder
         AgentSkillsSource? skillsSource,
         IReadOnlyList<AIAgent> backgroundAgents,
         bool isBackgroundAgent,
-        DreamingChatContext? dreaming = null)
+        DreamingChatContext? dreaming = null,
+        DynamicToolSelector? toolSelector = null)
     {
         // Harness owns the function-invocation loop, session history and compaction.
         // The direct-chat service must not rebuild any of that state from its UI transcript.
@@ -101,6 +102,9 @@ internal static class HarnessRuntimeAgentBuilder
                 request.Agent.AgentId, isBackgroundAgent);
             registeredTools.Add(shellFunction);
         }
+
+        if (toolSelector is not null)
+            new DynamicToolContextProvider(toolSelector, DynamicToolContextProvider.Candidates(toolSet)).Configure(agentOptions);
 
         ConfigureTodoCompletionLoop(agentOptions, request.Agent);
 
