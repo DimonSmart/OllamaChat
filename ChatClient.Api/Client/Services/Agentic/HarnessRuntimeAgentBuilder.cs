@@ -299,7 +299,8 @@ internal static class HarnessRuntimeAgentBuilder
             // The executor always runs Bash in the Linux sandbox, even on a Windows host.
             providers.Add(new ShellEnvironmentProvider(shellExecutor, new ShellEnvironmentProviderOptions
             {
-                OverrideFamily = ShellFamily.Posix
+                OverrideFamily = ShellFamily.Posix,
+                InstructionsFormatter = snapshot => ShellEnvironmentProvider.DefaultInstructionsFormatter(snapshot with { OSDescription = "a Linux sandbox" })
             }));
         }
 
