@@ -669,6 +669,9 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         (_parameters?.Overrides.IsToDotTopic == true || ToDotAgentDefinitions.IsTopic(_parameters?.RuntimeReference?.Id));
     internal Task SaveToDotCheckpointAsync() => CheckpointCurrentAsync();
     internal bool CanRecoverInterruptedToDot => RequiresReset && (IsToDotRoot || IsToDotTopic) && _identity.SavedAddress is not null;
+    internal bool HasSharedAutoApproval => _sandboxSession?.AutoApproveShellCommands == true &&
+        ParentChatId is Guid owner && _parameters?.Overrides.WorkspacePath is { } workspace &&
+        ToDotRoutingPolicy.IsSharedWorkspace(workspace, owner);
     internal bool IsDirectSavedAgent => _parameters?.RuntimeReference?.Kind == AgentDefinitionKind.SavedAgent;
 
     internal Task SendFromTimerAsync(Guid timerId, string text, CancellationToken cancellationToken = default) =>

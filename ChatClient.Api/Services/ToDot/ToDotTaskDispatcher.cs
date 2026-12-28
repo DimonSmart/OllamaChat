@@ -1,5 +1,6 @@
 using ChatClient.Api.Client.Services.Agentic;
 using ChatClient.Application.Services;
+using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Domain.Models;
 using Microsoft.Extensions.Hosting;
 
@@ -11,6 +12,7 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
     internal SemaphoreSlim RouteGate { get; } = new(1, 1);
     private readonly HashSet<Guid> liveRuns = [];
     private readonly HashSet<Guid> liveDeliveries = [];
+    private readonly HashSet<string> reportedInvalidRecords = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -22,17 +24,18 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
                 await using var scope = scopes.CreateAsyncScope();
                 var settings = scope.ServiceProvider.GetRequiredService<IUserSettingsService>();
                 var saved = scope.ServiceProvider.GetRequiredService<ISavedChatService>();
+                var catalog = scope.ServiceProvider.GetRequiredService<IAgentDefinitionCatalog>();
                 var root = Path.GetFullPath((await settings.GetSettingsAsync(stoppingToken)).SavedChats.StorageRoot);
                 var roots = chats.GetSessions().Where(c => c.Runtime.IsToDotRoot)
                     .Select(c => c.Runtime.SavedStorageRoot).OfType<string>().Append(root)
                     .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
                 foreach (var storage in roots)
-                    foreach (var task in await ToDotTaskStore.ReadAsync(storage, stoppingToken, includeDelivered: false))
+                    foreach (var task in await ToDotTaskStore.ReadAsync(storage, stoppingToken, includeDelivered: false, onInvalidRecord: ReportInvalidRecord))
                     {
                         if (task.State is ToDotTaskState.Delivered or ToDotTaskState.DeliveryFailed)
                             continue;
                         try
-                        { await AdvanceAsync(storage, task, saved, stoppingToken); }
+                        { await AdvanceAsync(storage, task, saved, settings, catalog, stoppingToken); }
                         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
                         catch (Exception ex) { logger.LogWarning(ex, "ToDot task {TaskId} could not advance.", task.Id); }
                     }
@@ -45,21 +48,53 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
         }
     }
 
-    private async Task<ManagedChatSession?> OpenAsync(string root, Guid id, ISavedChatService saved, CancellationToken token)
+    private void ReportInvalidRecord(string path, Exception ex)
     {
-        if (chats.GetSession(id) is { } current)
-            return ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(root, current.Runtime.SavedStorageRoot) ? current : null;
-        var document = await saved.GetAsync(root, id, token);
-        return document is null ? null : await chats.RestoreAsync(document, token);
+        if (reportedInvalidRecords.Add(path))
+            logger.LogWarning("Skipping invalid ToDot task record {Path}: {ErrorType}", path, ex.GetType().Name);
     }
 
-    internal async Task AdvanceAsync(string root, ToDotTask task, ISavedChatService saved, CancellationToken token)
+    private async Task<ManagedChatSession?> OpenAsync(string root, Guid id, ISavedChatService saved, CancellationToken token)
     {
+        var document = await saved.GetAsync(root, id, token);
+        if (document is null)
+            return null;
+        if (chats.GetSession(id) is { } current)
+            return ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(root, current.Runtime.SavedStorageRoot) ? current : null;
+        return await chats.RestoreAsync(document, token);
+    }
+
+    internal async Task AdvanceAsync(string root, ToDotTask task, ISavedChatService saved,
+        IUserSettingsService settings, IAgentDefinitionCatalog catalog, CancellationToken token)
+    {
+        // A queue can retain work while autosave is paused, but cannot start new turns
+        // that have no durable checkpoint. Already running work is not replayed.
+        var configuration = await settings.GetSettingsAsync(token);
+        if (!configuration.SavedChats.AutoSaveEnabled && task.State is (ToDotTaskState.Queued or ToDotTaskState.Ready))
+            return;
         Task Save(ToDotTask value) => ToDotTaskStore.SaveAsync(root, value, token);
         switch (task.State)
         {
             case ToDotTaskState.Queued:
                 {
+                    var document = await saved.GetAsync(root, task.TopicChatId, token);
+                    if (document is null)
+                    {
+                        await Save(task with { State = ToDotTaskState.Ready, Error = "Topic was removed." });
+                        return;
+                    }
+                    try
+                    {
+                        await ToDotRoutingPolicy.ValidateSavedTopicAsync(configuration, catalog, document, task.ToDotChatId, null, token);
+                        if (chats.GetSession(task.TopicChatId)?.Runtime.HasSharedAutoApproval == true &&
+                            !configuration.ToDotRouting.SharedSandboxAutoApprove)
+                            throw new ChatManagementException("TopicLaunchPolicyChanged", "Close and reopen the topic to apply changed shell approval settings.");
+                    }
+                    catch (ChatManagementException ex)
+                    {
+                        await Save(task with { State = ToDotTaskState.Ready, Error = ex.Message });
+                        return;
+                    }
                     var parent = await OpenAsync(root, task.ToDotChatId, saved, token);
                     var topic = await OpenAsync(root, task.TopicChatId, saved, token);
                     if (parent is null || !parent.Runtime.IsToDotRoot || topic is null || topic.ParentChatId != task.ToDotChatId || !topic.Runtime.IsToDotTopic)

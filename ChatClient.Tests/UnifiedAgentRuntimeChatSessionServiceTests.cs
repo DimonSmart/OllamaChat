@@ -1910,7 +1910,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.All(tasks, task => Assert.Equal("first user request", task.OriginalUserMessage));
             Assert.All(tasks, task => Assert.NotNull(task.OriginalMessageId));
             foreach (var task in tasks)
-                await dispatcher.AdvanceAsync(root, task, saved, token);
+                await dispatcher.AdvanceAsync(root, task, saved, settings.Object, Mock.Of<IAgentDefinitionCatalog>(), token);
             await Task.WhenAll(a.ChatClient.FirstCallStarted.Task, b.ChatClient.FirstCallStarted.Task).WaitAsync(token);
             Assert.True(childA.IsBusy);
             Assert.True(childB.IsBusy);
@@ -1959,7 +1959,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                     if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered)
                         return;
                     Assert.NotEqual(ChatClient.Api.Services.ToDot.ToDotTaskState.DeliveryFailed, current.State);
-                    await dispatcher.AdvanceAsync(root, current, saved, timeout.Token);
+                    await dispatcher.AdvanceAsync(root, current, saved, settings.Object, Mock.Of<IAgentDefinitionCatalog>(), timeout.Token);
                     await Task.Delay(20, timeout.Token);
                 }
             }
@@ -2131,6 +2131,18 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             childFixture.ChatClient.FailFirstCall = failFirstTask;
             Assert.Equal(request, task.Request);
             Assert.Equal("Please inspect the repository we discussed.", task.OriginalUserMessage);
+            userSettings.SavedChats.AutoSaveEnabled = false;
+            var paused = await BuiltInToDotMcpServerTools.DelegateTopicAsync(manager, parentIdentity, repository,
+                catalog.Object, childFixture.Resolver.Object, settings.Object, dispatcher,
+                "DslKit coding", "A new request while autosave is off", token);
+            Assert.Equal("SavedChatsRequired", Assert.IsType<ModelContextProtocol.Protocol.CallToolResult>(paused).StructuredContent!.Value.GetProperty("code").GetString());
+            var report = await BuiltInToDotMcpServerTools.ReportAsync(manager, childIdentity, saved, "No durable report", token);
+            Assert.Equal("SavedChatsRequired", Assert.IsType<ModelContextProtocol.Protocol.CallToolResult>(report).StructuredContent!.Value.GetProperty("code").GetString());
+            await dispatcher.AdvanceAsync(chatRoot, task, saved, settings.Object, catalog.Object, token);
+            Assert.Equal(ChatClient.Api.Services.ToDot.ToDotTaskState.Queued,
+                Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token)).State);
+            Assert.Empty(childFixture.ChatClient.Requests);
+            userSettings.SavedChats.AutoSaveEnabled = true;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
             async Task Deliver(Guid taskId)
@@ -2142,7 +2154,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                     if (current.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered)
                         return;
                     Assert.NotEqual(ChatClient.Api.Services.ToDot.ToDotTaskState.DeliveryFailed, current.State);
-                    await dispatcher.AdvanceAsync(chatRoot, current, saved, timeout.Token);
+                    await dispatcher.AdvanceAsync(chatRoot, current, saved, settings.Object, catalog.Object, timeout.Token);
                     await Task.Delay(20, timeout.Token);
                 }
             }
@@ -2178,6 +2190,27 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 catalog.Object, childFixture.Resolver.Object, settings.Object, dispatcher,
                 "DslKit coding", request, token, agentId: ToDotAgentDefinitions.TopicId.ToString("D"));
             Assert.Equal("TopicAgentMismatch", Assert.IsType<ModelContextProtocol.Protocol.CallToolResult>(denied).StructuredContent!.Value.GetProperty("code").GetString());
+            // A queued request must recheck the user's agent allowlist even when the child is already open.
+            var next = JsonSerializer.SerializeToElement(await BuiltInToDotMcpServerTools.DelegateTopicAsync(
+                manager, parentIdentity, repository, catalog.Object, childFixture.Resolver.Object, settings.Object,
+                dispatcher, "DslKit coding", "Do another inspection", token, agentId: coder.ToString("D")));
+            var nextId = next.GetProperty("taskId").GetGuid();
+            var before = childFixture.ChatClient.Requests.Count;
+            userSettings.ToDotRouting.AgentTemplateIds.Clear();
+            await Deliver(nextId);
+            Assert.Equal(before, childFixture.ChatClient.Requests.Count);
+            var rejected = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token), candidate => candidate.Id == nextId);
+            Assert.Contains("no longer allowed", rejected.Error);
+            userSettings.ToDotRouting.AgentTemplateIds.Add(coder);
+            var moved = JsonSerializer.SerializeToElement(await BuiltInToDotMcpServerTools.DelegateTopicAsync(
+                manager, parentIdentity, repository, catalog.Object, childFixture.Resolver.Object, settings.Object,
+                dispatcher, "DslKit coding", "Use the old workspace", token, agentId: coder.ToString("D")));
+            var movedId = moved.GetProperty("taskId").GetGuid();
+            userSettings.WorkspacesRoot = Directory.CreateDirectory(Path.Combine(root.FullName, "NewRoot")).FullName;
+            await Deliver(movedId);
+            Assert.Equal(before, childFixture.ChatClient.Requests.Count);
+            var invalidWorkspace = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token), candidate => candidate.Id == movedId);
+            Assert.Contains("outside the configured", invalidWorkspace.Error);
         }
         finally { root.Delete(true); }
     }

@@ -87,6 +87,11 @@ internal sealed class BuiltInToDotMcpServerTools
             await dispatcher.RouteGate.WaitAsync(cancellationToken);
             try
             {
+                var configuration = await settings.GetSettingsAsync(cancellationToken);
+                if (!configuration.SavedChats.AutoSaveEnabled)
+                    throw new ChatManagementException("SavedChatsRequired", "Enable Saved Chats autosave before delegating ToDot work.");
+                if (await repository.GetAsync(storage, root.Id, cancellationToken) is null)
+                    throw new ChatManagementException("ToDotRequired", "This ToDot's saved chat was removed.");
                 var outstanding = await ToDotTaskStore.ReadAsync(storage, cancellationToken, includeDelivered: false);
                 if (outstanding.Count(t => t.ToDotChatId == root.Id && t.State is not ToDotTaskState.DeliveryFailed and not ToDotTaskState.Delivered) >= 64)
                     throw new ChatManagementException("TaskLimit", "Too many outstanding ToDot tasks; wait for existing work.");
@@ -94,24 +99,14 @@ internal sealed class BuiltInToDotMcpServerTools
                     .Where(t => t.ParentChatId == root.Id && string.Equals(t.Title, topic, StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (existing.Length > 1)
                     throw new ChatManagementException("AmbiguousTopic", "More than one child has this title; rename one in Chats.");
-                var configuration = await settings.GetSettingsAsync(cancellationToken);
                 var policy = configuration.ToDotRouting;
                 Guid id;
                 if (existing.Length == 1)
                 {
                     var saved = existing[0];
-                    var selected = ToDotRoutingPolicy.ChooseAgent(policy, agentId, saved.RuntimeReference?.Id ?? "");
-                    if (selected != ToDotAgentDefinitions.TopicId)
-                    {
-                        var document = await repository.GetAsync(storage, saved.Id, cancellationToken)
-                            ?? throw new ChatManagementException("TopicUnavailable", "The saved topic no longer exists.");
-                        if (!document.Launch.Overrides.IsToDotTopic)
-                            throw new ChatManagementException("TopicAgentMismatch", "This chat is not a persistent ToDot topic; choose another title.");
-                        var descriptor = await catalog.FindAsync(ToDotRoutingPolicy.Reference(selected), cancellationToken)
-                            ?? throw new ChatManagementException("AgentNotFound", "The saved topic agent is unavailable.");
-                        ToDotRoutingPolicy.PrepareResources(configuration, descriptor,
-                            document.Launch.Overrides.WorkspacePath, document.Launch.Overrides.SandboxProfileId, reuse: true, toDotId: root.Id);
-                    }
+                    var document = await repository.GetAsync(storage, saved.Id, cancellationToken)
+                        ?? throw new ChatManagementException("TopicUnavailable", "The saved topic no longer exists.");
+                    await ToDotRoutingPolicy.ValidateSavedTopicAsync(configuration, catalog, document, root.Id, agentId, cancellationToken);
                     id = saved.Id;
                     topic = saved.Title;
                 }
@@ -198,6 +193,8 @@ internal sealed class BuiltInToDotMcpServerTools
         BuiltInChatManagementMcpServerTools.SafeAsync(async () =>
         {
             var chat = Topic(manager, identity);
+            if (!await saved.IsAutoSaveEnabledAsync(cancellationToken))
+                throw new ChatManagementException("SavedChatsRequired", "Enable Saved Chats autosave before reporting ToDot results.");
             var rootId = chat.ParentChatId!.Value;
             var root = await saved.GetAsync(chat.Runtime.SavedStorageRoot!, rootId, cancellationToken);
             if (!ToDotAgentDefinitions.IsToDot(root?.Launch.RuntimeReference?.Id))

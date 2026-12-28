@@ -52,6 +52,25 @@ public sealed class DreamingIdleTests
     }
 
     [Fact]
+    public async Task WorkerRetriesTransientFailureWithoutAnotherUserTurn()
+    {
+        await using var fixture = new IdleFixture();
+        var token = TestContext.Current.CancellationToken;
+        var chat = fixture.CreateChat();
+        await fixture.Repository.SaveAsync(fixture.Root, chat, token);
+        fixture.Clock.Now = fixture.Clock.Now.AddMinutes(15);
+        fixture.Response = () => throw new IOException("Model temporarily unavailable.");
+        await fixture.Worker.ScanOnceAsync(token);
+        Assert.Equal(1, fixture.ModelCalls);
+        fixture.Response = IdleFixture.EmptyResponse;
+        fixture.Clock.Now = fixture.Clock.Now.AddSeconds(30);
+        await fixture.Worker.ScanOnceAsync(token);
+        Assert.Equal(2, fixture.ModelCalls);
+        await fixture.Worker.ScanOnceAsync(token);
+        Assert.Equal(2, fixture.ModelCalls);
+    }
+
+    [Fact]
     public async Task WorkerDefersAStaleCatalogueVersionWithoutInference()
     {
         await using var fixture = new IdleFixture();

@@ -36,7 +36,7 @@ internal static class ToDotTaskStore
         finally { File.Delete(temporary); }
     }
 
-    public static async Task<IReadOnlyList<ToDotTask>> ReadAsync(string root, CancellationToken token, bool includeDelivered = true)
+    public static async Task<IReadOnlyList<ToDotTask>> ReadAsync(string root, CancellationToken token, bool includeDelivered = true, Action<string, Exception>? onInvalidRecord = null)
     {
         var directory = DirectoryPath(root);
         if (!Directory.Exists(directory))
@@ -51,10 +51,18 @@ internal static class ToDotTaskStore
             token.ThrowIfCancellationRequested();
             try
             {
-                if (JsonSerializer.Deserialize<ToDotTask>(await File.ReadAllTextAsync(path, token)) is { } task)
-                    tasks.Add(task);
+                var task = JsonSerializer.Deserialize<ToDotTask>(await File.ReadAllTextAsync(path, token));
+                if (task is null || task.Id == Guid.Empty || task.ToDotChatId == Guid.Empty || task.TopicChatId == Guid.Empty ||
+                    string.IsNullOrWhiteSpace(task.Topic) || string.IsNullOrWhiteSpace(task.Request) || !Enum.IsDefined(task.State))
+                    throw new JsonException("Incomplete ToDot task record.");
+                tasks.Add(task);
             }
             catch (FileNotFoundException) { }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+            {
+                // Leave the record for manual repair; one bad file must not block other requests.
+                onInvalidRecord?.Invoke(path, ex);
+            }
         }
         return tasks.GroupBy(t => t.Id).Select(g => g.OrderByDescending(t => t.State).First())
             .OrderBy(t => t.Created).ThenBy(t => t.Id).ToArray();

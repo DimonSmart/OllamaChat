@@ -36,6 +36,26 @@ public sealed class ToDotStorageCompatibilityTests
     }
 
     [Fact]
+    public async Task InvalidRecordDoesNotBlockHealthyTaskOrRemoveTheOriginal()
+    {
+        var root = Directory.CreateTempSubdirectory("todot-corrupt-task-");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var task = new ToDotTask(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Topic", "Request", DateTimeOffset.UtcNow);
+            await ToDotTaskStore.SaveAsync(root.FullName, task, token);
+            var paths = new[] { Path.Combine(root.FullName, ".dot-tasks", "truncated.json"), Path.Combine(root.FullName, ".dot-tasks", "incomplete.json") };
+            await File.WriteAllTextAsync(paths[0], "{", token);
+            await File.WriteAllTextAsync(paths[1], "{}", token);
+            var invalid = new List<string>();
+            Assert.Equal(task, Assert.Single(await ToDotTaskStore.ReadAsync(root.FullName, token, onInvalidRecord: (path, _) => invalid.Add(path))));
+            Assert.Equal(paths.Order(), invalid.Order());
+            Assert.All(paths, path => Assert.True(File.Exists(path)));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task OldDurableTaskCanBeRecoveredAndDeliveredWithoutChangingItsIdentity()
     {
         var root = Directory.CreateTempSubdirectory("todot-format-").FullName;

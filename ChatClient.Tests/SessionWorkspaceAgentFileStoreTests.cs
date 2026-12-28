@@ -39,6 +39,31 @@ public sealed class SessionWorkspaceAgentFileStoreTests
     }
 
     [Fact]
+    public async Task IsolatedStoreRejectsAnAncestorRedirectAfterOpening()
+    {
+        var root = Directory.CreateTempSubdirectory("workspace-ancestor-");
+        try
+        {
+            var parent = Directory.CreateDirectory(Path.Combine(root.FullName, "parent")).FullName;
+            var workspace = Directory.CreateDirectory(Path.Combine(parent, "workspace")).FullName;
+            var outside = Directory.CreateDirectory(Path.Combine(root.FullName, "outside")).FullName;
+            var outsideWorkspace = Directory.CreateDirectory(Path.Combine(outside, "workspace")).FullName;
+            var store = new SessionWorkspaceAgentFileStore(workspace, strictWorkspaceBoundary: true);
+            Directory.Move(parent, parent + "-original");
+            try
+            { Directory.CreateSymbolicLink(parent, outside); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or PlatformNotSupportedException or IOException) { return; }
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.WriteAsync("escaped.txt", "no", TestContext.Current.CancellationToken));
+            Assert.False(File.Exists(Path.Combine(outsideWorkspace, "escaped.txt")));
+            // A new explicitly selected workspace may legitimately have a stable ancestor link.
+            var stable = new SessionWorkspaceAgentFileStore(workspace, strictWorkspaceBoundary: true);
+            await stable.WriteAsync("allowed.txt", "yes", TestContext.Current.CancellationToken);
+            Assert.Equal("yes", await File.ReadAllTextAsync(Path.Combine(outsideWorkspace, "allowed.txt"), TestContext.Current.CancellationToken));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task SharedRootUsesTopicDefaultsAndExplicitSiblingPaths()
     {
         var baseDirectory = Directory.CreateTempSubdirectory("todot-file-access-");
