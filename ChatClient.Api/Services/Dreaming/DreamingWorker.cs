@@ -53,7 +53,7 @@ internal sealed class DreamingWorker(DreamingService dreaming, ISavedChatReposit
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    checkedAt[(root, summary.Id)] = activity;
+                    // Retry at the next normal scan, without marking a failed inference as processed.
                     logger.LogWarning("Dreaming failed for chat {ChatId}: {ErrorType}", summary.Id, ex.GetType().Name);
                 }
             }

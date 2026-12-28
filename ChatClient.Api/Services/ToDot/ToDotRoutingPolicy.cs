@@ -83,6 +83,22 @@ internal static class ToDotRoutingPolicy
         return requested ?? ToDotAgentDefinitions.TopicId;
     }
 
+    internal static async Task ValidateSavedTopicAsync(UserSettings configuration, IAgentDefinitionCatalog catalog,
+        SavedChatDocument document, Guid owner, string? requestedAgentId, CancellationToken token)
+    {
+        var selected = ChooseAgent(configuration.ToDotRouting, requestedAgentId, document.Launch.RuntimeReference?.Id ?? "");
+        if (document.ParentChatId != owner || document.Launch.RuntimeReference?.Kind != "SavedAgent" ||
+            !document.Launch.Overrides.IsToDotTopic && selected != ToDotAgentDefinitions.TopicId)
+            throw new ChatManagementException("TopicAgentMismatch", "This chat is not a persistent ToDot topic; choose another title.");
+        // The default topic stays available. A specialist must still satisfy today's launch policy.
+        if (selected == ToDotAgentDefinitions.TopicId)
+            return;
+        var descriptor = await catalog.FindAsync(Reference(selected), token)
+            ?? throw new ChatManagementException("AgentNotFound", "The saved topic agent is unavailable.");
+        PrepareResources(configuration, descriptor, document.Launch.Overrides.WorkspacePath,
+            document.Launch.Overrides.SandboxProfileId, reuse: true, toDotId: owner);
+    }
+
     internal static (string? Workspace, string? Sandbox) PrepareResources(UserSettings configuration,
         AgentDefinitionDescriptor descriptor, string? existingWorkspace = null,
         Guid? existingSandbox = null, bool reuse = false, Guid? toDotId = null)

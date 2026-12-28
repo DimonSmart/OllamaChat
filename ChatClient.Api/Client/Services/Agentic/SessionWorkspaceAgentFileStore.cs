@@ -10,6 +10,7 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
     private AgentFileStore _inner;
     private readonly bool _strictWorkspaceBoundary;
     private readonly string? _sharedRoot;
+    private readonly string? _physicalRoot;
     internal const string SharedRootAlias = "@workspace";
 
     public SessionWorkspaceAgentFileStore(string workspace, bool strictWorkspaceBoundary = false, string? sharedRoot = null)
@@ -17,6 +18,8 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
         WorkspacePath = ValidateWorkspace(workspace);
         _sharedRoot = sharedRoot is null ? null : ValidateWorkspace(sharedRoot);
         _strictWorkspaceBoundary = strictWorkspaceBoundary || _sharedRoot is not null;
+        if (_strictWorkspaceBoundary)
+            _physicalRoot = ResolvePhysicalDirectory(WorkspaceRootPath);
         if (_sharedRoot is not null)
         {
             CheckPath(Path.GetRelativePath(_sharedRoot, WorkspacePath));
@@ -102,8 +105,9 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
             return;
 
         var root = WorkspaceRootPath;
-        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
-            throw new UnauthorizedAccessException("The workspace root cannot be a filesystem alias.");
+        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0 ||
+            !ChatSessionRuntimeBuilder.HaveSameWorkspace(_physicalRoot!, ResolvePhysicalDirectory(root)))
+            throw new UnauthorizedAccessException("The isolated workspace root or its ancestors have changed.");
         var full = Path.GetFullPath(Path.IsPathFullyQualified(path)
             ? path : Path.Combine(root, path));
         var relative = Path.GetRelativePath(root, full);
@@ -134,6 +138,18 @@ public sealed class SessionWorkspaceAgentFileStore : AgentFileStore
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
         }
+    }
+
+    private static string ResolvePhysicalDirectory(string path)
+    {
+        var directory = new DirectoryInfo(path);
+        if (directory.Parent is not { } parent)
+            return directory.FullName;
+        // Resolve ancestors before the leaf; a link above the approved root can otherwise
+        // redirect the whole store. Existing system aliases (e.g. /var on macOS) are fine.
+        var physical = new DirectoryInfo(Path.Combine(ResolvePhysicalDirectory(parent.FullName), directory.Name));
+        return physical.ResolveLinkTarget(returnFinalTarget: true) is { } target
+            ? ResolvePhysicalDirectory(target.FullName) : physical.FullName;
     }
 
     public static string ValidateWorkspace(string? workspace)
