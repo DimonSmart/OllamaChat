@@ -1,6 +1,6 @@
 # LLM Context Timeline
 
-The **Context** tab in the existing Trace drawer shows individual model-client calls for a chat run. It is intended for diagnosing Harness requests, not for editing conversation state.
+The single **Context** tab in Session Inspector shows individual model-client calls, input usage, compaction, and session resources (workspace, file memory and sandbox) in one place. **Trace** is a separate sibling tab for execution spans; linked calls can navigate directly between the two without a nested tab bar.
 
 ## Capture and accuracy
 
