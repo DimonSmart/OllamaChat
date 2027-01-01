@@ -40,6 +40,7 @@ internal sealed class SavedChatRestorer(
                 WorkspacePath = chat.Launch.Overrides.WorkspacePath,
                 SandboxProfileId = chat.Launch.Overrides.SandboxProfileId,
                 IsToDotTopic = chat.Launch.Overrides.IsToDotTopic,
+                ToDotExecution = chat.Launch.Overrides.ToDotExecution?.Snapshot(),
                 McpServerBindings = chat.Launch.Overrides.McpServerBindings?.Select(static binding => binding.Clone()).ToList()
             }
         };
@@ -77,6 +78,7 @@ internal sealed class SavedChatRestorer(
                 !ChatSessionRuntimeBuilder.HaveEquivalentWorkspacePaths(resolutionRequest.Overrides.WorkspacePath, nativeSnapshot.Overrides.WorkspacePath) ||
                 resolutionRequest.Overrides.SandboxProfileId != nativeSnapshot.Overrides.SandboxProfileId ||
                 resolutionRequest.Overrides.IsToDotTopic != nativeSnapshot.Overrides.IsToDotTopic ||
+                !ToDotExecutionSettings.Equivalent(resolutionRequest.Overrides.ToDotExecution, nativeSnapshot.Overrides.ToDotExecution) ||
                 resolutionRequest.Overrides.IsToDotTopic && chat.ParentChatId is null ||
                 !HaveEquivalentMcpBindings(resolutionRequest.Overrides.McpServerBindings, nativeSnapshot.Overrides.McpServerBindings))
                 throw new InvalidOperationException("The saved Harness session is incompatible with its saved launch configuration.");

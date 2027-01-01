@@ -95,6 +95,8 @@ public sealed class AgenticRuntimeAgentFactory(
     {
         var configuration = await settings.GetSettingsAsync(token);
         var storage = identity?.SavedAddress?.StorageRoot ?? configuration.SavedChats.StorageRoot;
+        var owner = await repository.GetAsync(storage, toDotId, token);
+        var policy = owner?.Launch.Overrides.ToDotExecution ?? ToDotExecutionSettings.FromDefaults(configuration);
         var topics = (await repository.GetAllAsync(storage, token))
             .Where(t => t.ParentChatId == toDotId).ToArray();
         return System.Text.Json.JsonSerializer.Serialize(new
@@ -106,7 +108,7 @@ public sealed class AgenticRuntimeAgentFactory(
                 agentId = t.RuntimeReference?.Id,
                 agentName = t.AgentName
             }),
-            allowedAgents = catalog is null ? [] : await ToDotRoutingPolicy.DescribeAgentsAsync(configuration, catalog, token),
+            allowedAgents = catalog is null ? [] : await ToDotRoutingPolicy.DescribeAgentsAsync(policy, catalog, token),
             hasMore = topics.Length > 32
         });
     }
@@ -325,11 +327,10 @@ public sealed class AgenticRuntimeAgentFactory(
                 else if (sandbox is null && request.RuntimeResources.ToDotOwnerId is Guid owner &&
                     ToDotRoutingPolicy.IsSharedWorkspace(workspacePath, owner))
                 {
-                    var settings = await (toDotSettings ?? throw new InvalidOperationException("ToDot settings are required.")).GetSettingsAsync(cancellationToken);
-                    if (settings.ToDotRouting.SharedSandboxProfileId is null)
-                        throw new InvalidOperationException("Restore ToDot's shared workspace configuration before reopening this topic.");
+                    var policy = request.RuntimeResources.ToDotExecution ??
+                        ToDotExecutionSettings.FromDefaults(await (toDotSettings ?? throw new InvalidOperationException("ToDot settings are required.")).GetSettingsAsync(cancellationToken));
                     sharedWorkspaceRoot = ToDotRoutingPolicy.SharedWorkspaceRoot(
-                        ToDotRoutingPolicy.WorkspacesRoot(settings.WorkspacesRoot, create: false), owner, create: false);
+                        ToDotRoutingPolicy.WorkspacesRoot(policy.WorkspacesRoot, create: false), owner, create: false);
                     ToDotRoutingPolicy.ValidateExistingWorkspace(sharedWorkspaceRoot, workspacePath);
                 }
             }

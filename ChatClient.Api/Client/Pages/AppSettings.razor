@@ -57,7 +57,7 @@
                 </AppSection>
 
                 <AppSection Title="ToDot">
-                    <MudText Typo="Typo.caption">Allow saved agents to handle persistent topics. Other topics use the built-in Topic Agent. A specialized agent retains its own tools and model.</MudText>
+                    <MudText Typo="Typo.caption">Defaults for new ToDots. Each ToDot can choose its own allowed agents and Docker profile at launch. Specialists retain instructions, tools and model; ToDot owns their execution environment.</MudText>
                     <AgentHierarchyPicker TItem="AgentTemplateDefinition" Items="@AvailableTopicAgents()"
                                           Name="@(agent => agent.AgentName)" Description="@(agent => agent.Summary)"
                                           Label="Allow topic agent" OnSelected="AllowTopicAgent" />
@@ -71,17 +71,17 @@
                         </MudChipSet>
                     }
                     <MudSelect T="Guid?" @bind-Value="_settings.ToDotRouting.SharedSandboxProfileId" Label="Shared ToDot Docker profile" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" ToStringFunc="SharedProfileLabel">
-                        <MudSelectItem T="Guid?" Value="@((Guid?)null)">Isolated topic containers</MudSelectItem>
+                        <MudSelectItem T="Guid?" Value="@((Guid?)null)">No Docker (file-only topics)</MudSelectItem>
                         @foreach (var profile in _sharedProfiles)
                         { <MudSelectItem T="Guid?" Value="@((Guid?)profile.Id)">@profile.Name</MudSelectItem> }
                     </MudSelect>
-                    <MudText Typo="Typo.caption">Choosing a shared profile allows all participating topics of one ToDot to access the same container and files. Each topic has its own working directory and shell. Existing isolated topics are not moved automatically; create a new topic to adopt sharing. Shell approvals remain explicit unless enabled below.</MudText>
+                    <MudText Typo="Typo.caption">The chosen Docker profile is the default for new ToDots. Their specialists share one container and workspace, with separate working directories and shells. Existing files are never moved automatically. Shell approvals remain explicit unless enabled below.</MudText>
                     <MudSwitch T="bool" @bind-Value="_settings.ToDotRouting.SharedSandboxAutoApprove" Disabled="@(_settings.ToDotRouting.SharedSandboxProfileId is null)" Color="Color.Primary" Label="Auto-approve commands in the shared ToDot container" />
-                    @if (_settings.ToDotRouting.SharedSandboxProfileId is null && SelectedTopicAgents().Any(agent => agent.EnableShell && agent.DefaultSandboxProfileId is null))
+                    @if (_settings.ToDotRouting.SharedSandboxProfileId is null && SelectedTopicAgents().Any(agent => agent.EnableShell))
                     {
-                        <MudAlert Severity="Severity.Warning" Dense="true">Set Default sandbox profile in Agents for each shell-enabled topic agent before delegation.</MudAlert>
+                        <MudAlert Severity="Severity.Warning" Dense="true">Select a ToDot Docker profile when launching a ToDot with shell-enabled specialists.</MudAlert>
                     }
-                    <MudText Typo="Typo.caption">Each new workspace topic receives its own generated subdirectory under the application Workspaces root. In shared mode, shell agents must use a compatible profile. In isolated mode each agent uses its configured default profile. A Git clone requires network access.</MudText>
+                    <MudText Typo="Typo.caption">Each ToDot owns a generated subdirectory under the application Workspaces root. Every workspace-enabled topic uses a different child folder in that same root. Standalone agent workspace and Docker defaults do not apply to delegated topics. A Git clone requires network access.</MudText>
                 </AppSection>
 
                 <AppSection Title="Voice Input">
@@ -165,7 +165,7 @@
     private UserSettings _settings = new();
     private IReadOnlyCollection<AgentTemplateDefinition> _topicAgents = [];
     private IReadOnlyList<SandboxProfile> _sharedProfiles = [];
-    private string SharedProfileLabel(Guid? id) => id is null ? "Isolated topic containers" : _sharedProfiles.FirstOrDefault(p => p.Id == id)?.Name ?? "Unavailable Docker profile";
+    private string SharedProfileLabel(Guid? id) => id is null ? "No Docker (file-only topics)" : _sharedProfiles.FirstOrDefault(p => p.Id == id)?.Name ?? "Unavailable Docker profile";
 
     private IEnumerable<AgentTemplateDefinition> AvailableTopicAgents() => _topicAgents
         .Where(agent => agent.Id != ToDotAgentDefinitions.ToDotId && agent.Id != ToDotAgentDefinitions.TopicId &&

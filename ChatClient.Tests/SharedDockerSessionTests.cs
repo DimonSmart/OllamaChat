@@ -68,8 +68,12 @@ public sealed class SharedDockerSessionTests
             var provider = new DockerSandboxProvider(NullLogger<DockerSandboxProvider>.Instance);
             var factory = new SandboxSessionFactory(profiles.Object, new SandboxProviderRegistry([provider]),
                 NullLogger<SandboxSessionFactory>.Instance, registry, userSettings.Object);
+            var execution = new ToDotExecutionSettings(directory.FullName, profile.Id, []);
+            // Defaults may change while this ToDot lives; its owned profile and path remain stable.
+            settings.WorkspacesRoot = Path.Combine(directory.FullName, "different-default");
+            settings.ToDotRouting.SharedSandboxProfileId = Guid.NewGuid();
             Task<SandboxSessionHandle> Open(Guid id, string workspace) => factory.StartSharedAsync(profile.Id, workspace,
-                Guid.NewGuid().ToString("N"), id, token);
+                Guid.NewGuid().ToString("N"), id, execution, token);
             await Assert.ThrowsAsync<ChatManagementException>(() => Open(otherOwner, one));
             async Task<string> Run(ISandbox sandbox, string command)
             {

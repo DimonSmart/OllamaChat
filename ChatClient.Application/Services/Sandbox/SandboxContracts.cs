@@ -53,6 +53,11 @@ public interface ISandboxSessionFactory
     Task<SandboxSessionHandle> StartSharedAsync(Guid profileId, string workspacePath, string sessionId, Guid toDotId,
         CancellationToken cancellationToken = default, IProgress<ChatSessionStartProgress>? progress = null) =>
         throw new NotSupportedException("Shared ToDot sandbox sessions are not supported.");
+
+    Task<SandboxSessionHandle> StartSharedAsync(Guid profileId, string workspacePath, string sessionId, Guid toDotId,
+        ToDotExecutionSettings execution, CancellationToken cancellationToken = default,
+        IProgress<ChatSessionStartProgress>? progress = null) =>
+        throw new NotSupportedException("Per-ToDot shared sandbox sessions are not supported.");
 }
 
 public interface ISandbox : IAsyncDisposable
@@ -165,6 +170,7 @@ public sealed record AgentSessionRuntimeResources
     public Guid? PersistentChatId { get; init; }
     public bool IsToDotTopic { get; init; }
     public Guid? ToDotOwnerId { get; init; }
+    public ToDotExecutionSettings? ToDotExecution { get; init; }
 
     // Cloned per-run preflight snapshots; never resolve mutable provider profiles twice.
     public FileAccessProviderProfile? HeadlessFileAccessProfile { get; init; }

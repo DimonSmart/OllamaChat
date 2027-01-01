@@ -22,7 +22,9 @@ public sealed class ChatEngineSessionStartRequest
 
     public AgentSessionOverrides Overrides { get; init; } = new();
 
-    public ChatEngineSessionStartRequest Snapshot() =>
+    public ChatEngineSessionStartRequest Snapshot() => Snapshot(Overrides);
+
+    public ChatEngineSessionStartRequest Snapshot(AgentSessionOverrides overrides) =>
         new()
         {
             Configuration = Configuration,
@@ -34,6 +36,6 @@ public sealed class ChatEngineSessionStartRequest
             RuntimeInputs = new Dictionary<string, string>(
                 RuntimeInputs,
                 StringComparer.OrdinalIgnoreCase),
-            Overrides = Overrides.Snapshot()
+            Overrides = overrides.Snapshot()
         };
 }

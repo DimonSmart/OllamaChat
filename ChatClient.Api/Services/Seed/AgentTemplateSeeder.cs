@@ -850,7 +850,7 @@ public sealed class AgentTemplateSeeder(
                 Id = SeededCodeAssistantId,
                 AgentName = "Programming/C# Code Assistant",
                 Summary = "Hands-on C#/.NET implementation in the selected Docker workspace.",
-                Content = "Implement C#/.NET changes in the selected workspace. Use the Docker shell at /workspace, inspect project instructions, run the real solution build and tests, and report verified outcomes.",
+                Content = "Implement C#/.NET changes in the assigned working directory. Use the Docker shell, inspect project instructions, run the real solution build and tests, and report verified outcomes.",
                 FileAccessProviderProfileId = CodeWorkspaceProfileId,
                 EnableShell = true,
             }

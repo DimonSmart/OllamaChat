@@ -18,14 +18,19 @@ public sealed class SandboxSessionFactory(
         string sessionId,
         CancellationToken cancellationToken = default,
         IProgress<ChatSessionStartProgress>? progress = null) =>
-        StartCoreAsync(profileId, workspacePath, sessionId, null, cancellationToken, progress);
+        StartCoreAsync(profileId, workspacePath, sessionId, null, null, cancellationToken, progress);
 
     public Task<SandboxSessionHandle> StartSharedAsync(Guid profileId, string workspacePath, string sessionId, Guid toDotId,
         CancellationToken cancellationToken = default, IProgress<ChatSessionStartProgress>? progress = null) =>
-        StartCoreAsync(profileId, workspacePath, sessionId, toDotId, cancellationToken, progress);
+        StartCoreAsync(profileId, workspacePath, sessionId, toDotId, null, cancellationToken, progress);
+
+    public Task<SandboxSessionHandle> StartSharedAsync(Guid profileId, string workspacePath, string sessionId, Guid toDotId,
+        ToDotExecutionSettings execution, CancellationToken cancellationToken = default,
+        IProgress<ChatSessionStartProgress>? progress = null) =>
+        StartCoreAsync(profileId, workspacePath, sessionId, toDotId, execution, cancellationToken, progress);
 
     private async Task<SandboxSessionHandle> StartCoreAsync(Guid profileId, string workspacePath, string sessionId, Guid? toDotId,
-        CancellationToken cancellationToken, IProgress<ChatSessionStartProgress>? progress)
+        ToDotExecutionSettings? execution, CancellationToken cancellationToken, IProgress<ChatSessionStartProgress>? progress)
     {
         if (string.IsNullOrWhiteSpace(workspacePath))
         {
@@ -40,13 +45,13 @@ public sealed class SandboxSessionFactory(
         if (toDotId is Guid owner)
         {
             var configuration = await userSettings.GetSettingsAsync(cancellationToken);
-            var policy = configuration.ToDotRouting;
+            var policy = execution ?? ToDotExecutionSettings.FromDefaults(configuration);
             if (policy.SharedSandboxProfileId != profileId ||
                 !string.Equals(profile.ProviderType, DockerSandboxProvider.ProviderType, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Select this shared Docker profile in ToDot settings before opening the topic.");
-            sharedAutoApprove = policy.SharedSandboxAutoApprove;
+            sharedAutoApprove = configuration.ToDotRouting.SharedSandboxAutoApprove;
             sharedRoot = ToDotRoutingPolicy.SharedWorkspaceRoot(
-                ToDotRoutingPolicy.WorkspacesRoot(configuration.WorkspacesRoot, create: false), owner, create: false);
+                ToDotRoutingPolicy.WorkspacesRoot(policy.WorkspacesRoot, create: false), owner, create: false);
             normalizedWorkspacePath = ToDotRoutingPolicy.ValidateExistingWorkspace(sharedRoot, normalizedWorkspacePath);
         }
         var provider = sandboxProviderRegistry.GetRequired(profile.ProviderType);

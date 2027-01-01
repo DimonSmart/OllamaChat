@@ -157,7 +157,11 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
                     }
                     try
                     {
-                        await ToDotRoutingPolicy.ValidateSavedTopicAsync(configuration, catalog, document, task.ToDotChatId, null, token);
+                        var owner = await saved.GetAsync(root, task.ToDotChatId, token);
+                        if (owner is null)
+                            throw new ChatManagementException("ToDotRequired", "The parent ToDot was removed.");
+                        var policy = owner.Launch.Overrides.ToDotExecution ?? ToDotExecutionSettings.FromDefaults(configuration);
+                        await ToDotRoutingPolicy.ValidateSavedTopicAsync(policy, catalog, document, task.ToDotChatId, null, token);
                         if (chats.GetSession(task.TopicChatId)?.Runtime.HasSharedAutoApproval == true &&
                             !configuration.ToDotRouting.SharedSandboxAutoApprove)
                             throw new ChatManagementException("TopicLaunchPolicyChanged", "Close and reopen the topic to apply changed shell approval settings.");

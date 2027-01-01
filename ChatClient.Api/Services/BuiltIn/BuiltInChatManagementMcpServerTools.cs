@@ -103,7 +103,8 @@ public sealed class BuiltInChatManagementMcpServerTools
     internal static async Task<ManagedChatSession> CreateManagedChildAsync(
         ChatManager manager, IAgentDefinitionCatalog catalog, IAgentSessionDefinitionResolver resolver,
         IUserSettingsService settingsService, Guid callerId, string agentId, string? title,
-        string? workspacePath, string? sandboxProfileId, CancellationToken cancellationToken, bool isToDotTopic = false)
+        string? workspacePath, string? sandboxProfileId, CancellationToken cancellationToken, bool isToDotTopic = false,
+        ToDotExecutionSettings? toDotExecution = null)
     {
         var reference = new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, agentId?.Trim() ?? string.Empty);
         var descriptor = await catalog.FindAsync(reference, cancellationToken)
@@ -126,9 +127,10 @@ public sealed class BuiltInChatManagementMcpServerTools
                 ? workspacePath.Trim()
                 : null,
             SandboxProfileId = descriptor.LaunchCapabilities.SupportsSandboxProfile
-                ? requestedSandbox ?? descriptor.ConfiguredSandboxProfileId
+                ? (isToDotTopic ? requestedSandbox : requestedSandbox ?? descriptor.ConfiguredSandboxProfileId)
                 : null,
-            IsToDotTopic = isToDotTopic
+            IsToDotTopic = isToDotTopic,
+            ToDotExecution = toDotExecution?.Snapshot()
         }.Snapshot();
 
         var settings = await settingsService.GetSettingsAsync(cancellationToken);

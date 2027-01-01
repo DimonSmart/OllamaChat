@@ -1681,6 +1681,7 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                         WorkspacePath = _parameters.Overrides.WorkspacePath,
                         SandboxProfileId = _parameters.Overrides.SandboxProfileId,
                         IsToDotTopic = _parameters.Overrides.IsToDotTopic,
+                        ToDotExecution = _parameters.Overrides.ToDotExecution?.Snapshot(),
                         McpServerBindings = _parameters.Overrides.McpServerBindings?.Select(static binding => binding.Clone()).ToList()
                     }
                 },
@@ -1896,7 +1897,8 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
                 .AsReadOnly(),
             WorkspacePath = overrides.WorkspacePath,
             SandboxProfileId = overrides.SandboxProfileId,
-            IsToDotTopic = overrides.IsToDotTopic
+            IsToDotTopic = overrides.IsToDotTopic,
+            ToDotExecution = overrides.ToDotExecution?.Snapshot()
         };
 
     private void EnsureNoIncompleteBackgroundTasks(AIAgent agent, AgentSession session, string operation)
