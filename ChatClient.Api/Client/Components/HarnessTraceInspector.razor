@@ -36,7 +36,7 @@
     <div class="session-state-drawer-content">
         <MudButtonGroup Size="Size.Small" Variant="Variant.Outlined" Class="mb-1">
             <MudButton Variant="@(activeTab == "Trace" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => SetTab("Trace"))">Trace</MudButton>
-            <MudButton Variant="@(activeTab == "Context" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => SetTab("Context"))">Context</MudButton>
+            <MudButton Variant="@(activeTab == "Context" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => SetTab("Context"))">Model context</MudButton>
         </MudButtonGroup>
         @if (activeTab == "Trace" && snapshot.Runs.Count == 0)
         { <MudText Typo="Typo.body2" Class="mud-text-secondary">No trace runs yet</MudText> }
@@ -161,7 +161,7 @@
             builder.OpenElement(sequence++, "button");
             builder.AddAttribute(sequence++, "type", "button");
             builder.AddAttribute(sequence++, "onclick", EventCallback.Factory.Create(this, () => OpenLinkedContext(linked.InvocationId)));
-            builder.AddContent(sequence++, "Open in Context");
+            builder.AddContent(sequence++, "Open model context");
             builder.CloseElement();
         }
         foreach (var child in node.Children) builder.AddContent(sequence++, RenderNode(child, depth + 1, visuals)); builder.CloseElement(); builder.CloseElement();

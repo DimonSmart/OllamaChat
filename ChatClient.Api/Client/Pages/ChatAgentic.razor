@@ -579,6 +579,9 @@
     protected override async Task LoadUserSettingsAsync()
     {
         userSettings = await UserSettingsService.GetSettingsAsync();
+        if (sandboxProfiles.Count == 0)
+            sandboxProfiles = (await SandboxProfileService.GetAllAsync())
+                .OrderBy(static profile => profile.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private async Task OpenRelatedChat(Guid id)
