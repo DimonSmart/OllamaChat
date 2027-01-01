@@ -9,7 +9,7 @@
 <div class="session-state-drawer-layout">
     <div class="session-state-drawer-header">
         <MudText Typo="Typo.subtitle2">
-            Diagnostics (@snapshot.Runs.Count)
+            @(ActiveTab == "Context" ? "Model calls" : $"Trace ({snapshot.Runs.Count})")
         </MudText>
 
         <MudStack Row="true"
@@ -18,7 +18,7 @@
             <MudButton Size="Size.Small"
                        Variant="Variant.Text"
                        OnClick="Clear">
-                Clear
+                Clear trace and context
             </MudButton>
 
             @if (ShowCloseButton)
@@ -34,11 +34,15 @@
         </MudStack>
     </div>
     <div class="session-state-drawer-content">
-        <MudButtonGroup Size="Size.Small" Variant="Variant.Outlined" Class="mb-1">
-            <MudButton Variant="@(activeTab == "Trace" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => SetTab("Trace"))">Trace</MudButton>
-            <MudButton Variant="@(activeTab == "Context" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => SetTab("Context"))">Model context</MudButton>
-        </MudButtonGroup>
-        @if (activeTab == "Trace" && snapshot.Runs.Count == 0)
+        @if (ActiveTab == "Context" && ContextOverview is not null)
+        {
+            <MudExpansionPanels Elevation="0" Class="mb-1">
+                <MudExpansionPanel Text="Session context and resources">
+                    @ContextOverview
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+        }
+        @if (ActiveTab == "Trace" && snapshot.Runs.Count == 0)
         { <MudText Typo="Typo.body2" Class="mud-text-secondary">No trace runs yet</MudText> }
         else
         {
@@ -46,11 +50,11 @@
             {
             <MudSelect T="string" Value="selectedRunId" ValueChanged="SelectRun" Dense="true" Label="Run">
                 @foreach (var run in snapshot.Runs) { <MudSelectItem Value="@run.RunId">@RunLabel(run)</MudSelectItem> }
-                @if (CaptureStore.GetInvocations(ContextCaptureStore.UnlinkedRunId).Count > 0)
+                @if (ActiveTab == "Context" && CaptureStore.GetInvocations(ContextCaptureStore.UnlinkedRunId).Count > 0)
                 { <MudSelectItem Value="@ContextCaptureStore.UnlinkedRunId">Unlinked calls (no trace run)</MudSelectItem> }
             </MudSelect>
             }
-            @if (activeTab == "Context")
+            @if (ActiveTab == "Context")
             {
                 <ContextTimeline Store="CaptureStore" RunId="@selectedRunId" SelectedInvocationId="@selectedInvocationId"
                                  SelectedInvocationIdChanged="SelectInvocation"
@@ -81,13 +85,23 @@
     private readonly Dictionary<string, AgentVisualIdentityMap> agentVisualsByRun = new(StringComparer.Ordinal);
     private string? selectedRunId;
     private bool followLatest = true;
-    private string activeTab = "Trace";
+    [Parameter] public string ActiveTab { get; set; } = "Trace";
+    [Parameter] public EventCallback<string> ActiveTabChanged { get; set; }
+    [Parameter] public RenderFragment? ContextOverview { get; set; }
     private string selectedAgent = "*";
     private bool percentageScale;
     private string? selectedInvocationId;
     private string? focusedSpanId;
     private HarnessTraceRunSnapshot? SelectedRun => snapshot.Runs.FirstOrDefault(run => run.RunId == selectedRunId);
     protected override void OnInitialized() { TraceSession.Changed += Changed; CaptureStore.Changed += Changed; Refresh(); }
+    protected override void OnParametersSet()
+    {
+        if (ActiveTab == "Trace" && SelectedRun is null && snapshot.Runs.Count > 0)
+        {
+            selectedRunId = snapshot.Runs[0].RunId;
+            followLatest = true;
+        }
+    }
     private void Changed() => _ = InvokeAsync(() => { Refresh(); StateHasChanged(); });
     private void Refresh()
     {
@@ -229,16 +243,20 @@
     };
     private static void AddSection(RenderTreeBuilder builder, ref int sequence, string title, IEnumerable<string> entries) { builder.OpenElement(sequence++, "details"); builder.OpenElement(sequence++, "summary"); builder.AddContent(sequence++, title); builder.CloseElement(); foreach (var entry in entries) { builder.OpenElement(sequence++, "div"); builder.AddContent(sequence++, entry); builder.CloseElement(); } builder.CloseElement(); }
     private sealed class TraceNode(HarnessTraceSpanSnapshot span) { public HarnessTraceSpanSnapshot Span { get; } = span; public List<TraceNode> Children { get; } = []; }
-    private void SetTab(string tab) => activeTab = tab;
     private Task SelectInvocation(string id) { selectedInvocationId = id; return Task.CompletedTask; }
     private Task SelectAgent(string agent) { selectedAgent = agent; return Task.CompletedTask; }
     private Task SelectScale(bool value) { percentageScale = value; return Task.CompletedTask; }
-    private void OpenLinkedContext(string id) { selectedInvocationId = id; activeTab = "Context"; }
-    private void ShowInTrace(ContextInvocationSnapshot invocation)
+    private async Task OpenLinkedContext(string id)
+    {
+        selectedInvocationId = id;
+        await ActiveTabChanged.InvokeAsync("Context");
+    }
+
+    private async Task ShowInTrace(ContextInvocationSnapshot invocation)
     {
         if (invocation.LinkState != ContextLinkState.Linked) return;
         focusedSpanId = invocation.SpanId;
-        activeTab = "Trace";
+        await ActiveTabChanged.InvokeAsync("Trace");
     }
     public void Dispose() { TraceSession.Changed -= Changed; CaptureStore.Changed -= Changed; }
 }

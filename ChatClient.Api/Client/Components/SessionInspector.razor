@@ -39,12 +39,20 @@
                     <div class="session-inspector-tabs">
                         @foreach (var tab in AvailableTabs)
                         {
-                            <MudButton Size="Size.Small" Variant="@(CurrentTab == tab ? Variant.Filled : Variant.Text)" OnClick="@(() => SelectAsync(tab))" aria-pressed="@(CurrentTab == tab ? "true" : "false")">@TabLabel(tab)</MudButton>
+                            <MudButton Size="Size.Small" Variant="@(CurrentTab == tab ? Variant.Filled : Variant.Text)" OnClick="@(() => SelectAsync(tab))" aria-pressed="@(CurrentTab == tab ? "true" : "false")">@tab</MudButton>
                         }
                     </div>
-                    @if (CurrentTab == "Trace")
+                    @if ((CurrentTab is "Trace" or "Context") && HasHarnessTrace)
                     {
-                        <div class="session-inspector-trace"><HarnessTraceInspector TraceSession="TraceSession" CaptureStore="CaptureStore" ShowCloseButton="false" /></div>
+                        <div class="session-inspector-trace">
+                            <HarnessTraceInspector TraceSession="TraceSession" CaptureStore="CaptureStore"
+                                                   ActiveTab="@CurrentTab" ActiveTabChanged="SelectAsync"
+                                                   ContextOverview="RuntimeContext" ShowCloseButton="false" />
+                        </div>
+                    }
+                    else if (CurrentTab == "Context")
+                    {
+                        <div class="session-state-drawer-content">@RuntimeContext</div>
                     }
                     else
                     {
@@ -164,12 +172,62 @@
 
                                 }
                             }
-                            else if (CurrentTab == "Context")
-                            {
-                                var fileAccess = SessionState?.FileAccess;
-                                var fileMemory = SessionState?.FileMemory;
-                                var sandbox = SessionState?.Sandbox;
-                                var workspacePath = fileAccess?.WorkspacePath ?? sandbox?.WorkspacePath;
+
+                        </div>
+                    }
+                </div>
+            </aside>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string Title { get; set; } = "Chat";
+    [Parameter] public string? ParentChatTitle { get; set; }
+    [Parameter] public EventCallback OnOpenParent { get; set; }
+    [Parameter] public string AgentName { get; set; } = "Active session";
+    [Parameter] public string ModelLabel { get; set; } = string.Empty;
+    [Parameter] public AgentSessionStateViewModel? SessionState { get; set; }
+    [Parameter] public bool HasHarnessTrace { get; set; }
+    [Parameter] public HarnessTraceSession TraceSession { get; set; } = null!;
+    [Parameter] public ContextCaptureStore CaptureStore { get; set; } = null!;
+    [Parameter] public IReadOnlyList<McpServerSessionBinding>? McpBindings { get; set; }
+    [Parameter] public string? RecentInputUsage { get; set; }
+    [Parameter] public bool IsLlmAnswering { get; set; }
+    [Parameter] public bool HasPendingApproval { get; set; }
+    [Parameter] public EventCallback<string> OnAgentModeChanged { get; set; }
+    [Parameter] public EventCallback<string> OnViewFileMemory { get; set; }
+    [Parameter] public EventCallback OnClearFileMemory { get; set; }
+    [Parameter] public EventCallback<ChatFormat> OnCopyChat { get; set; }
+
+    private ElementReference root;
+    private IJSObjectReference? module;
+    private bool open;
+    private string preferredTab = "Overview";
+    private bool isChangingAgentMode;
+    private IEnumerable<string> AvailableTabs
+    {
+        get
+        {
+            yield return "Overview";
+            if (McpBindings?.Any(b => b.Enabled) == true || (SessionState?.RegisteredTools?.Count ?? 0) > 0 || (SessionState?.Skills?.Count ?? 0) > 0 || (SessionState?.SkillDiagnostics?.Count ?? 0) > 0)
+                yield return "Tools";
+            if (HasHarnessTrace || RecentInputUsage is not null || SessionState is { } state && (state.FileAccess is not null || state.FileMemory is not null || state.Sandbox is not null || state.Compaction is not null))
+                yield return "Context";
+            if (HasHarnessTrace) yield return "Trace";
+        }
+    }
+    private string CurrentTab => AvailableTabs.Contains(preferredTab) ? preferredTab : "Overview";
+    // Persisted Context and Trace keys remain unchanged. Runtime facts and the
+    // model timeline are parts of one Context view, not separate navigation tabs.
+    private RenderFragment RuntimeContext => @<div class="session-runtime-context">
+        @{
+            var fileAccess = SessionState?.FileAccess;
+            var fileMemory = SessionState?.FileMemory;
+            var sandbox = SessionState?.Sandbox;
+            var workspacePath = fileAccess?.WorkspacePath ?? sandbox?.WorkspacePath;
+        }
                                 @if (RecentInputUsage is not null)
                                 {
                                     <MudText Typo="Typo.caption" Class="mud-text-secondary">Last completed run input tokens (aggregate)</MudText>
@@ -253,60 +311,7 @@
                         </section>
                     }
 
-                            }
-                        </div>
-                    }
-                </div>
-            </aside>
-        }
-    </div>
-</div>
-
-@code {
-    [Parameter] public RenderFragment? ChildContent { get; set; }
-    [Parameter] public string Title { get; set; } = "Chat";
-    [Parameter] public string? ParentChatTitle { get; set; }
-    [Parameter] public EventCallback OnOpenParent { get; set; }
-    [Parameter] public string AgentName { get; set; } = "Active session";
-    [Parameter] public string ModelLabel { get; set; } = string.Empty;
-    [Parameter] public AgentSessionStateViewModel? SessionState { get; set; }
-    [Parameter] public bool HasHarnessTrace { get; set; }
-    [Parameter] public HarnessTraceSession TraceSession { get; set; } = null!;
-    [Parameter] public ContextCaptureStore CaptureStore { get; set; } = null!;
-    [Parameter] public IReadOnlyList<McpServerSessionBinding>? McpBindings { get; set; }
-    [Parameter] public string? RecentInputUsage { get; set; }
-    [Parameter] public bool IsLlmAnswering { get; set; }
-    [Parameter] public bool HasPendingApproval { get; set; }
-    [Parameter] public EventCallback<string> OnAgentModeChanged { get; set; }
-    [Parameter] public EventCallback<string> OnViewFileMemory { get; set; }
-    [Parameter] public EventCallback OnClearFileMemory { get; set; }
-    [Parameter] public EventCallback<ChatFormat> OnCopyChat { get; set; }
-
-    private ElementReference root;
-    private IJSObjectReference? module;
-    private bool open;
-    private string preferredTab = "Overview";
-    private bool isChangingAgentMode;
-    private IEnumerable<string> AvailableTabs
-    {
-        get
-        {
-            yield return "Overview";
-            if (McpBindings?.Any(b => b.Enabled) == true || (SessionState?.RegisteredTools?.Count ?? 0) > 0 || (SessionState?.Skills?.Count ?? 0) > 0 || (SessionState?.SkillDiagnostics?.Count ?? 0) > 0)
-                yield return "Tools";
-            if (RecentInputUsage is not null || SessionState is { } state && (state.FileAccess is not null || state.FileMemory is not null || state.Sandbox is not null || state.Compaction is not null))
-                yield return "Context";
-            if (HasHarnessTrace) yield return "Trace";
-        }
-    }
-    private string CurrentTab => AvailableTabs.Contains(preferredTab) ? preferredTab : "Overview";
-    // Keep persisted tab keys stable while making the visible purposes distinct.
-    private static string TabLabel(string tab) => tab switch
-    {
-        "Context" => "Runtime",
-        "Trace" => "Diagnostics",
-        _ => tab
-    };
+    </div>;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
