@@ -470,7 +470,7 @@ public sealed class AgentTemplateSeeder(
         Content = ToDotRoutingPolicy.CoordinatorInstructions,
         CompactionProfileId = CompactionProfileSeeder.BalancedProfileId,
         McpServerBindings = [CreateDefaultProfileBinding(),
-            CreateBinding(BuiltInToDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_todot_tasks", "answer_direct"])]
+            CreateBinding(BuiltInToDotMcpServerTools.Descriptor, ["list_topics", "delegate_topic", "list_todot_tasks", "answer_direct", ToDotAgentDefinitions.CancelTaskTool])]
     };
 
     private async Task<bool> UpgradeUnusedStockTopicAsync(List<AgentTemplateDefinition> existing)

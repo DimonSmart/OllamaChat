@@ -17,7 +17,7 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
     internal static bool AllowsCoordinatorTool(AppToolDescriptor tool)
     {
         var isRoutingTool = tool.ToolName is "list_topics" or "delegate_topic" or "answer_direct"
-            or ToDotAgentDefinitions.OutstandingTasksTool or "list_dot_tasks";
+            or ToDotAgentDefinitions.OutstandingTasksTool or ToDotAgentDefinitions.CancelTaskTool or "list_dot_tasks";
         var server = tool.BaseServerName ?? tool.ServerName;
         var isToDotServer = string.Equals(server, ToDotAgentDefinitions.McpServerName, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(server, ToDotAgentDefinitions.McpServerKey, StringComparison.OrdinalIgnoreCase);
@@ -50,7 +50,7 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
         var turn = messages.Skip(lastUser + 1).SelectMany(message => message.Contents).ToArray();
         var decided = QueuedAcknowledgement(messages) is not null ||
             turn.OfType<FunctionCallContent>()
-                .Where(call => call.Name is "answer_direct" or ToDotAgentDefinitions.OutstandingTasksTool or "list_dot_tasks")
+                .Where(call => call.Name is "answer_direct" or ToDotAgentDefinitions.OutstandingTasksTool or ToDotAgentDefinitions.CancelTaskTool or "list_dot_tasks")
                 .Any(call => turn.OfType<FunctionResultContent>().Any(result =>
                     result.CallId == call.CallId && IsSuccessfulResult(result)));
         clone.ToolMode = decided ? ChatToolMode.Auto : ChatToolMode.RequireAny;

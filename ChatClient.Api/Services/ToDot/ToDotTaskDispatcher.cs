@@ -67,6 +67,78 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
     internal async Task AdvanceAsync(string root, ToDotTask task, ISavedChatService saved,
         IUserSettingsService settings, IAgentDefinitionCatalog catalog, CancellationToken token)
     {
+
+        await RouteGate.WaitAsync(token);
+        try
+        {
+            // Cancellation and dispatch share the gate, including the queued -> running transition.
+            // A scan may have been taken before another turn canceled the task.
+            var current = await ToDotTaskStore.FindAsync(root, task.Id, token, includeDelivered: false);
+            if (current is not null)
+                await AdvanceCoreAsync(root, current, saved, settings, catalog, token);
+        }
+        finally { RouteGate.Release(); }
+    }
+
+    internal async Task<string> CancelTaskAsync(string root, Guid owner, Guid taskId, CancellationToken token)
+    {
+        Guid runId;
+        await RouteGate.WaitAsync(token);
+        try
+        {
+            var task = await ToDotTaskStore.FindAsync(root, taskId, token);
+            if (task is null || task.ToDotChatId != owner)
+                throw new ChatManagementException("TaskNotFound", "Choose a task belonging to this ToDot from list_todot_tasks.");
+            if (task.Canceled)
+                return "Canceled";
+            if (task.State == ToDotTaskState.Queued)
+            {
+                await ToDotTaskStore.SaveAsync(root, CanceledTask(task, beforeStart: true), token);
+                return "Canceled";
+            }
+            if (task.State != ToDotTaskState.Running)
+                return "AlreadyFinished";
+            if (task.RunId is not Guid activeRun || !liveRuns.Contains(task.Id) ||
+                chats.GetManagedRunSnapshot(activeRun) is not { } current || current.ChatId != task.TopicChatId)
+                throw new ChatManagementException("TaskNotRunning", "The active run is unavailable; inspect the topic. No other run was canceled.");
+            runId = activeRun;
+        }
+        finally { RouteGate.Release(); }
+
+        // Do not block unrelated routing or dispatcher work on the cancellation wait.
+        // ChatManager validates the exact run is still active, so a newer turn in the
+        // same topic cannot accidentally be stopped in the race with completion.
+        var run = await chats.CancelManagedRunAsync(owner, runId);
+        if (run.Status != ManagedChatRunStatus.Canceled)
+            return ManagedChatRun.IsTerminal(run.Status) ? "AlreadyFinished" : "NotCanceled";
+
+        await RouteGate.WaitAsync(token);
+        try
+        {
+            var task = await ToDotTaskStore.FindAsync(root, taskId, token);
+            if (task is { State: ToDotTaskState.Running } && task.ToDotChatId == owner && task.RunId == runId)
+            {
+                await ToDotTaskStore.SaveAsync(root, CanceledTask(task, beforeStart: false), token);
+                liveRuns.Remove(taskId);
+            }
+            // The dispatcher may already have saved the same canceled outcome.
+            return "Canceled";
+        }
+        finally { RouteGate.Release(); }
+    }
+
+    private static ToDotTask CanceledTask(ToDotTask task, bool beforeStart) => task with
+    {
+        State = ToDotTaskState.Ready,
+        Canceled = true,
+        Result = beforeStart ? "Task canceled before it started." :
+            "Task canceled. Existing files and completed external effects are not undone.",
+        Error = null
+    };
+
+    private async Task AdvanceCoreAsync(string root, ToDotTask task, ISavedChatService saved,
+        IUserSettingsService settings, IAgentDefinitionCatalog catalog, CancellationToken token)
+    {
         // A queue can retain work while autosave is paused, but cannot start new turns
         // that have no durable checkpoint. Already running work is not replayed.
         var configuration = await settings.GetSettingsAsync(token);
@@ -144,6 +216,12 @@ internal sealed class ToDotTaskDispatcher(ChatManager chats, IServiceScopeFactor
                     }
                     if (!ManagedChatRun.IsTerminal(run.Status))
                         return;
+                    if (run.Status == ManagedChatRunStatus.Canceled)
+                    {
+                        await Save(CanceledTask(task, beforeStart: false));
+                        liveRuns.Remove(task.Id);
+                        return;
+                    }
                     await Save(task with
                     {
                         State = ToDotTaskState.Ready,

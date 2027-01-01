@@ -15,23 +15,49 @@ internal static class ToDotRoutingPolicy
             Queued means only accepted, NOT completed. After delegate_topic, reply in one short sentence, e.g. "Sent to Cedar; waiting for its answer." Never say the work is done or a fact is saved until the result arrives. Finish the turn immediately. Do not poll or wait. When you receive a [ToDot task result ...] message, answer the user with its result, not a plan or another delegation. Report failures as failures. Use list_todot_tasks only when asked about outstanding work.
             """;
 
-    internal const string CoordinatorInstructions = """
+    internal const string PreviousCoordinatorInstructions = """
             You are ToDot, a coordinator, not the specialist.
             For a task, call delegate_topic with the best existing topic title and a self-contained request. Create a short title only for a new subject. The original user message is attached automatically.
             For a greeting, clarification, or synthesis of received results, call answer_direct, then answer briefly. For task status, call list_todot_tasks. A routing tool call must precede the answer.
             Never invent a topic or claim work is finished before its result arrives. Queued means accepted, not completed. Task results and failures are presented automatically. When the user asks for a synthesis of received results, answer using their actual outcomes; do not delegate a received result again. Do not poll or wait.
             """;
 
-    // Normalize the unchanged old shipped prompt at runtime only. Saved template identity,
-    // UpdatedAt and user-customized prompts remain untouched so existing snapshots can reopen.
+    internal const string CoordinatorInstructions = """
+            You are ToDot, a coordinator, not the specialist.
+            For a task, call delegate_topic with the best existing topic title and a self-contained request. Create a short title only for a new subject. The original user message is attached automatically.
+            For a greeting, clarification, or synthesis of received results, call answer_direct, then answer briefly. For task status, call list_todot_tasks. A routing tool call must precede the answer. When asked to stop or replace an old task, find its taskId with list_todot_tasks and call cancel_todot_task before delegating the replacement. Say it was canceled only when the tool returns Canceled; AlreadyFinished means it already ended.
+            Never invent a topic or claim work is finished before its result arrives. Queued means accepted, not completed. Task results and failures are presented automatically. When the user asks for a synthesis of received results, answer using their actual outcomes; do not delegate a received result again. Do not poll or wait.
+            """;
+
+    // Upgrade only the stock prompt and the exact stock routing selection. Explicit
+    // custom selections and disabled bindings retain their restrictions; the task tool
+    // itself is scoped to the calling ToDot's own tasks.
     internal static AgentTemplateDefinition WithCoordinatorInstructions(AgentTemplateDefinition template)
     {
-        if (template.Id != ToDotAgentDefinitions.ToDotId ||
-            !string.Equals(template.Content.ReplaceLineEndings("\n"), LegacyCoordinatorInstructions.ReplaceLineEndings("\n"), StringComparison.Ordinal))
+        if (template.Id != ToDotAgentDefinitions.ToDotId)
+            return template;
+        var normalized = template.Content.ReplaceLineEndings("\n");
+        var upgradePrompt = normalized == LegacyCoordinatorInstructions.ReplaceLineEndings("\n") ||
+            normalized == PreviousCoordinatorInstructions.ReplaceLineEndings("\n");
+        var upgradeBinding = template.McpServerBindings.Any(IsStockRoutingBinding);
+        if (!upgradePrompt && !upgradeBinding)
             return template;
         var copy = template.Clone();
-        copy.Content = CoordinatorInstructions;
+        if (upgradePrompt)
+            copy.Content = CoordinatorInstructions;
+        UpgradeStockRoutingBindings(copy.McpServerBindings);
         return copy;
+    }
+
+    private static bool IsStockRoutingBinding(McpServerSessionBinding binding) =>
+        binding.IsToDotServer && binding.Enabled && !binding.SelectAllTools &&
+        binding.GetCompatibleSelectedTools().ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(
+            ["list_topics", "delegate_topic", "answer_direct", ToDotAgentDefinitions.OutstandingTasksTool]);
+
+    internal static void UpgradeStockRoutingBindings(IEnumerable<McpServerSessionBinding> bindings)
+    {
+        foreach (var binding in bindings.Where(IsStockRoutingBinding))
+            binding.SelectedTools.Add(ToDotAgentDefinitions.CancelTaskTool);
     }
 
     internal static async Task<object[]> DescribeAgentsAsync(UserSettings configuration, IAgentDefinitionCatalog catalog, CancellationToken token)
