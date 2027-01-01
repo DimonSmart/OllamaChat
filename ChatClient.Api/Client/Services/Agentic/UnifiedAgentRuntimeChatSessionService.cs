@@ -83,6 +83,11 @@ public sealed partial class UnifiedAgentRuntimeChatSessionService(
         ? null
         : SnapshotActiveSession(_activeSession);
 
+    // Current host directory, not a saved template's standalone default or
+    // the container-local path. The launch snapshot also owns ToDot's root.
+    public string? WorkspacePath => _directConversation?.Runtime.FileAccessStore?.WorkspacePath ??
+        _sandboxSession?.WorkspacePath ?? _activeSession?.Overrides.WorkspacePath;
+
     public ToolApprovalRequestViewModel? PendingToolApproval { get; private set; }
 
     public SteeringAvailability SteeringAvailability

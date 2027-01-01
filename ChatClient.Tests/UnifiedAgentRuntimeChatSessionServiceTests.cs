@@ -2245,6 +2245,11 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.Equal(1, sandboxes.StartCount);
             var dotRoot = Path.Combine(workspaceRoot, "todot-root-" + parent.Id.ToString("N"));
             Assert.Equal(dotRoot, Path.GetDirectoryName(document.Launch.Overrides.WorkspacePath));
+            Assert.Equal(dotRoot, parent.Runtime.WorkspacePath);
+            Assert.Equal(document.Launch.Overrides.WorkspacePath, manager.GetSession(childId)!.Runtime.WorkspacePath);
+            var summaries = await saved.GetAllAsync(token);
+            Assert.Equal(dotRoot, Assert.Single(summaries, item => item.Id == parent.Id).WorkspacePath);
+            Assert.Equal(document.Launch.Overrides.WorkspacePath, Assert.Single(summaries, item => item.Id == childId).WorkspacePath);
             Assert.Equal("Coding", result.GetProperty("agentName").GetString());
             Assert.Equal(document.Launch.Overrides.WorkspacePath, result.GetProperty("workspacePath").GetString());
             Assert.True(ToDotExecutionSettings.Equivalent(

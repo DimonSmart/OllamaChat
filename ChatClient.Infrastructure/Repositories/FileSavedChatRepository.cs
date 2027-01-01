@@ -151,11 +151,14 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
             DateTime? lastActivity = root.TryGetProperty("lastActivityAtUtc", out var activityValue) &&
                                      activityValue.ValueKind == JsonValueKind.String && activityValue.TryGetDateTime(out var activity)
                 ? activity : null;
+            var workspace = launch.TryGetProperty("overrides", out var overrides) && overrides.ValueKind == JsonValueKind.Object &&
+                            overrides.TryGetProperty("workspacePath", out var workspaceValue) && workspaceValue.ValueKind == JsonValueKind.String
+                ? workspaceValue.GetString() : null;
             summary = new SavedChatSummary(id, ToDotAgentDefinitions.CurrentSavedTitle(reference, titleValue.GetString() ?? "New chat"),
                 ToDotAgentDefinitions.CurrentSavedAgentName(reference, agentNameValue.GetString()!), updated, created,
                 reference, parentChatId,
                 root.TryGetProperty("topicDescription", out var description) && description.ValueKind == JsonValueKind.String ? description.GetString() : null,
-                lastActivity);
+                lastActivity, workspace);
         }
 
         // Only cache a snapshot if no external writer changed the file during the read.
@@ -205,7 +208,7 @@ public sealed class FileSavedChatRepository(ILogger<FileSavedChatRepository> log
                     var summary = chat.Launch is { } launch && !string.IsNullOrWhiteSpace(launch.AgentName)
                         ? new SavedChatSummary(chat.Id, ToDotAgentDefinitions.CurrentSavedTitle(launch.RuntimeReference, chat.Title ?? "New chat"),
                             ToDotAgentDefinitions.CurrentSavedAgentName(launch.RuntimeReference, launch.AgentName), chat.UpdatedAtUtc,
-                            chat.CreatedAtUtc, launch.RuntimeReference, chat.ParentChatId, chat.TopicDescription, chat.LastActivityAtUtc)
+                            chat.CreatedAtUtc, launch.RuntimeReference, chat.ParentChatId, chat.TopicDescription, chat.LastActivityAtUtc, launch.Overrides?.WorkspacePath)
                         : null;
                     summaries[target] = new CachedSummary(stamp, summary);
                 }

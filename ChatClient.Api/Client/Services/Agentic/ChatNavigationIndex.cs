@@ -4,7 +4,7 @@ namespace ChatClient.Api.Client.Services.Agentic;
 public static class ChatNavigationIndex
 {
     public sealed record Entry(Guid Id, Guid? ParentId, string Title, string Agent, DateTime UpdatedAtUtc,
-        bool Saved, bool Live, OpenChatStatus Status = OpenChatStatus.Idle, bool CanStop = false);
+        bool Saved, bool Live, OpenChatStatus Status = OpenChatStatus.Idle, bool CanStop = false, string? WorkspacePath = null);
     public sealed record Row(Entry Entry, int Depth, bool HasChildren, string? Group,
         OpenChatTree.HiddenStates Hidden);
 

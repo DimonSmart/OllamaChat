@@ -31,6 +31,33 @@ public sealed class FileSavedChatRepositoryTests
     }
 
     [Fact]
+    public async Task SavedChatSummaryUsesActualLaunchWorkspaceAndSupportsOldChatsWithoutPath()
+    {
+        var root = CreateRoot();
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var chat = CreateChat();
+            chat.Launch.Overrides.WorkspacePath = Path.Combine(root, "resolved-workspace");
+            await repository.SaveAsync(root, chat, token);
+            // Both the freshly written cached summary and the on-disk summary
+            // used after restarting the application contain the assigned path.
+            Assert.Equal(chat.Launch.Overrides.WorkspacePath, Assert.Single(await repository.GetAllAsync(root, token)).WorkspacePath);
+            var fresh = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            Assert.Equal(chat.Launch.Overrides.WorkspacePath, Assert.Single(await fresh.GetAllAsync(root, token)).WorkspacePath);
+
+            var documentPath = Path.Combine(root, $"{chat.Id:N}.json");
+            var document = JsonNode.Parse(await File.ReadAllTextAsync(documentPath, token))!.AsObject();
+            Assert.True(document["launch"]!["overrides"]!.AsObject().Remove("workspacePath"));
+            await File.WriteAllTextAsync(documentPath, document.ToJsonString(), token);
+            fresh = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            Assert.Null(Assert.Single(await fresh.GetAllAsync(root, token)).WorkspacePath);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task SaveAndGetAsync_RoundTripsWorkflowMessageFieldsWithoutCopyingContentToStatistics()
     {
         var root = CreateRoot();
