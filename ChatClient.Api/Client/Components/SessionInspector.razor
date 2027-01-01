@@ -39,7 +39,7 @@
                     <div class="session-inspector-tabs">
                         @foreach (var tab in AvailableTabs)
                         {
-                            <MudButton Size="Size.Small" Variant="@(CurrentTab == tab ? Variant.Filled : Variant.Text)" OnClick="@(() => SelectAsync(tab))" aria-pressed="@(CurrentTab == tab ? "true" : "false")">@tab</MudButton>
+                            <MudButton Size="Size.Small" Variant="@(CurrentTab == tab ? Variant.Filled : Variant.Text)" OnClick="@(() => SelectAsync(tab))" aria-pressed="@(CurrentTab == tab ? "true" : "false")">@TabLabel(tab)</MudButton>
                         }
                     </div>
                     @if (CurrentTab == "Trace")
@@ -300,6 +300,13 @@
         }
     }
     private string CurrentTab => AvailableTabs.Contains(preferredTab) ? preferredTab : "Overview";
+    // Keep persisted tab keys stable while making the visible purposes distinct.
+    private static string TabLabel(string tab) => tab switch
+    {
+        "Context" => "Runtime",
+        "Trace" => "Diagnostics",
+        _ => tab
+    };
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
