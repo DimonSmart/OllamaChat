@@ -459,8 +459,15 @@ if (verify) {
         const overlay = body.clientWidth <= 720;
         return getComputedStyle(el).position === (overlay ? 'absolute' : 'relative');
       })).toBe(true);
-      await panel.locator('.session-inspector-tabs').getByRole('button', { name: 'Trace', exact: true }).click();
+      await panel.locator('.session-inspector-tabs').getByRole('button', { name: verify ? 'Diagnostics' : 'Trace', exact: true }).click();
       await expect(panel.getByText('Diagnostics', { exact: false }).first()).toBeVisible();
+      if (verify) {
+        const tabs = panel.locator('.session-inspector-tabs');
+        await expect(tabs.getByRole('button', { name: 'Context', exact: true })).toHaveCount(0);
+        await expect(panel.getByRole('button', { name: 'Model context', exact: true })).toBeVisible();
+        await panel.getByRole('button', { name: 'Model context', exact: true }).click();
+        await panel.getByRole('button', { name: 'Trace', exact: true }).click();
+      }
       const resize = panel.getByRole('separator', { name: 'Resize Session Inspector' });
       await resize.focus();
       await page.keyboard.press('ArrowLeft');
@@ -469,7 +476,7 @@ if (verify) {
       await panel.getByRole('button', { name: 'Close Session Inspector' }).click();
       await expect(panel).toHaveCount(0);
       await inspector.click();
-      await expect(panel.locator('.session-inspector-tabs').getByRole('button', { name: 'Trace', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(panel.locator('.session-inspector-tabs').getByRole('button', { name: verify ? 'Diagnostics' : 'Trace', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(resize).toHaveAttribute('aria-valuenow', '420');
       await panel.getByRole('button', { name: 'Close Session Inspector' }).click();
       await assertWorkspace(page);
