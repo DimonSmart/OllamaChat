@@ -85,14 +85,14 @@ test('workspace shortcuts target the actual ToDot root and topic, including save
   await expect(menu).not.toBeVisible();
 
   // Clipboard denial provides the exact path in a selectable read-only field.
-  await page.evaluate(() => { window.savedCopyText = window.copyText; window.copyText = () => Promise.reject(new Error('Clipboard denied')); });
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('Clipboard denied')); });
   await showMenu(topicRow, topicTitle);
   await menu.getByText('Copy workspace path', { exact: true }).click();
   const manual = page.locator('.mud-dialog:visible');
-  await expect(manual.getByRole('textbox', { name: 'Workspace path', exact: true })).toHaveValue(topicPath);
+  await expect(manual.locator('input[readonly]')).toHaveValue(topicPath);
   await manual.locator('.mud-dialog-actions').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(manual).not.toBeVisible();
-  await page.evaluate(() => { window.copyText = window.savedCopyText; delete window.savedCopyText; });
+  await page.evaluate(() => { delete navigator.clipboard.writeText; });
 
   await close(topicRow, topicTitle);
   const savedTopic = row(topicTitle, 'saved');
