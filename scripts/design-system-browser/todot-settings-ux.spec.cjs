@@ -119,9 +119,11 @@ test('ToDot defaults and per-launch execution use one workspace and Docker', asy
   // Launch configuration starts from these defaults but can be changed for this ToDot.
   await page.goto(base + '/chat?agent=6df70f81-8b09-44c8-8ee8-dca525353c11');
   const launchProfile = page.getByRole('combobox', { name: 'ToDot Docker profile', exact: true });
-  await expect(launchProfile).toHaveValue('.NET 10 Small', { timeout: 30000 });
+  // This MudSelect renders its selected item as a combobox div, not an input.
+  await expect(launchProfile).toHaveText('.NET 10 Small', { timeout: 30000 });
   await expect(page.getByText(agentName, { exact: true })).toBeVisible();
   await selectOption(page, launchProfile, 'No Docker (file-only topics)');
+  await expect(launchProfile).toHaveText('No Docker (file-only topics)');
   await expect(page.getByText('Choose a Docker profile to delegate to shell-enabled specialists.', { exact: true })).toBeVisible();
   expect(policy().sharedSandboxProfileId).toBe(configuredSandboxId);
   await page.goto(base + '/app-settings');
