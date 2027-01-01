@@ -40,6 +40,22 @@ public sealed class ChatNavigationIndexTests
     }
 
     [Fact]
+    public void WorkspacePathBelongsToTheLiveInstanceAndNeverFallsBackToStaleSavedPath()
+    {
+        var id = Guid.NewGuid();
+        var saved = new ChatNavigationIndex.Entry(id, null, "Old", "Assistant", At(-1), true, false,
+            WorkspacePath: Path.Combine(Path.GetTempPath(), "saved-workspace"));
+        var live = saved with { Live = true, Saved = false, WorkspacePath = Path.Combine(Path.GetTempPath(), "live-workspace") };
+        var row = Assert.Single(ChatNavigationIndex.Build([saved], [live], null, new HashSet<Guid>(), Today));
+        Assert.Equal(live.WorkspacePath, row.Entry.WorkspacePath);
+        var noWorkspace = live with { WorkspacePath = null };
+        row = Assert.Single(ChatNavigationIndex.Build([saved], [noWorkspace], null, new HashSet<Guid>(), Today));
+        Assert.Null(row.Entry.WorkspacePath);
+        row = Assert.Single(ChatNavigationIndex.Build([saved], [], null, new HashSet<Guid>(), Today));
+        Assert.Equal(saved.WorkspacePath, row.Entry.WorkspacePath);
+    }
+
+    [Fact]
     public void MissingParentAndCycleRemainVisible()
     {
         var a = Guid.NewGuid();

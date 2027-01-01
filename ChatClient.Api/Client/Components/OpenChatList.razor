@@ -1,4 +1,6 @@
 @using ChatClient.Api.Client.Services.Agentic
+@using ChatClient.Api.Services
+@using Microsoft.AspNetCore.Hosting.Server
 @using ChatClient.Application.Services
 @using ChatClient.Domain.Models
 @implements IAsyncDisposable
@@ -6,6 +8,8 @@
 @inject ISavedChatService SavedChats
 @inject ChatClient.Api.Services.Scheduling.ScheduledTaskRuntimeState Scheduling
 @inject IJSRuntime JS
+@inject NavigationManager Navigation
+@inject IServer HostServer
 @inject ISnackbar Snackbar
 
 <aside class="open-chat-list" aria-label="Chats">
@@ -86,6 +90,17 @@
                                      Disabled="@(entry.Status == OpenChatStatus.Closing)" OnClick="@(() => OnNewChatRequested.InvokeAsync(entry.Id))" />
                     }
                     <MudMenuItem Icon="@Icons.Material.Filled.Edit" Label="Rename" Disabled="@(entry.CanStop || entry.Status == OpenChatStatus.Closing)" OnClick="@(() => BeginRename(entry))" />
+                    @if (entry.WorkspacePath is not null)
+                    {
+                        <MudDivider />
+                        @if (CanOpenWorkspaceFolder)
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.FolderOpen" Label="Open workspace folder on host"
+                                         OnClick="@(() => OpenWorkspaceFolderAsync(entry.Id))" />
+                        }
+                        <MudMenuItem Icon="@Icons.Material.Filled.ContentCopy" Label="Copy workspace path"
+                                     OnClick="@(() => CopyWorkspacePathAsync(entry.Id))" />
+                    }
                     @if (entry.Live)
                     {
                         <MudDivider />
@@ -108,6 +123,16 @@
 </AppEditDialog>
 <AppDeleteDialog @bind-Visible="deleteVisible" Title="Delete saved chat" Message="@($"Permanently delete \"{deleteEntry?.Title}\"? Open conversations are not closed.")" OnConfirm="DeleteAsync" />
 
+<MudDialog @bind-Visible="manualWorkspacePathVisible" Options="@(new DialogOptions { CloseButton = true, CloseOnEscapeKey = true, FullWidth = true, MaxWidth = MaxWidth.Small })">
+    <TitleContent><MudText Typo="Typo.h6">Workspace path on host</MudText></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.caption">Clipboard access is unavailable in this browser. Select and copy the path manually.</MudText>
+        <MudTextField T="string" Label="Workspace path" Value="@manualWorkspacePath" ReadOnly="true"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+    </DialogContent>
+    <DialogActions><MudButton Size="Size.Small" OnClick="@(() => manualWorkspacePathVisible = false)">Close</MudButton></DialogActions>
+</MudDialog>
+
 @code {
     [Parameter] public Guid? SelectedId { get; set; }
     [Parameter] public Guid? OpeningId { get; set; }
@@ -127,7 +152,8 @@
     private Task? observer;
     private Guid? lastSelection;
     private ChatNavigationIndex.Entry? renameEntry, deleteEntry;
-    private bool renameVisible, deleteVisible, loadError;
+    private bool renameVisible, deleteVisible, loadError, manualWorkspacePathVisible;
+    private string? manualWorkspacePath;
     private string renameTitle = string.Empty, search = string.Empty;
     private DateTime nextReload;
     private HashSet<Guid> previousLiveIds = [];
@@ -191,13 +217,14 @@
     { if (firstRender) observer = ObserveAsync(lifetime.Token); }
 
     private IEnumerable<ChatNavigationIndex.Entry> SavedEntries() => saved.Select(chat =>
-        new ChatNavigationIndex.Entry(chat.Id, chat.ParentChatId, chat.Title, chat.AgentName, chat.UpdatedAtUtc, true, false));
+        new ChatNavigationIndex.Entry(chat.Id, chat.ParentChatId, chat.Title, chat.AgentName, chat.UpdatedAtUtc, true, false,
+            WorkspacePath: WorkspaceFolderNavigation.NormalizePath(chat.WorkspacePath)));
 
     private IEnumerable<ChatNavigationIndex.Entry> LiveEntries() => Manager.GetSessions().Select(session =>
         new ChatNavigationIndex.Entry(session.Id, session.ParentChatId, session.Title,
             session.Runtime.Agents.FirstOrDefault()?.AgentName ?? string.Empty,
             session.View.LastMessageTimeUtc ?? session.CreatedAtUtc,
-            false, true, session.Status, session.CanStop));
+            false, true, session.Status, session.CanStop, WorkspaceFolderNavigation.NormalizePath(session.Runtime.WorkspacePath)));
 
     private IEnumerable<ChatNavigationIndex.Entry> GetEntries() => SavedEntries().Concat(LiveEntries());
     private Task NewChat() => OnNewChatRequested.InvokeAsync(null);
@@ -215,6 +242,50 @@
 
     private async Task OnRowKeyDownAsync(Guid id, KeyboardEventArgs args)
     { if (args.Key == "Escape" && openMenuId == id && menus.TryGetValue(id, out var menu)) await menu.CloseAllMenusAsync(); }
+
+    private bool CanOpenWorkspaceFolder => WorkspaceFolderNavigation.CanOpenHostFolder(new Uri(Navigation.BaseUri), HostServer);
+
+    // Re-resolve by chat identity at click time. A live session is authoritative
+    // even if its current workspace is null; never fall back to a stale saved
+    // path or to an agent template's workspace. Saved chats do not need reopening.
+    private async Task<string> ResolveWorkspacePathAsync(Guid id)
+    {
+        var path = Manager.GetSession(id) is { } current
+            ? current.Runtime.WorkspacePath
+            : (await SavedChats.GetAsync(id, lifetime.Token))?.Launch?.Overrides?.WorkspacePath;
+        return WorkspaceFolderNavigation.NormalizePath(path)
+            ?? throw new InvalidOperationException("This chat no longer has a workspace path.");
+    }
+
+    private async Task CopyWorkspacePathAsync(Guid id)
+    {
+        try
+        {
+            var path = await ResolveWorkspacePathAsync(id);
+            try
+            {
+                await JS.InvokeVoidAsync("copyText", path);
+                Snackbar.Add("Workspace path copied.", Severity.Success);
+            }
+            catch (JSException)
+            {
+                // Insecure HTTP origins and browsers denying clipboard access
+                // still receive a selectable path instead of a dead-end error.
+                manualWorkspacePath = path;
+                manualWorkspacePathVisible = true;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add($"Could not copy workspace path: {ex.Message}", Severity.Warning); }
+    }
+
+    private async Task OpenWorkspaceFolderAsync(Guid id)
+    {
+        try
+        {
+            WorkspaceFolderNavigation.OpenHostFolder(await ResolveWorkspacePathAsync(id), new Uri(Navigation.BaseUri), HostServer);
+        }
+        catch (Exception ex) { Snackbar.Add($"Could not open workspace folder: {ex.Message}", Severity.Warning); }
+    }
 
     private void BeginRename(ChatNavigationIndex.Entry entry) { renameEntry = entry; renameTitle = entry.Title; renameVisible = true; }
     private void BeginDelete(ChatNavigationIndex.Entry entry) { deleteEntry = entry; deleteVisible = true; }

@@ -54,7 +54,8 @@ public sealed class SavedChatNativeSession
 }
 
 public sealed record SavedChatSummary(Guid Id, string Title, string AgentName, DateTime UpdatedAtUtc, DateTime CreatedAtUtc,
-    SavedChatRuntimeReference? RuntimeReference, Guid? ParentChatId = null, string? TopicDescription = null, DateTime? LastActivityAtUtc = null)
+    SavedChatRuntimeReference? RuntimeReference, Guid? ParentChatId = null, string? TopicDescription = null, DateTime? LastActivityAtUtc = null,
+    string? WorkspacePath = null)
 {
     public DateTime ActivityAtUtc => LastActivityAtUtc ?? UpdatedAtUtc;
 }

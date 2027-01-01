@@ -111,6 +111,10 @@ class Handler(BaseHTTPRequestHandler):
             fixture_tool = None
             if "Route the nested Markdown fixture." in user and is_new_route:
                 fixture_tool = ("delegate_topic", {"topic": "Markdown fixture", "request": "Return the nested Markdown fixture."})
+            elif "Route the workspace shortcut fixture." in user and is_new_route:
+                fixture_tool = ("delegate_topic", {"topic": "Workspace shortcut fixture", "request": "Report the workspace shortcut fixture.", "agentId": "0ec2d881-8c37-4f45-9b53-1f564a82fca2"})
+            elif "Route the no-workspace shortcut fixture." in user and is_new_route:
+                fixture_tool = ("delegate_topic", {"topic": "No workspace shortcut fixture", "request": "Report the no-workspace shortcut fixture."})
             elif "Route the pending question fixture." in user and is_new_route:
                 fixture_tool = ("delegate_topic", {"topic": "Question fixture", "request": "Ask the blocking question fixture."})
             elif "Ask the blocking question fixture." in user and "ask_user" in names and "ask_user" not in calls:
