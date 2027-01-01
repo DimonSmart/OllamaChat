@@ -1667,6 +1667,9 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
         var direct = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-direct", "answer_direct")]);
         var directResult = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-direct", "ok")]);
         Assert.Same(ChatToolMode.Auto, ToDotRoutingChatClient.RoutingOptions([user, call, direct, directResult], options)!.ToolMode);
+        var cancel = new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-cancel", ToDotAgentDefinitions.CancelTaskTool)]);
+        var canceledResult = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call-cancel", "Canceled")]);
+        Assert.Same(ChatToolMode.Auto, ToDotRoutingChatClient.RoutingOptions([user, cancel, canceledResult], options)!.ToolMode);
         var providerReference = Microsoft.Agents.AI.ChatMessageExtensions.WithAgentRequestMessageSource(
             new ChatMessage(ChatRole.User, "provider reference"),
             Microsoft.Agents.AI.AgentRequestMessageSourceType.AIContextProvider, typeof(FileMemoryProvider).FullName!);
@@ -1688,6 +1691,8 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
 
         Assert.True(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", "search_repositories", true)));
         Assert.True(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool(ToDotAgentDefinitions.McpServerName, "delegate_topic", false)));
+        Assert.True(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool(ToDotAgentDefinitions.McpServerName, ToDotAgentDefinitions.CancelTaskTool, false)));
+        Assert.False(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", ToDotAgentDefinitions.CancelTaskTool, true)));
         Assert.False(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", "create_pull_request_with_copilot", false)));
         Assert.False(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", "delegate_topic", true)));
         Assert.False(ToDotRoutingChatClient.AllowsCoordinatorTool(Tool("GitHub", "unknown", false)));
@@ -1963,6 +1968,117 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                     await Task.Delay(20, timeout.Token);
                 }
             }
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task ToDot_CancelsOnlyOwnSpecificQueuedAndRunningTasksAndAllowsReplacement()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var settings = new Mock<IUserSettingsService>();
+            settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new UserSettings
+            {
+                SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = root }
+            });
+            var repository = new FileSavedChatRepository(NullLogger<FileSavedChatRepository>.Instance);
+            var saved = new SavedChatService(settings.Object, repository);
+            var title = new FirstMessageChatTitleGenerator();
+            var rootIdentity = new ChatSessionIdentity();
+            var identityA = new ChatSessionIdentity();
+            var identityB = new ChatSessionIdentity();
+            var toDot = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
+                sessionIdentity: rootIdentity, fixedTemplateId: ToDotAgentDefinitions.ToDotId);
+            var a = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
+                sessionIdentity: identityA, fixedTemplateId: ToDotAgentDefinitions.TopicId);
+            var b = CreateDirectFixture(savedChatService: saved, chatTitleGenerator: title,
+                sessionIdentity: identityB, fixedTemplateId: ToDotAgentDefinitions.TopicId);
+            a.ChatClient.BlockFirstCall = b.ChatClient.BlockFirstCall = true;
+            await using var provider = CreateManagerProvider((rootIdentity, toDot), (identityA, a), (identityB, b));
+            await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
+            using var dispatcher = new ChatClient.Api.Services.ToDot.ToDotTaskDispatcher(manager,
+                provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatClient.Api.Services.ToDot.ToDotTaskDispatcher>.Instance);
+            var parent = await manager.CreateAsync(toDot.Request, token);
+            var childA = await manager.CreateAsync(a.Request, token, title: "Coding", parentChatId: parent.Id);
+            var childB = await manager.CreateAsync(b.Request, token, title: "Other", parentChatId: parent.Id);
+            await manager.SendAsync(parent.Id, "Initial request", cancellationToken: token);
+
+            var catalog = Mock.Of<IAgentDefinitionCatalog>();
+            async Task<ChatClient.Api.Services.ToDot.ToDotTask> Queue(Guid owner, Guid topic, string subject)
+            {
+                var task = new ChatClient.Api.Services.ToDot.ToDotTask(Guid.NewGuid(), owner, topic, subject, subject, DateTimeOffset.UtcNow);
+                await ChatClient.Api.Services.ToDot.ToDotTaskStore.SaveAsync(root, task, token);
+                return task;
+            }
+            async Task<ChatClient.Api.Services.ToDot.ToDotTask> Read(Guid id) =>
+                (await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(root, token)).Single(t => t.Id == id);
+            Task Advance(ChatClient.Api.Services.ToDot.ToDotTask task) =>
+                dispatcher.AdvanceAsync(root, task, saved, settings.Object, catalog, token);
+            async Task Finish(Guid id)
+            {
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var task = await Read(id);
+                    if (task.State == ChatClient.Api.Services.ToDot.ToDotTaskState.Delivered)
+                        return;
+                    Assert.NotEqual(ChatClient.Api.Services.ToDot.ToDotTaskState.DeliveryFailed, task.State);
+                    await Advance(task);
+                    await Task.Delay(20, token);
+                }
+            }
+            async Task<string?> Cancel(Guid id)
+            {
+                var response = await BuiltInToDotMcpServerTools.CancelTaskAsync(manager, rootIdentity, dispatcher, id.ToString("D"), token);
+                return JsonSerializer.SerializeToElement(response).GetProperty("status").GetString();
+            }
+
+            var foreign = await Queue(Guid.NewGuid(), childA.Id, "Another ToDot's task");
+            var denied = Assert.IsType<ModelContextProtocol.Protocol.CallToolResult>(
+                await BuiltInToDotMcpServerTools.CancelTaskAsync(manager, rootIdentity, dispatcher, foreign.Id.ToString("D"), token));
+            Assert.True(denied.IsError);
+            Assert.Equal("TaskNotFound", denied.StructuredContent!.Value.GetProperty("code").GetString());
+            Assert.Equal(foreign, await Read(foreign.Id));
+
+            var queued = await Queue(parent.Id, childA.Id, "Do not start this request");
+            Assert.Equal("Canceled", await Cancel(queued.Id));
+            Assert.True((await Read(queued.Id)).Canceled);
+            await Advance(queued); // stale queued scan must never start it
+            await Finish(queued.Id);
+            Assert.Empty(a.ChatClient.Requests);
+            Assert.Equal("Canceled", await Cancel(queued.Id));
+
+            var runningA = await Queue(parent.Id, childA.Id, "Write C");
+            var runningB = await Queue(parent.Id, childB.Id, "Independent request");
+            await Advance(runningA);
+            await Advance(runningB);
+            await Task.WhenAll(a.ChatClient.FirstCallStarted.Task, b.ChatClient.FirstCallStarted.Task).WaitAsync(token);
+            var activeId = (await Read(runningA.Id)).RunId!.Value;
+            Assert.Equal("Canceled", await Cancel(runningA.Id));
+            Assert.Equal(ManagedChatRunStatus.Canceled, manager.GetManagedRunSnapshot(activeId)!.Status);
+            Assert.True((await Read(runningA.Id)).Canceled);
+            Assert.True(childB.IsBusy);
+            Assert.False(childA.IsBusy);
+            await Finish(runningA.Id);
+            Assert.Contains(parent.View.Messages, message => message.RawContent.Contains(runningA.Id.ToString("D")) &&
+                message.RawContent.Contains("Task canceled"));
+
+            b.ChatClient.ReleaseFirstCall.TrySetResult();
+            await Finish(runningB.Id);
+            Assert.False((await Read(runningB.Id)).Canceled);
+            Assert.Equal("AlreadyFinished", await Cancel(runningB.Id));
+
+            // Keep the existing child and its workspace; only the request is replaced.
+            a.ChatClient.ReleaseFirstCall.TrySetResult();
+            var replacement = await Queue(parent.Id, childA.Id, "Write C#");
+            await Finish(replacement.Id);
+            Assert.False((await Read(replacement.Id)).Canceled);
+            Assert.Contains(a.ChatClient.Requests, request => request.Messages.Any(message => message.Text.Contains("Write C#")));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

@@ -9,6 +9,7 @@ public static class ToDotAgentDefinitions
     public const string McpServerKey = "built-in-todot";
     public const string OutstandingTasksTool = "list_todot_tasks";
     public const string ReportTool = "report_to_todot";
+    public const string CancelTaskTool = "cancel_todot_task";
 
     public static readonly Guid TopicId = Guid.Parse("6df70f81-8b09-44c8-8ee8-dca525353c12");
 

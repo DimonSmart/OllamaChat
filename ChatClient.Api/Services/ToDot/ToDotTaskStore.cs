@@ -8,7 +8,8 @@ internal enum ToDotTaskState { Queued, Running, Ready, Delivering, Delivered, De
 internal sealed record ToDotTask(
     Guid Id, [property: JsonPropertyName("DotChatId")] Guid ToDotChatId, Guid TopicChatId, string Topic, string Request, DateTimeOffset Created,
     ToDotTaskState State = ToDotTaskState.Queued, Guid? RunId = null, string? Result = null,
-    string? Error = null, Guid? DeliveryRunId = null, Guid? OriginalMessageId = null, string? OriginalUserMessage = null, bool RecallMemory = false);
+    string? Error = null, Guid? DeliveryRunId = null, Guid? OriginalMessageId = null, string? OriginalUserMessage = null, bool RecallMemory = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Canceled = false);
 
 /// <summary>One atomic record per accepted request; no independent topic registry.</summary>
 internal static class ToDotTaskStore
@@ -36,6 +37,38 @@ internal static class ToDotTaskStore
         finally { File.Delete(temporary); }
     }
 
+    // Read the current record under the dispatcher's routing gate, not a stale scan snapshot.
+    internal static async Task<ToDotTask?> FindAsync(string root, Guid id, CancellationToken token, bool includeDelivered = true)
+    {
+        var directory = DirectoryPath(root);
+        var name = $"{id:N}.json";
+        var paths = includeDelivered
+            ? new[] { Path.Combine(directory, name), Path.Combine(directory, "delivered", name) }
+            : new[] { Path.Combine(directory, name) };
+        foreach (var path in paths)
+        {
+            try
+            {
+                var task = await ReadRecordAsync(path, token);
+                if (task.Id != id)
+                    throw new JsonException("Task identity does not match the record name.");
+                return task;
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+        return null;
+    }
+
+    private static async Task<ToDotTask> ReadRecordAsync(string path, CancellationToken token)
+    {
+        var task = JsonSerializer.Deserialize<ToDotTask>(await File.ReadAllTextAsync(path, token));
+        if (task is null || task.Id == Guid.Empty || task.ToDotChatId == Guid.Empty || task.TopicChatId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(task.Topic) || string.IsNullOrWhiteSpace(task.Request) || !Enum.IsDefined(task.State))
+            throw new JsonException("Incomplete ToDot task record.");
+        return task;
+    }
+
     public static async Task<IReadOnlyList<ToDotTask>> ReadAsync(string root, CancellationToken token, bool includeDelivered = true, Action<string, Exception>? onInvalidRecord = null)
     {
         var directory = DirectoryPath(root);
@@ -51,11 +84,7 @@ internal static class ToDotTaskStore
             token.ThrowIfCancellationRequested();
             try
             {
-                var task = JsonSerializer.Deserialize<ToDotTask>(await File.ReadAllTextAsync(path, token));
-                if (task is null || task.Id == Guid.Empty || task.ToDotChatId == Guid.Empty || task.TopicChatId == Guid.Empty ||
-                    string.IsNullOrWhiteSpace(task.Topic) || string.IsNullOrWhiteSpace(task.Request) || !Enum.IsDefined(task.State))
-                    throw new JsonException("Incomplete ToDot task record.");
-                tasks.Add(task);
+                tasks.Add(await ReadRecordAsync(path, token));
             }
             catch (FileNotFoundException) { }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)

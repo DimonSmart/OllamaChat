@@ -160,12 +160,26 @@ internal sealed class BuiltInToDotMcpServerTools
                 {
                     taskId = t.Id,
                     topic = t.Topic,
-                    status = t.State.ToString(),
+                    status = t.Canceled ? "Canceled" : t.State.ToString(),
                     result = t.State == ToDotTaskState.DeliveryFailed ? t.Result is { Length: > 4000 } ? t.Result[..4000] + "…" : t.Result : null,
                     error = t.Error
                 }).ToArray(),
                 hasMore = active.Length > 64
             };
+        });
+
+    [McpServerTool(Name = ToDotAgentDefinitions.CancelTaskTool, UseStructuredContent = true)]
+    [Description("Cancels one queued or running task belonging to this ToDot. Use its taskId from list_todot_tasks. Does not close the topic, stop other tasks or undo completed effects. Wait for Canceled before saying it stopped.")]
+    public static Task<object> CancelTaskAsync(ChatManager manager, ChatSessionIdentity identity,
+        ToDotTaskDispatcher dispatcher, [Description("Task id returned by delegate_topic or list_todot_tasks.")] string taskId,
+        CancellationToken cancellationToken = default) =>
+        BuiltInChatManagementMcpServerTools.SafeAsync(async () =>
+        {
+            var root = Root(manager, identity);
+            if (!Guid.TryParse(taskId, out var id) || id == Guid.Empty)
+                throw new ChatManagementException("InvalidId", "taskId must be a GUID.");
+            var status = await dispatcher.CancelTaskAsync(root.Runtime.SavedStorageRoot!, root.Id, id, cancellationToken);
+            return new { taskId = id, status };
         });
 
     [McpServerTool(Name = "describe_topic", UseStructuredContent = true)]

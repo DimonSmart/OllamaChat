@@ -18,6 +18,9 @@ public sealed class ToDotRoutingPolicyTests
         Assert.Equal(new[] { "agentId", "recallMemory", "request", "topic" }, properties);
         var required = tool.JsonSchema.GetProperty("required").EnumerateArray().Select(property => property.GetString()).Order().ToArray();
         Assert.Equal(new[] { "request", "topic" }, required);
+        var cancel = Assert.Single(tools, candidate => candidate.Name == ToDotAgentDefinitions.CancelTaskTool);
+        Assert.Equal(new[] { "taskId" }, cancel.JsonSchema.GetProperty("properties").EnumerateObject().Select(property => property.Name).ToArray());
+        Assert.Equal(new[] { "taskId" }, cancel.JsonSchema.GetProperty("required").EnumerateArray().Select(property => property.GetString()).ToArray());
     }
 
     [Fact]
@@ -167,6 +170,32 @@ public sealed class ToDotRoutingPolicyTests
         Assert.DoesNotContain("Cedar", runtime.Content);
         old.Content += "\nMy custom routing rule.";
         Assert.Same(old, ToDotRoutingPolicy.WithCoordinatorInstructions(old));
+    }
+
+    [Fact]
+    public void StockRootGainsTaskCancellationWithoutChangingExplicitRestrictedBindings()
+    {
+        var stock = new AgentTemplateDefinition
+        {
+            Id = ToDotAgentDefinitions.ToDotId,
+            Content = ToDotRoutingPolicy.PreviousCoordinatorInstructions,
+            McpServerBindings = [new McpServerSessionBinding
+            {
+                ServerId = ToDotAgentDefinitions.McpServerId,
+                Enabled = true,
+                SelectAllTools = false,
+                SelectedTools = ["list_topics", "delegate_topic", "answer_direct", "list_todot_tasks"]
+            }]
+        };
+        var runtime = ToDotRoutingPolicy.WithCoordinatorInstructions(stock);
+        Assert.Contains(ToDotAgentDefinitions.CancelTaskTool, runtime.Content);
+        Assert.Contains(ToDotAgentDefinitions.CancelTaskTool, Assert.Single(runtime.McpServerBindings).SelectedTools);
+        Assert.DoesNotContain(ToDotAgentDefinitions.CancelTaskTool, Assert.Single(stock.McpServerBindings).SelectedTools);
+        ToDotRoutingPolicy.UpgradeStockRoutingBindings(runtime.McpServerBindings);
+        Assert.Single(runtime.McpServerBindings[0].SelectedTools, t => t == ToDotAgentDefinitions.CancelTaskTool);
+        stock.McpServerBindings[0].SelectedTools = ["list_topics"];
+        var restricted = ToDotRoutingPolicy.WithCoordinatorInstructions(stock);
+        Assert.DoesNotContain(ToDotAgentDefinitions.CancelTaskTool, restricted.McpServerBindings[0].SelectedTools);
     }
 
     [Theory]

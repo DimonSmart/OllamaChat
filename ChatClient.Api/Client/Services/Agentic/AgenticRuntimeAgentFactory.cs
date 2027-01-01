@@ -236,6 +236,10 @@ public sealed class AgenticRuntimeAgentFactory(
             var effectiveMcpBindings = McpServerSessionBindingMerger.Merge(
                 request.Agent.McpServerBindings,
                 request.Configuration.McpServerBindings);
+            // Persisted session selections may contain the old exact stock set and override
+            // the template binding. Upgrade only that set after merging both sources.
+            if (request.Agent.Id == ToDotAgentDefinitions.ToDotId && !request.RuntimeResources.IsHeadlessExecution)
+                ToDotRoutingPolicy.UpgradeStockRoutingBindings(effectiveMcpBindings);
             var toolRequestContext = new McpClientRequestContext(effectiveMcpBindings
                 .Where(static binding => binding.SelectAllTools ||
                     binding.SelectedTools.Any(static name => !string.IsNullOrWhiteSpace(name)))
