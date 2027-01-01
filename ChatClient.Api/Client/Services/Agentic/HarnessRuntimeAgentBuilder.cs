@@ -315,7 +315,7 @@ internal static class HarnessRuntimeAgentBuilder
         var instructions = new List<string> { "## Assigned topic workspace (runtime configuration)" };
         if (sandbox is not null)
         {
-            instructions.Add($"Shell workspace root: {sandbox.ContainerWorkspaceRootPath}; assigned working directory: {sandbox.ContainerWorkspacePath}. The shell starts in the assigned directory. Keep this topic's project there; use its absolute path if a previous command changed the current directory.");
+            instructions.Add($"Shell workspace root: {sandbox.ContainerWorkspaceRootPath}; assigned working directory: {sandbox.ContainerWorkspacePath}. The shell starts in the assigned directory. Keep this topic's project there; use its absolute path if a previous command changed the current directory. These runtime paths override any standalone workspace or Docker path mentioned in the saved template.");
             if (sandbox.ContainerWorkspaceRootPath != sandbox.ContainerWorkspacePath)
                 instructions.Add("The shared root also contains sibling topics. Access those folders only when the task requires it. The shell's OLLAMACHAT_WORKSPACE_ROOT and OLLAMACHAT_WORKING_DIRECTORY variables identify these stable paths.");
         }

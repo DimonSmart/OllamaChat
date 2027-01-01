@@ -60,9 +60,8 @@ internal static class ToDotRoutingPolicy
             binding.SelectedTools.Add(ToDotAgentDefinitions.CancelTaskTool);
     }
 
-    internal static async Task<object[]> DescribeAgentsAsync(UserSettings configuration, IAgentDefinitionCatalog catalog, CancellationToken token)
+    internal static async Task<object[]> DescribeAgentsAsync(ToDotExecutionSettings policy, IAgentDefinitionCatalog catalog, CancellationToken token)
     {
-        var policy = configuration.ToDotRouting;
         var agents = new List<object>();
         foreach (var id in policy.AgentTemplateIds.Distinct().Where(policy.Allows).Where(id => id != ToDotAgentDefinitions.TopicId).Take(32))
         {
@@ -79,9 +78,8 @@ internal static class ToDotRoutingPolicy
                 sandboxRequired = capabilities.SupportsSandboxProfile,
                 mcpServers = descriptor.DefaultMcpServerBindings.Where(b => b.Enabled).Take(8).Select(b => new
                 { name = b.ServerName, tools = b.SelectAllTools ? ["all"] : b.SelectedTools.Take(16).ToArray() }),
-                configured = (!capabilities.SupportsWorkspace || !string.IsNullOrWhiteSpace(configuration.WorkspacesRoot)) &&
-                    (!capabilities.SupportsSandboxProfile || (policy.SharedSandboxProfileId ?? descriptor.ConfiguredSandboxProfileId) is Guid sandboxId && sandboxId != Guid.Empty &&
-                        (policy.SharedSandboxProfileId is null || descriptor.ConfiguredSandboxProfileId is null || descriptor.ConfiguredSandboxProfileId == policy.SharedSandboxProfileId))
+                configured = (!capabilities.SupportsWorkspace || !string.IsNullOrWhiteSpace(policy.WorkspacesRoot)) &&
+                    (!capabilities.SupportsSandboxProfile || policy.SharedSandboxProfileId is Guid sandboxId && sandboxId != Guid.Empty)
             });
         }
         return agents.ToArray();
@@ -89,13 +87,13 @@ internal static class ToDotRoutingPolicy
 
     internal static AgentDefinitionReference Reference(Guid agentId) => new(AgentDefinitionKind.SavedAgent, agentId.ToString("D"));
 
-    internal static Guid ChooseAgent(ToDotRoutingSettings policy, string? requestedAgentId, string? existingAgentId = null)
+    internal static Guid ChooseAgent(ToDotExecutionSettings policy, string? requestedAgentId, string? existingAgentId = null)
     {
         Guid? requested = null;
         if (!string.IsNullOrWhiteSpace(requestedAgentId))
         {
             if (!Guid.TryParse(requestedAgentId, out var parsed) || !policy.Allows(parsed))
-                throw new ChatManagementException("TopicAgentNotAllowed", "Choose an agent from the allowed ToDot templates in Application Settings.");
+                throw new ChatManagementException("TopicAgentNotAllowed", "Choose an agent allowed by this ToDot's launch configuration.");
             requested = parsed;
         }
         if (existingAgentId is not null)
@@ -109,58 +107,50 @@ internal static class ToDotRoutingPolicy
         return requested ?? ToDotAgentDefinitions.TopicId;
     }
 
-    internal static async Task ValidateSavedTopicAsync(UserSettings configuration, IAgentDefinitionCatalog catalog,
+    internal static async Task ValidateSavedTopicAsync(ToDotExecutionSettings policy, IAgentDefinitionCatalog catalog,
         SavedChatDocument document, Guid owner, string? requestedAgentId, CancellationToken token)
     {
-        var selected = ChooseAgent(configuration.ToDotRouting, requestedAgentId, document.Launch.RuntimeReference?.Id ?? "");
+        var selected = ChooseAgent(policy, requestedAgentId, document.Launch.RuntimeReference?.Id ?? "");
         if (document.ParentChatId != owner || document.Launch.RuntimeReference?.Kind != "SavedAgent" ||
             !document.Launch.Overrides.IsToDotTopic && selected != ToDotAgentDefinitions.TopicId)
             throw new ChatManagementException("TopicAgentMismatch", "This chat is not a persistent ToDot topic; choose another title.");
         // The default topic stays available. A specialist must still satisfy today's launch policy.
-        if (selected == ToDotAgentDefinitions.TopicId)
+        if (selected == ToDotAgentDefinitions.TopicId &&
+            document.Launch.Overrides.WorkspacePath is null && document.Launch.Overrides.SandboxProfileId is null)
             return;
         var descriptor = await catalog.FindAsync(Reference(selected), token)
             ?? throw new ChatManagementException("AgentNotFound", "The saved topic agent is unavailable.");
-        PrepareResources(configuration, descriptor, document.Launch.Overrides.WorkspacePath,
+        if (document.Launch.Overrides.ToDotExecution is { } inherited && !ToDotExecutionSettings.Equivalent(policy, inherited))
+            throw new ChatManagementException("TopicLaunchPolicyChanged", "This topic belongs to a different ToDot execution configuration. Choose a new topic; its files were retained.");
+        PrepareResources(policy, descriptor, document.Launch.Overrides.WorkspacePath,
             document.Launch.Overrides.SandboxProfileId, reuse: true, toDotId: owner);
     }
 
-    internal static (string? Workspace, string? Sandbox) PrepareResources(UserSettings configuration,
+    internal static (string? Workspace, string? Sandbox) PrepareResources(ToDotExecutionSettings policy,
         AgentDefinitionDescriptor descriptor, string? existingWorkspace = null,
         Guid? existingSandbox = null, bool reuse = false, Guid? toDotId = null)
     {
-        var policy = configuration.ToDotRouting;
         if (!descriptor.IsDefinitionValid)
             throw new ChatManagementException("TopicAgentUnavailable", "The selected saved agent has an invalid configuration.");
         var capabilities = descriptor.LaunchCapabilities;
-        var shared = capabilities.SupportsSandboxProfile && policy.SharedSandboxProfileId is not null;
-        if (shared && descriptor.ConfiguredSandboxProfileId is Guid configured && configured != policy.SharedSandboxProfileId)
-            throw new ChatManagementException("TopicLaunchPolicyChanged", "The agent's default sandbox profile differs from ToDot's shared profile. Configure compatible profiles before delegation.");
-        Guid? sandbox = capabilities.SupportsSandboxProfile ? policy.SharedSandboxProfileId ?? descriptor.ConfiguredSandboxProfileId : null;
+        // A saved template defines the specialist, not the execution environment.
+        // Its standalone workspace and sandbox defaults do not apply inside ToDot.
+        Guid? sandbox = capabilities.SupportsSandboxProfile ? policy.SharedSandboxProfileId : null;
         if (capabilities.SupportsSandboxProfile && (sandbox is null || sandbox == Guid.Empty))
-            throw new ChatManagementException("TopicLaunchPolicyRequired", "Set Default sandbox profile on this saved agent in Agents → Edit template → Tools before delegating.");
+            throw new ChatManagementException("TopicLaunchPolicyRequired", "Select ToDot's Docker profile before delegating a shell-enabled specialist.");
         if (reuse && existingSandbox != sandbox)
-            throw new ChatManagementException("TopicLaunchPolicyChanged", "This topic has a different sandbox profile. Restore the agent template's default or choose a new topic.");
+            throw new ChatManagementException("TopicLaunchPolicyChanged", "This topic has a different sandbox profile. Create a new topic; existing files are retained.");
         if (!capabilities.SupportsWorkspace)
         {
             if (reuse && existingWorkspace is not null)
                 throw new ChatManagementException("TopicLaunchPolicyChanged", "This topic has a different workspace requirement. Choose a new topic.");
             return (null, sandbox?.ToString("D"));
         }
-        var basePath = WorkspacesRoot(configuration.WorkspacesRoot, create: !reuse);
-        // Shared mode also places file-only topics in the same root. Existing independent
-        // file-only topics keep their previous isolated path; never move files implicitly.
-        var existingSharedWorkspace = reuse && existingWorkspace is not null && toDotId is Guid existingOwner &&
-            IsSharedWorkspace(existingWorkspace, existingOwner);
-        var sharedFileOnly = !capabilities.SupportsSandboxProfile && policy.SharedSandboxProfileId is not null &&
-            (!reuse || existingSharedWorkspace);
-        if (shared || sharedFileOnly)
-        {
-            if (toDotId is not Guid owner || owner == Guid.Empty)
-                throw new ChatManagementException("TopicLaunchPolicyRequired", "A saved ToDot identity is required for a shared sandbox.");
-            basePath = SharedWorkspaceRoot(basePath, owner, create: !reuse);
-        }
-        var workspace = reuse ? ValidateExistingWorkspace(basePath, existingWorkspace) : CreateWorkspace(basePath);
+        if (toDotId is not Guid owner || owner == Guid.Empty)
+            throw new ChatManagementException("TopicLaunchPolicyRequired", "A saved ToDot identity is required for its workspace.");
+        var basePath = WorkspacesRoot(policy.WorkspacesRoot, create: !reuse);
+        var sharedRoot = SharedWorkspaceRoot(basePath, owner, create: !reuse);
+        var workspace = reuse ? ValidateExistingWorkspace(sharedRoot, existingWorkspace) : CreateWorkspace(sharedRoot);
         return (workspace, sandbox?.ToString("D"));
     }
 
@@ -194,6 +184,14 @@ internal static class ToDotRoutingPolicy
                 File.SetUnixFileMode(root, File.GetUnixFileMode(baseDirectory));
         }
         RequirePlainDirectory(root);
+        if (create)
+        {
+            var shared = Path.Combine(root, "shared");
+            Directory.CreateDirectory(shared);
+            RequirePlainDirectory(shared);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(shared, File.GetUnixFileMode(root));
+        }
         return root;
     }
 
@@ -246,6 +244,9 @@ internal static class ToDotRoutingPolicy
     internal static AgentTemplateDefinition WithTopicTools(AgentTemplateDefinition template)
     {
         var copy = template.Clone();
+        // Preserve the saved standalone template and its version: only the delegated runtime prompt changes.
+        if (copy.Content == "Implement C#/.NET changes in the selected workspace. Use the Docker shell at /workspace, inspect project instructions, run the real solution build and tests, and report verified outcomes.")
+            copy.Content = "Implement C#/.NET changes in the assigned working directory. Use the Docker shell, inspect project instructions, run the real solution build and tests, and report verified outcomes.";
         copy.EnableFileMemory = true;
         // The stock topic needs only memory, routing description and blocking questions.
         // Explicitly configured topic or specialist templates retain their existing bindings and overlay.

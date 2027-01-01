@@ -2175,7 +2175,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ToDot_DelegationLaunchesAllowedTemplateWithIsolatedWorkspaceAndPersistentMemory(bool failFirstTask)
+    public async Task ToDot_DelegationOverridesStandaloneProfileAndKeepsSharedWorkspaceAndPersistentMemory(bool failFirstTask)
     {
         var token = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("todot-specialist-");
@@ -2186,6 +2186,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var coder = Guid.NewGuid();
             var serverId = Guid.NewGuid();
             var sandboxProfile = Guid.NewGuid();
+            var standaloneProfile = Guid.NewGuid();
             var sandboxes = new TrackingSandboxSessionFactory();
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["AgentFileMemory:RootPath"] = Path.Combine(root.FullName, "Memory") }).Build();
@@ -2193,7 +2194,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             {
                 SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = chatRoot },
                 WorkspacesRoot = workspaceRoot,
-                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder] }
+                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder], SharedSandboxProfileId = sandboxProfile }
             };
             var settings = new Mock<IUserSettingsService>();
             settings.Setup(x => x.GetSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(userSettings);
@@ -2212,14 +2213,15 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             await using var manager = new ChatManager(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatManager>.Instance);
             using var dispatcher = new ChatClient.Api.Services.ToDot.ToDotTaskDispatcher(manager,
                 provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChatClient.Api.Services.ToDot.ToDotTaskDispatcher>.Instance);
-            var parent = await manager.CreateAsync(parentFixture.Request, token);
+            var parent = await manager.CreateAsync(parentFixture.Request.Snapshot(parentFixture.Request.Overrides with
+            { ToDotExecution = ToDotExecutionSettings.FromDefaults(userSettings) }), token);
             var descriptor = new AgentDefinitionDescriptor
             {
                 Reference = childFixture.Request.RuntimeReference!,
                 Name = "Coding",
                 RuntimeKind = AgentRuntimeKind.LlmAgent,
                 LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true },
-                ConfiguredSandboxProfileId = sandboxProfile,
+                ConfiguredSandboxProfileId = standaloneProfile,
                 ConfiguredModel = new ServerModelSelection(serverId, "test-model")
             };
             var catalog = new Mock<IAgentDefinitionCatalog>(MockBehavior.Strict);
@@ -2241,7 +2243,12 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Assert.True(document.Launch.Overrides.IsToDotTopic);
             Assert.Equal(sandboxProfile, document.Launch.Overrides.SandboxProfileId);
             Assert.Equal(1, sandboxes.StartCount);
-            Assert.Equal(workspaceRoot, Path.GetDirectoryName(document.Launch.Overrides.WorkspacePath));
+            var dotRoot = Path.Combine(workspaceRoot, "todot-root-" + parent.Id.ToString("N"));
+            Assert.Equal(dotRoot, Path.GetDirectoryName(document.Launch.Overrides.WorkspacePath));
+            Assert.Equal("Coding", result.GetProperty("agentName").GetString());
+            Assert.Equal(document.Launch.Overrides.WorkspacePath, result.GetProperty("workspacePath").GetString());
+            Assert.True(ToDotExecutionSettings.Equivalent(
+                (await saved.GetAsync(parent.Id, token))!.Launch.Overrides.ToDotExecution, document.Launch.Overrides.ToDotExecution));
             Assert.True(manager.GetSession(childId)!.Runtime.IsToDotTopic);
             var task = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token));
             childFixture.ChatClient.FailFirstCall = failFirstTask;
@@ -2306,7 +2313,7 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
                 catalog.Object, childFixture.Resolver.Object, settings.Object, dispatcher,
                 "DslKit coding", request, token, agentId: ToDotAgentDefinitions.TopicId.ToString("D"));
             Assert.Equal("TopicAgentMismatch", Assert.IsType<ModelContextProtocol.Protocol.CallToolResult>(denied).StructuredContent!.Value.GetProperty("code").GetString());
-            // A queued request must recheck the user's agent allowlist even when the child is already open.
+            // The application defaults are for new ToDots; the existing instance retains its policy.
             var next = JsonSerializer.SerializeToElement(await BuiltInToDotMcpServerTools.DelegateTopicAsync(
                 manager, parentIdentity, repository, catalog.Object, childFixture.Resolver.Object, settings.Object,
                 dispatcher, "DslKit coding", "Do another inspection", token, agentId: coder.ToString("D")));
@@ -2314,19 +2321,19 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             var before = childFixture.ChatClient.Requests.Count;
             userSettings.ToDotRouting.AgentTemplateIds.Clear();
             await Deliver(nextId);
-            Assert.Equal(before, childFixture.ChatClient.Requests.Count);
-            var rejected = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token), candidate => candidate.Id == nextId);
-            Assert.Contains("no longer allowed", rejected.Error);
-            userSettings.ToDotRouting.AgentTemplateIds.Add(coder);
+            Assert.True(childFixture.ChatClient.Requests.Count > before);
+            var accepted = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token), candidate => candidate.Id == nextId);
+            Assert.Null(accepted.Error);
+            before = childFixture.ChatClient.Requests.Count;
             var moved = JsonSerializer.SerializeToElement(await BuiltInToDotMcpServerTools.DelegateTopicAsync(
                 manager, parentIdentity, repository, catalog.Object, childFixture.Resolver.Object, settings.Object,
                 dispatcher, "DslKit coding", "Use the old workspace", token, agentId: coder.ToString("D")));
             var movedId = moved.GetProperty("taskId").GetGuid();
             userSettings.WorkspacesRoot = Directory.CreateDirectory(Path.Combine(root.FullName, "NewRoot")).FullName;
             await Deliver(movedId);
-            Assert.Equal(before, childFixture.ChatClient.Requests.Count);
-            var invalidWorkspace = Assert.Single(await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token), candidate => candidate.Id == movedId);
-            Assert.Contains("outside the configured", invalidWorkspace.Error);
+            Assert.True(childFixture.ChatClient.Requests.Count > before);
+            Assert.Equal(document.Launch.Overrides.WorkspacePath, (await saved.GetAsync(childId, token))!.Launch.Overrides.WorkspacePath);
+            Assert.Null((await ChatClient.Api.Services.ToDot.ToDotTaskStore.ReadAsync(chatRoot, token)).Single(candidate => candidate.Id == movedId).Error);
         }
         finally { root.Delete(true); }
     }
@@ -4014,8 +4021,21 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             CancellationToken cancellationToken = default,
             IProgress<ChatSessionStartProgress>? progress = null)
         {
+            return Start(profileId, workspacePath);
+        }
+
+        public Task<SandboxSessionHandle> StartSharedAsync(Guid profileId, string workspacePath, string sessionId, Guid toDotId,
+            ToDotExecutionSettings execution, CancellationToken cancellationToken = default, IProgress<ChatSessionStartProgress>? progress = null)
+        {
+            Assert.Equal(execution.SharedSandboxProfileId, profileId);
+            Assert.Equal(Path.Combine(execution.WorkspacesRoot, "todot-root-" + toDotId.ToString("N")), Path.GetDirectoryName(workspacePath));
+            return Start(profileId, workspacePath, Path.GetDirectoryName(workspacePath));
+        }
+
+        private Task<SandboxSessionHandle> Start(Guid profileId, string workspacePath, string? sharedRoot = null)
+        {
             StartCount++;
-            var sandbox = new TrackingSandbox(workspacePath);
+            var sandbox = new TrackingSandbox(workspacePath, sharedRoot);
             Sandboxes.Add(sandbox);
             return Task.FromResult(new SandboxSessionHandle(sandbox.DisposeAsync)
             {
@@ -4110,13 +4130,15 @@ public sealed class UnifiedAgentRuntimeChatSessionServiceTests
             Task.FromResult(new SandboxCommandResult(string.Empty, string.Empty, 0, false));
     }
 
-    private sealed class TrackingSandbox(string workspacePath) : ISandbox
+    private sealed class TrackingSandbox(string workspacePath, string? sharedRoot = null) : ISandbox
     {
         public int DisposeCount { get; private set; }
 
         public string ProviderType => "test";
 
         public string WorkspacePath => workspacePath;
+        public string WorkspaceRootPath => sharedRoot ?? workspacePath;
+        public string ContainerWorkspacePath => sharedRoot is null ? "/workspace" : "/workspace/" + Path.GetFileName(workspacePath);
 
         public SandboxState State => SandboxState.Running;
 

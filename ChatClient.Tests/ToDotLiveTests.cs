@@ -197,7 +197,7 @@ public sealed class ToDotLiveTests
                 DefaultModel = new ServerModelSelection(serverId, model),
                 SavedChats = new SavedChatsSettings { AutoSaveEnabled = true, StorageRoot = chatRoot },
                 WorkspacesRoot = workspaceRoot,
-                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder.Id] }
+                ToDotRouting = new ToDotRoutingSettings { AgentTemplateIds = [coder.Id], SharedSandboxProfileId = sandbox.Id }
             }, token);
             var resolver = services.GetRequiredService<IAgentSessionDefinitionResolver>();
             var resolved = await resolver.ResolveAsync(new AgentDefinitionReference(AgentDefinitionKind.SavedAgent, ToDotAgentDefinitions.ToDotId.ToString("D")),

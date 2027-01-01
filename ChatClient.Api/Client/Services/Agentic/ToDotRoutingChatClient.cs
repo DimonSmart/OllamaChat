@@ -141,7 +141,12 @@ internal sealed class ToDotRoutingChatClient(IChatClient inner, Func<Cancellatio
                     return null;
                 if (call.Arguments?.TryGetValue("topic", out var topic) != true)
                     return null;
-                topics.Add(topic?.ToString() ?? "Topic");
+                var label = topic?.ToString() ?? "Topic";
+                if (TryProperty(structured, "agentName", "AgentName", out var agent) && agent.ValueKind == JsonValueKind.String)
+                    label += $" · {agent.GetString()}";
+                if (TryProperty(structured, "workspacePath", "WorkspacePath", out var workspace) && workspace.ValueKind == JsonValueKind.String)
+                    label += $" · workspace: {workspace.GetString()}";
+                topics.Add(label);
             }
             catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
             { return null; }

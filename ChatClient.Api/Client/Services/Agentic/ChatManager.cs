@@ -1,3 +1,5 @@
+using ChatClient.Api.Services.ToDot;
+using ChatClient.Application.Services.AgentRuntime;
 using ChatClient.Api.Services;
 using ChatClient.Application.Services;
 using ChatClient.Application.Services.Agentic;
@@ -153,7 +155,27 @@ public sealed partial class ChatManager(IServiceScopeFactory scopeFactory, ILogg
             session.Runtime.ParentChatId = parentChatId;
             session.SavedTitle = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
             session.Runtime.InitialTitle = session.SavedTitle;
-            await session.Runtime.StartAsync(request, token, progress);
+            var launch = request;
+            if (request.RuntimeReference?.Kind == AgentDefinitionKind.SavedAgent &&
+                ToDotAgentDefinitions.IsToDot(request.RuntimeReference.Id))
+            {
+                var execution = request.Overrides.ToDotExecution;
+                if (execution is null)
+                {
+                    var settings = session.Scope.ServiceProvider.GetService<IUserSettingsService>();
+                    if (settings is not null)
+                        execution = ToDotExecutionSettings.FromDefaults(await settings.GetSettingsAsync(token));
+                }
+                if (execution is not null)
+                {
+                    execution = execution.Snapshot();
+                    var basePath = ToDotRoutingPolicy.WorkspacesRoot(execution.WorkspacesRoot, create: true);
+                    execution = execution with { WorkspacesRoot = basePath };
+                    var ownRoot = ToDotRoutingPolicy.SharedWorkspaceRoot(basePath, session.Id, create: true);
+                    launch = request.Snapshot(request.Overrides with { ToDotExecution = execution, WorkspacePath = ownRoot });
+                }
+            }
+            await session.Runtime.StartAsync(launch, token, progress);
             if (session.Runtime.IsToDotRoot || session.Runtime.IsToDotTopic)
             {
                 if (session.Runtime.IsToDotRoot && session.SavedTitle is null)

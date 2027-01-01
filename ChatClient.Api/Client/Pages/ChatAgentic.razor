@@ -156,7 +156,36 @@
                             </MudStack>
                         }
 
-                        @if (selectedDefinition?.LaunchCapabilities.SupportsWorkspace == true)
+                        @if (IsToDotLaunch)
+                        {
+                            <MudExpansionPanels Elevation="0">
+                                <MudExpansionPanel Text="ToDot execution" Expanded="true">
+                                    <MudText Typo="Typo.caption">Workspace root: @toDotWorkspaceRoot. ToDot creates its own folder; specialist templates inherit it and the selected Docker profile.</MudText>
+                                    <AgentHierarchyPicker TItem="AgentTemplateDefinition" Items="@AvailableToDotSpecialists()"
+                                                          Name="@(agent => agent.AgentName)" Description="@(agent => agent.Summary)"
+                                                          Label="Allow topic agent" OnSelected="AllowToDotSpecialist" />
+                                    <MudChipSet T="Guid">
+                                        @foreach (var agent in toDotTemplates.Where(agent => toDotAllowedAgents.Contains(agent.Id)))
+                                        {
+                                            <MudChip T="Guid" Value="@agent.Id" OnClose="@(() => RemoveToDotSpecialist(agent.Id))">@agent.AgentName</MudChip>
+                                        }
+                                    </MudChipSet>
+                                    <MudSelect T="Guid?" Label="ToDot Docker profile" Value="toDotDockerProfile" ValueChanged="ChangeToDotDockerProfile"
+                                               Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Disabled="@isStartingChat">
+                                        <MudSelectItem T="Guid?" Value="@((Guid?)null)">No Docker (file-only topics)</MudSelectItem>
+                                        @foreach (var profile in sandboxProfiles.Where(p => p.ProviderType == "docker"))
+                                        {
+                                            <MudSelectItem T="Guid?" Value="@((Guid?)profile.Id)">@profile.Name</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                    @if (toDotDockerProfile is null && toDotTemplates.Any(agent => toDotAllowedAgents.Contains(agent.Id) && agent.EnableShell))
+                                    {
+                                        <MudAlert Severity="Severity.Warning" Dense="true">Choose a Docker profile to delegate to shell-enabled specialists.</MudAlert>
+                                    }
+                                </MudExpansionPanel>
+                            </MudExpansionPanels>
+                        }
+                        @if (!IsToDotLaunch && selectedDefinition?.LaunchCapabilities.SupportsWorkspace == true)
                         {
                             @if (savedWorkspaceId is not null)
                             {
@@ -176,7 +205,7 @@
                                 </MudStack>
                             </MudStack>
                         }
-                        @if (selectedDefinition?.LaunchCapabilities.SupportsSandboxProfile == true)
+                        @if (!IsToDotLaunch && selectedDefinition?.LaunchCapabilities.SupportsSandboxProfile == true)
                         {
                             <MudExpansionPanels Elevation="0"><MudExpansionPanel Text="Advanced configuration">
 <MudSelect T="Guid?" Label="Sandbox profile" Value="sandboxProfileId" ValueChanged="OnSandboxProfileChanged" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Disabled="@isStartingChat">
@@ -281,6 +310,12 @@
         var activeSession = session.Runtime.ActiveSession;
         @if (session.Runtime.IsToDotRoot)
         {
+            @if (activeSession?.Overrides.ToDotExecution is { } execution)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary" title="@activeSession.Overrides.WorkspacePath">
+                    ToDot workspace: @activeSession.Overrides.WorkspacePath · Docker: @(sandboxProfiles.FirstOrDefault(p => p.Id == execution.SharedSandboxProfileId)?.Name ?? (execution.SharedSandboxProfileId is null ? "None" : "Configured profile"))
+                </MudText>
+            }
             @foreach (var topic in ChatManager.GetSessions().Where(child => child.ParentChatId == session.Id && child.Status == OpenChatStatus.WaitingForUser))
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-1">
@@ -355,6 +390,12 @@
     private Guid? savedWorkspaceId;
     private string? savedWorkspaceName;
     private Guid? sandboxProfileId;
+    private List<AgentTemplateDefinition> toDotTemplates = [];
+    private List<Guid> toDotAllowedAgents = [];
+    private string toDotWorkspaceRoot = string.Empty;
+    private Guid? toDotDockerProfile;
+    private bool IsToDotLaunch => selectedDefinition?.Reference.Kind == AgentDefinitionKind.SavedAgent &&
+        ToDotAgentDefinitions.IsToDot(selectedDefinition?.Reference.Id);
     private AgentDefinitionLaunchValidation launchValidation = new()
     {
         CanLaunch = false
@@ -452,6 +493,7 @@
 
         if (descriptor is not null && !fullCatalogLoaded) catalogItems = [descriptor];
         SetSelectedDefinition(descriptor);
+        await LoadToDotLaunchSettingsAsync();
         await RefreshLaunchValidationAsync();
     }
 
@@ -729,6 +771,46 @@
     private async Task OnDefinitionChanged(AgentDefinitionDescriptor? item)
     {
         SetSelectedDefinition(item);
+        await LoadToDotLaunchSettingsAsync();
+        await RefreshLaunchValidationAsync();
+    }
+
+    private async Task LoadToDotLaunchSettingsAsync()
+    {
+        if (!IsToDotLaunch)
+            return;
+        var defaults = ToDotExecutionSettings.FromDefaults(await UserSettingsService.GetSettingsAsync());
+        toDotTemplates = (await AgentService.GetAllAsync()).Where(agent =>
+            agent.Id != ToDotAgentDefinitions.ToDotId && agent.Id != ToDotAgentDefinitions.TopicId).ToList();
+        toDotAllowedAgents = defaults.AgentTemplateIds.Where(id => toDotTemplates.Any(agent => agent.Id == id)).ToList();
+        toDotDockerProfile = defaults.SharedSandboxProfileId;
+        toDotWorkspaceRoot = defaults.WorkspacesRoot;
+    }
+
+    private IEnumerable<AgentTemplateDefinition> AvailableToDotSpecialists() =>
+        toDotTemplates.Where(agent => !toDotAllowedAgents.Contains(agent.Id));
+
+    private async Task AllowToDotSpecialist(AgentTemplateDefinition agent)
+    {
+        if (toDotAllowedAgents.Count >= 32)
+        {
+            Snackbar.Add("A maximum of 32 topic agents can be allowed.", Severity.Warning);
+            return;
+        }
+        if (AvailableToDotSpecialists().Any(candidate => candidate.Id == agent.Id))
+            toDotAllowedAgents.Add(agent.Id);
+        await RefreshLaunchValidationAsync();
+    }
+
+    private async Task RemoveToDotSpecialist(Guid id)
+    {
+        toDotAllowedAgents.Remove(id);
+        await RefreshLaunchValidationAsync();
+    }
+
+    private async Task ChangeToDotDockerProfile(Guid? id)
+    {
+        toDotDockerProfile = id;
         await RefreshLaunchValidationAsync();
     }
 
@@ -898,7 +980,7 @@
 
     private async Task<AgentSessionOverrides> BuildResolvedOverridesAsync()
     {
-        var workspace = selectedDefinition?.LaunchCapabilities.SupportsWorkspace == true
+        var workspace = !IsToDotLaunch && selectedDefinition?.LaunchCapabilities.SupportsWorkspace == true
             ? await WorkspaceResolver.ResolveAsync(savedWorkspaceId is { } id
                 ? new WorkspaceSelection(WorkspaceId: id)
                 : new WorkspaceSelection(DirectPath: string.IsNullOrWhiteSpace(fileAccessWorkspace) ? null : fileAccessWorkspace))
@@ -909,8 +991,11 @@
                 ? mcpServerBindings.Select(static binding => binding.Clone()).ToArray()
                 : null,
             WorkspacePath = workspace?.Path,
-            SandboxProfileId = selectedDefinition?.LaunchCapabilities.SupportsSandboxProfile == true
+            SandboxProfileId = !IsToDotLaunch && selectedDefinition?.LaunchCapabilities.SupportsSandboxProfile == true
                 ? sandboxProfileId
+                : null,
+            ToDotExecution = IsToDotLaunch
+                ? new ToDotExecutionSettings(toDotWorkspaceRoot, toDotDockerProfile, toDotAllowedAgents.ToArray())
                 : null
         }.Snapshot();
     }

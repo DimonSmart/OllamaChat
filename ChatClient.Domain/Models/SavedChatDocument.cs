@@ -42,6 +42,8 @@ public sealed class SavedChatOverrides
     [JsonPropertyName("sandboxProfileId")] public Guid? SandboxProfileId { get; set; }
     [JsonPropertyName("isToDotTopic"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsToDotTopic { get; set; }
+    [JsonPropertyName("toDotExecution"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ToDotExecutionSettings? ToDotExecution { get; set; }
 }
 
 public sealed record SavedChatRuntimeReference([property: JsonPropertyName("kind")] string Kind, [property: JsonPropertyName("id")] string Id);

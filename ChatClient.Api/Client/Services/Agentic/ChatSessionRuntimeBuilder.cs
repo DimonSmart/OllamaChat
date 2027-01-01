@@ -46,7 +46,7 @@ internal sealed class ChatSessionRuntimeBuilder(
             Configuration = request.Configuration,
             Conversation = [],
             UserMessage = string.Empty,
-            RuntimeResources = BuildRuntimeResources(persistentChatId, request.Overrides.WorkspacePath, approvalCoordinator, approvalPolicy, sandboxSession, request.Overrides.IsToDotTopic, parentChatId)
+            RuntimeResources = BuildRuntimeResources(persistentChatId, request.Overrides.WorkspacePath, approvalCoordinator, approvalPolicy, sandboxSession, request.Overrides.IsToDotTopic, parentChatId, request.Overrides.ToDotExecution)
         }, cancellationToken: cancellationToken);
         return build;
     }
@@ -56,11 +56,13 @@ internal sealed class ChatSessionRuntimeBuilder(
         string? workspacePath,
         ISessionToolApprovalCoordinator approvalCoordinator,
         SessionToolApprovalPolicy approvalPolicy,
-        SandboxSessionHandle? sandboxSession, bool isToDotTopic = false, Guid? parentChatId = null) => new()
+        SandboxSessionHandle? sandboxSession, bool isToDotTopic = false, Guid? parentChatId = null,
+        ToDotExecutionSettings? toDotExecution = null) => new()
         {
             PersistentChatId = persistentChatId,
             IsToDotTopic = isToDotTopic,
             ToDotOwnerId = isToDotTopic ? parentChatId : null,
+            ToDotExecution = toDotExecution?.Snapshot(),
             WorkspacePath = sandboxSession?.WorkspacePath ?? workspacePath,
             Sandbox = sandboxSession?.Instance,
             AutoApproveSandboxShellCommands = sandboxSession?.AutoApproveShellCommands == true,
@@ -90,10 +92,21 @@ internal sealed class ChatSessionRuntimeBuilder(
             throw new InvalidOperationException("A workspace directory is required to start this session.");
         }
 
-        if (request.Overrides.IsToDotTopic && parentChatId is Guid owner &&
-            ToDotRoutingPolicy.IsSharedWorkspace(request.Overrides.WorkspacePath, owner))
-            return await sandboxSessionFactory.StartSharedAsync(sandboxProfileId, request.Overrides.WorkspacePath,
-                sessionId, owner, cancellationToken, progress);
+        if (request.Overrides.IsToDotTopic && parentChatId is Guid owner)
+        {
+            if (request.Overrides.ToDotExecution is { } execution)
+            {
+                if (!ToDotRoutingPolicy.IsSharedWorkspace(request.Overrides.WorkspacePath, owner))
+                    throw new InvalidOperationException("The topic must use its ToDot workspace; the existing files were retained.");
+                return await sandboxSessionFactory.StartSharedAsync(sandboxProfileId, request.Overrides.WorkspacePath,
+                    sessionId, owner, execution, cancellationToken, progress);
+            }
+            // Existing isolated topics can still be opened for inspection; delegation policy
+            // no longer creates isolated topic workspaces or moves their existing files.
+            if (ToDotRoutingPolicy.IsSharedWorkspace(request.Overrides.WorkspacePath, owner))
+                return await sandboxSessionFactory.StartSharedAsync(sandboxProfileId, request.Overrides.WorkspacePath,
+                    sessionId, owner, cancellationToken, progress);
+        }
 
         return await sandboxSessionFactory.StartAsync(
             sandboxProfileId,

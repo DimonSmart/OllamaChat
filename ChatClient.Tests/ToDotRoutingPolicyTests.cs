@@ -27,7 +27,7 @@ public sealed class ToDotRoutingPolicyTests
     public void TemplateChoiceIsExplicitAndNeverChangesExistingTopic()
     {
         var coder = Guid.NewGuid();
-        var policy = new ToDotRoutingSettings { AgentTemplateIds = [coder] };
+        var policy = new ToDotExecutionSettings("", null, [coder]);
         Assert.Equal(ToDotAgentDefinitions.TopicId, ToDotRoutingPolicy.ChooseAgent(policy, null));
         Assert.Equal(coder, ToDotRoutingPolicy.ChooseAgent(policy, coder.ToString()));
         Assert.Equal(coder, ToDotRoutingPolicy.ChooseAgent(policy, null, coder.ToString()));
@@ -37,102 +37,83 @@ public sealed class ToDotRoutingPolicyTests
             ToDotRoutingPolicy.ChooseAgent(policy, ToDotAgentDefinitions.ToDotId.ToString())).Code);
         Assert.Equal("TopicAgentMismatch", Assert.Throws<ChatManagementException>(() =>
             ToDotRoutingPolicy.ChooseAgent(policy, coder.ToString(), ToDotAgentDefinitions.TopicId.ToString())).Code);
-        policy.AgentTemplateIds.Clear();
+        policy = policy with { AgentTemplateIds = [] };
         Assert.Equal("TopicAgentNotAllowed", Assert.Throws<ChatManagementException>(() =>
             ToDotRoutingPolicy.ChooseAgent(policy, null, coder.ToString())).Code);
     }
 
     [Fact]
-    public void RequiredResourcesUseApplicationRootAndEachTopicGetsItsOwnWorkspace()
+    public void WorkspaceAndDockerComeFromTheToDotNotTheSpecialist()
     {
         var root = Directory.CreateTempSubdirectory("todot-policy-");
         try
         {
+            var owner = Guid.NewGuid();
             var sandbox = Guid.NewGuid();
             var descriptor = new AgentDefinitionDescriptor
             {
                 Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()),
                 Name = "Coding",
                 RuntimeKind = AgentRuntimeKind.LlmAgent,
-                LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true }
+                LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true },
+                ConfiguredSandboxProfileId = Guid.NewGuid()
             };
-            var settings = new UserSettings { WorkspacesRoot = "" };
+            var policy = new ToDotExecutionSettings(root.FullName, null, []);
             Assert.Equal("TopicLaunchPolicyRequired", Assert.Throws<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResources(settings, descriptor)).Code);
-            descriptor = descriptor with { ConfiguredSandboxProfileId = sandbox };
-            Assert.Equal("TopicLaunchPolicyRequired", Assert.Throws<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResources(settings, descriptor)).Code);
+                ToDotRoutingPolicy.PrepareResources(policy, descriptor, toDotId: owner)).Code);
             Assert.Empty(root.EnumerateFileSystemInfos());
-            settings.WorkspacesRoot = Path.Combine(root.FullName, "Workspaces");
-            var first = ToDotRoutingPolicy.PrepareResources(settings, descriptor);
-            var second = ToDotRoutingPolicy.PrepareResources(settings, descriptor);
+            policy = policy with { SharedSandboxProfileId = sandbox };
+            var first = ToDotRoutingPolicy.PrepareResources(policy, descriptor, toDotId: owner);
+            var second = ToDotRoutingPolicy.PrepareResources(policy, descriptor with { ConfiguredSandboxProfileId = Guid.NewGuid() }, toDotId: owner);
             Assert.Equal(sandbox.ToString("D"), first.Sandbox);
+            Assert.Equal(first.Sandbox, second.Sandbox);
             Assert.NotEqual(first.Workspace, second.Workspace);
-            var otherSandbox = Guid.NewGuid();
-            var otherAgent = descriptor with { Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()), ConfiguredSandboxProfileId = otherSandbox };
-            var other = ToDotRoutingPolicy.PrepareResources(settings, otherAgent);
-            Assert.Equal(otherSandbox.ToString("D"), other.Sandbox);
-            Assert.NotEqual(first.Workspace, other.Workspace);
-            Assert.Equal(settings.WorkspacesRoot, Path.GetDirectoryName(first.Workspace));
+            var expectedRoot = Path.Combine(root.FullName, "todot-root-" + owner.ToString("N"));
+            Assert.Equal(expectedRoot, Path.GetDirectoryName(first.Workspace));
+            Assert.Equal(expectedRoot, Path.GetDirectoryName(second.Workspace));
+            Assert.True(Directory.Exists(Path.Combine(expectedRoot, "shared")));
             Assert.True(Directory.Exists(first.Workspace));
             if (!OperatingSystem.IsWindows())
-                Assert.Equal(File.GetUnixFileMode(settings.WorkspacesRoot), File.GetUnixFileMode(first.Workspace!));
-            Assert.Equal(first, ToDotRoutingPolicy.PrepareResources(settings, descriptor, first.Workspace, sandbox, reuse: true));
+                Assert.Equal(File.GetUnixFileMode(expectedRoot), File.GetUnixFileMode(first.Workspace!));
+            Assert.Equal(first, ToDotRoutingPolicy.PrepareResources(policy, descriptor, first.Workspace, sandbox, reuse: true, toDotId: owner));
             Assert.Equal("TopicLaunchPolicyChanged", Assert.Throws<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResources(settings, descriptor, root.FullName, sandbox, reuse: true)).Code);
+                ToDotRoutingPolicy.PrepareResources(policy, descriptor, root.FullName, sandbox, reuse: true, toDotId: owner)).Code);
             Assert.Equal("TopicLaunchPolicyChanged", Assert.Throws<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResources(settings, descriptor, first.Workspace, Guid.NewGuid(), reuse: true)).Code);
-
-            // A root change affects new topics, not the existing files or persisted path.
-            settings.WorkspacesRoot = Directory.CreateDirectory(Path.Combine(root.FullName, "NewRoot")).FullName;
-            Assert.Equal("TopicLaunchPolicyChanged", Assert.Throws<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResources(settings, descriptor, first.Workspace, sandbox, reuse: true)).Code);
-            Assert.True(Directory.Exists(first.Workspace));
-            Assert.Equal(settings.WorkspacesRoot, Path.GetDirectoryName(ToDotRoutingPolicy.PrepareResources(settings, descriptor).Workspace));
+                ToDotRoutingPolicy.PrepareResources(policy, descriptor, first.Workspace, Guid.NewGuid(), reuse: true, toDotId: owner)).Code);
+            var other = ToDotRoutingPolicy.PrepareResources(policy, descriptor, toDotId: Guid.NewGuid());
+            Assert.NotEqual(expectedRoot, Path.GetDirectoryName(other.Workspace));
+            var filesOnly = descriptor with { LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true }, ConfiguredSandboxProfileId = null };
+            var fileTopic = ToDotRoutingPolicy.PrepareResources(policy with { SharedSandboxProfileId = null }, filesOnly, toDotId: owner);
+            Assert.Null(fileTopic.Sandbox);
+            Assert.Equal(expectedRoot, Path.GetDirectoryName(fileTopic.Workspace));
         }
         finally { root.Delete(true); }
     }
 
     [Fact]
-    public void SharedProfileUsesOneRootPerToDotAndRejectsIncompatibleSpecialists()
+    public void ToDotExecutionSnapshotIsIndependentFromGlobalDefaultsAndOtherInstances()
     {
-        var root = Directory.CreateTempSubdirectory("todot-shared-policy-");
-        try
+        var specialist = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var global = new UserSettings
         {
-            var sandbox = Guid.NewGuid();
-            var owner = Guid.NewGuid();
-            var descriptor = new AgentDefinitionDescriptor
+            WorkspacesRoot = "/original", ToDotRouting = new ToDotRoutingSettings
             {
-                Reference = ToDotRoutingPolicy.Reference(Guid.NewGuid()),
-                Name = "Coding",
-                RuntimeKind = AgentRuntimeKind.LlmAgent,
-                LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true, SupportsSandboxProfile = true }
-            };
-            var settings = new UserSettings
-            {
-                WorkspacesRoot = root.FullName,
-                ToDotRouting = new ToDotRoutingSettings { SharedSandboxProfileId = sandbox }
-            };
-            var first = ToDotRoutingPolicy.PrepareResources(settings, descriptor, toDotId: owner);
-            var second = ToDotRoutingPolicy.PrepareResources(settings, descriptor, toDotId: owner);
-            var third = ToDotRoutingPolicy.PrepareResources(settings, descriptor, toDotId: Guid.NewGuid());
-            Assert.Equal(sandbox.ToString("D"), first.Sandbox);
-            Assert.NotEqual(first.Workspace, second.Workspace);
-            Assert.Equal(Path.GetDirectoryName(first.Workspace), Path.GetDirectoryName(second.Workspace));
-            Assert.NotEqual(Path.GetDirectoryName(first.Workspace), Path.GetDirectoryName(third.Workspace));
-            Assert.Equal(first, ToDotRoutingPolicy.PrepareResources(settings, descriptor,
-                first.Workspace, sandbox, reuse: true, toDotId: owner));
-            var filesOnly = descriptor with { LaunchCapabilities = new AgentLaunchCapabilities { SupportsWorkspace = true }, ConfiguredSandboxProfileId = null };
-            var fileTopic = ToDotRoutingPolicy.PrepareResources(settings, filesOnly, toDotId: owner);
-            Assert.Null(fileTopic.Sandbox);
-            Assert.Equal(Path.GetDirectoryName(first.Workspace), Path.GetDirectoryName(fileTopic.Workspace));
-            Assert.Equal(fileTopic, ToDotRoutingPolicy.PrepareResources(settings, filesOnly, fileTopic.Workspace, reuse: true, toDotId: owner));
-            Assert.Throws<ChatManagementException>(() => ToDotRoutingPolicy.ValidateExistingWorkspace(Path.GetDirectoryName(third.Workspace)!, first.Workspace));
-            Assert.Equal("TopicLaunchPolicyChanged", Assert.Throws<ChatManagementException>(() =>
-                ToDotRoutingPolicy.PrepareResources(settings, descriptor with { ConfiguredSandboxProfileId = Guid.NewGuid() },
-                    toDotId: owner)).Code);
-        }
-        finally { root.Delete(true); }
+                AgentTemplateIds = [specialist], SharedSandboxProfileId = Guid.NewGuid()
+            }
+        };
+        var first = ToDotExecutionSettings.FromDefaults(global);
+        global.ToDotRouting.AgentTemplateIds = [other];
+        global.ToDotRouting.SharedSandboxProfileId = Guid.NewGuid();
+        global.WorkspacesRoot = "/new-default";
+        var second = ToDotExecutionSettings.FromDefaults(global);
+        Assert.True(first.Allows(specialist));
+        Assert.False(first.Allows(other));
+        Assert.True(second.Allows(other));
+        Assert.NotEqual(first.SharedSandboxProfileId, second.SharedSandboxProfileId);
+        Assert.Equal("/original", first.WorkspacesRoot);
+        Assert.True(ToDotExecutionSettings.Equivalent(first, first.Snapshot()));
+        Assert.False(ToDotExecutionSettings.Equivalent(first, second));
     }
 
     [Fact]

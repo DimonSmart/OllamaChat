@@ -26,6 +26,7 @@ public sealed record AgentSessionOverrides
     public string? WorkspacePath { get; init; }
     public Guid? SandboxProfileId { get; init; }
     public bool IsToDotTopic { get; init; }
+    public ToDotExecutionSettings? ToDotExecution { get; init; }
 
     public AgentSessionOverrides Snapshot() =>
         new()
@@ -35,7 +36,8 @@ public sealed record AgentSessionOverrides
                 .ToList(),
             WorkspacePath = WorkspacePath,
             SandboxProfileId = SandboxProfileId,
-            IsToDotTopic = IsToDotTopic
+            IsToDotTopic = IsToDotTopic,
+            ToDotExecution = ToDotExecution?.Snapshot()
         };
 }
 
@@ -193,6 +195,22 @@ public sealed class AgentSessionDefinitionResolver(
             .Select(static problem => new AgentDefinitionLaunchProblem(problem.Message))
             .Concat(ValidateInputs(descriptor.Inputs, request.Inputs))
             .ToList();
+        if (descriptor.Reference.Kind == AgentDefinitionKind.SavedAgent && ToDotAgentDefinitions.IsToDot(descriptor.Reference.Id) &&
+            request.Overrides.ToDotExecution is { } execution)
+        {
+            if (string.IsNullOrWhiteSpace(execution.WorkspacesRoot) || !Path.IsPathFullyQualified(execution.WorkspacesRoot))
+                problems.Add(new AgentDefinitionLaunchProblem("Set an absolute Workspaces root in Application Settings."));
+            if (execution.AgentTemplateIds.Distinct().Count() > 32 ||
+                execution.AgentTemplateIds.Any(id => id == Guid.Empty || id == ToDotAgentDefinitions.ToDotId))
+                problems.Add(new AgentDefinitionLaunchProblem("Choose at most 32 valid ToDot specialist templates."));
+            if (execution.SharedSandboxProfileId is Guid dockerId)
+            {
+                var docker = await sandboxProfileService.GetByIdAsync(dockerId);
+                if (docker is null || !string.Equals(docker.ProviderType, "docker", StringComparison.OrdinalIgnoreCase))
+                    problems.Add(new AgentDefinitionLaunchProblem("Choose an available Docker profile for ToDot."));
+            }
+        }
+
         if (descriptor.LaunchCapabilities.SupportsWorkspace)
         {
             if (string.IsNullOrWhiteSpace(request.Overrides.WorkspacePath))

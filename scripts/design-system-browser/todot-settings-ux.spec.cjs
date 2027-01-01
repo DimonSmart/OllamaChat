@@ -19,7 +19,7 @@ async function selectOption(page, trigger, optionText) {
   await expect(list).not.toBeVisible();
 }
 
-test('ToDot allows saved agents, each with its own sandbox, and uses the common Workspaces root', async ({ page }, testInfo) => {
+test('ToDot defaults and per-launch execution use one workspace and Docker', async ({ page }, testInfo) => {
   test.skip(process.env.VISUAL_REVISION !== 'after' || !storage, 'Requires the isolated after-revision visual fixture.');
   test.setTimeout(120000);
   const workspaceRoot = path.join(storage, 'Workspaces');
@@ -32,7 +32,7 @@ test('ToDot allows saved agents, each with its own sandbox, and uses the common 
   fs.mkdirSync(workspaceRoot, { recursive: true });
   const save = page.getByRole('button', { name: 'Save application settings' });
   const rootField = page.getByRole('textbox', { name: 'Workspaces root', exact: true });
-  const missingSandbox = page.getByText('Set Default sandbox profile in Agents for each shell-enabled topic agent before delegation.', { exact: true });
+  const missingSandbox = page.getByText('Select a ToDot Docker profile when launching a ToDot with shell-enabled specialists.', { exact: true });
   const modal = page.locator('.mud-dialog:visible');
 
   await page.goto(base + '/app-settings');
@@ -80,7 +80,7 @@ test('ToDot allows saved agents, each with its own sandbox, and uses the common 
 
   await page.goto(base + '/app-settings');
   await expect(rootField).toBeVisible({ timeout: 30000 });
-  await expect(missingSandbox).toHaveCount(0);
+  await expect(missingSandbox).toBeVisible();
   await expect(rootField).toHaveCount(1);
   await rootField.fill(workspaceRoot);
   await save.click();
@@ -93,18 +93,18 @@ test('ToDot allows saved agents, each with its own sandbox, and uses the common 
   await page.reload();
   await expect(page.getByText(agentName, { exact: true })).toBeVisible({ timeout: 30000 });
 
-  await expect(missingSandbox).toHaveCount(0);
+  await expect(missingSandbox).toBeVisible();
   await expect(rootField).toHaveValue(workspaceRoot);
   await expect(page.getByRole('combobox', { name: 'Topic workspace base', exact: true })).toHaveCount(0);
   expect(policy()).toEqual(complete);
   expect(savedAgent().DefaultSandboxProfileId ?? savedAgent().defaultSandboxProfileId).toBe(configuredSandboxId);
-  await page.getByText('Allow saved agents to handle persistent topics.', { exact: false }).scrollIntoViewIfNeeded();
+  await page.getByText('Defaults for new ToDots.', { exact: false }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('todot-settings.png') });
 
   // The shared profile is an explicit opt-in, independent from isolated profile approval.
   const sharedProfile = page.getByRole('combobox', { name: 'Shared ToDot Docker profile', exact: true });
   const sharedAutomatic = page.getByRole('switch', { name: 'Auto-approve commands in the shared ToDot container', exact: true });
-  await expect(sharedProfile).toHaveValue('Isolated topic containers');
+  await expect(sharedProfile).toHaveValue('No Docker (file-only topics)');
   await expect(sharedAutomatic).toBeDisabled();
   await selectOption(page, sharedProfile, '.NET 10 Small');
   await expect(sharedAutomatic).not.toBeChecked();
@@ -116,8 +116,18 @@ test('ToDot allows saved agents, each with its own sandbox, and uses the common 
   await expect(sharedAutomatic).toBeChecked();
   expect(policy().sharedSandboxProfileId).toBe(configuredSandboxId);
   expect(policy().sharedSandboxAutoApprove).toBe(true);
+  // Launch configuration starts from these defaults but can be changed for this ToDot.
+  await page.goto(base + '/chat?agent=6df70f81-8b09-44c8-8ee8-dca525353c11');
+  const launchProfile = page.getByRole('combobox', { name: 'ToDot Docker profile', exact: true });
+  await expect(launchProfile).toHaveValue('.NET 10 Small', { timeout: 30000 });
+  await expect(page.getByText(agentName, { exact: true })).toBeVisible();
+  await selectOption(page, launchProfile, 'No Docker (file-only topics)');
+  await expect(page.getByText('Choose a Docker profile to delegate to shell-enabled specialists.', { exact: true })).toBeVisible();
+  expect(policy().sharedSandboxProfileId).toBe(configuredSandboxId);
+  await page.goto(base + '/app-settings');
+  await expect(sharedProfile).toHaveValue('.NET 10 Small', { timeout: 30000 });
   await sharedAutomatic.uncheck();
-  await selectOption(page, sharedProfile, 'Isolated topic containers');
+  await selectOption(page, sharedProfile, 'No Docker (file-only topics)');
   await save.click();
   await expect(page.getByText('Application settings saved successfully', { exact: true })).toBeVisible();
 });
